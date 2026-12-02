@@ -18,13 +18,14 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 import composition
 from config import load_settings
+from output_format import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, encode
 from ports import SttEngine, TtsEngine, VoiceReference
 
 if TYPE_CHECKING:
@@ -242,6 +243,101 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
     )
     return result.match(
         ok=lambda audio: Response(content=audio.data, media_type=audio.media_type),
+        err=_raise_internal_server_error,
+    )
+
+
+class ElevenLabsVoiceSettings(BaseModel):
+    """Subset of ElevenLabs ``voice_settings`` yappr honours. Other fields
+    (``stability``, ``similarity_boost``, ``style``, …) are accepted and ignored."""
+
+    speed: float | None = Field(
+        default=None,
+        description="Speaking-rate multiplier; maps to the engine's ``speed``.",
+    )
+
+
+class ElevenLabsTtsRequest(BaseModel):
+    """JSON body for ``POST /v1/text-to-speech/{voice_id}`` (ElevenLabs wire
+    format). Unknown fields (``language_code``, ``seed``, …) are ignored."""
+
+    text: str = Field(..., description="Plain text to speak.")
+    model_id: str | None = Field(
+        default=None,
+        description="Accepted for compatibility and ignored; the active engine is used.",
+    )
+    voice_settings: ElevenLabsVoiceSettings | None = Field(
+        default=None,
+        description="Only ``speed`` is honoured, and only by engines with a speed knob.",
+    )
+
+
+_ELEVENLABS_AUDIO_CONTENT: dict[str, dict[str, object]] = {
+    "audio/pcm": {},
+    "audio/wav": {},
+    "audio/mpeg": {},
+}
+
+
+@app.post(
+    "/v1/text-to-speech/{voice_id}",
+    responses={200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio."}},
+)
+async def elevenlabs_text_to_speech(
+    request: Request,
+    voice_id: str,
+    body: ElevenLabsTtsRequest,
+    output_format: Annotated[
+        str,
+        Query(
+            description=(
+                "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or "
+                "``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or "
+                "``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+            ),
+        ),
+    ] = DEFAULT_OUTPUT_FORMAT,
+) -> Response:
+    """ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
+    server by swapping its base URL.
+
+    ``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled
+    exactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted
+    and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
+    422 for an unsupported format, 503 when TTS isn't loaded, 500 when
+    synthesis fails. ``async`` for the same reason as ``/synthesize``.
+    """
+    fmt = OUTPUT_FORMATS.get(output_format)
+    if fmt is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unsupported output_format {output_format!r}. "
+                f"Supported: {', '.join(OUTPUT_FORMATS)}."
+            ),
+        )
+    engine = _tts(request)
+    speed = body.voice_settings.speed if body.voice_settings else None
+    result = engine.synthesize(
+        body.text,
+        voice=voice_id,
+        speed=speed if speed is not None else 1.0,
+    ).and_then(lambda audio: encode(audio.data, fmt))
+    return result.match(
+        ok=lambda data: Response(content=data, media_type=fmt.media_type),
+        err=_raise_internal_server_error,
+    )
+
+
+@app.get("/v1/voices")
+def get_elevenlabs_voices(request: Request) -> Response:
+    """List voices in the ElevenLabs shape:
+    ``{"voices": [{"voice_id": "<id>", "name": "<label or id>"}, …]}``."""
+    engine = _tts(request)
+    return engine.voices().match(
+        ok=lambda voices: JSONResponse(
+            content={"voices": [{"voice_id": v.id, "name": v.label or v.id} for v in voices]},
+        ),
         err=_raise_internal_server_error,
     )
 
