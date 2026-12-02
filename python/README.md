@@ -6,7 +6,7 @@ TTS (**Kokoro** [`hexgrad/Kokoro-82M`](https://huggingface.co/hexgrad/Kokoro-82M
 
 - **Typing**: Full type hints; `mypy --strict` (see `pyproject.toml`). No untyped defs.
 - **Errors**: Use the `Result[T, E]` type (`result.py`), neverthrow-style. Core logic returns `Ok(value)` or `Err(exception)`; HTTP layer maps to status codes.
-- **Layering**: `core.py` = pure business logic (Result in, Result out). `server.py` = FastAPI routes only; calls core and translates Result to HTTP.
+- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Whisper, `composition.py` = env-driven wiring, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP).
 - **Lint/format**: Ruff (lint + format). Run `ruff check .` and `ruff format .`.
 - **Tests**: pytest in `tests/`. Use `YAPPR_TEST=1` so the server does not load Kokoro/Whisper in process.
 
@@ -19,10 +19,8 @@ Uses [uv](https://docs.astral.sh/uv/) for env + deps. `uv.lock` is committed for
 cd python
 uv sync --extra dev          # creates .venv, installs deps from uv.lock
 
-uv run ruff check .
-uv run ruff format .
-uv run mypy server.py core.py result.py
-uv run pytest tests/ -v
+uv run check                 # ruff lint + format check + mypy + pytest (same as CI)
+uv run ruff format .         # apply formatting
 ```
 
 No manual `activate` step — `uv run` resolves the project venv automatically. If you prefer an activated shell: `source .venv/bin/activate`.
@@ -44,3 +42,13 @@ On first launch the server downloads two model bundles into the Hugging Face cac
 | Whisper STT  | `small.en`       | ~480MB | `$YAPPR_WHISPER_MODEL` (e.g. `base.en`, `medium.en`, `distil-small.en`) |
 
 `small.en` is the default because `base.en` hallucinates "You" / "Thank you" on short or quiet clips. Set `YAPPR_WHISPER_MODEL=base.en` to revert if disk space or RAM is tight.
+
+On Apple Silicon, `YAPPR_STT_DEVICE=mps` runs Whisper on CTranslate2's experimental Metal backend (about 3x faster than CPU `int8` for `small.en`). `YAPPR_STT_COMPUTE_TYPE` overrides precision (default `int8`).
+
+## ElevenLabs-compatible API
+
+ElevenLabs clients work against yappr by swapping the base URL to `http://127.0.0.1:8000`:
+
+- `POST /v1/text-to-speech/{voice_id}?output_format=pcm_24000` with `{"text": "...", "model_id": "..."}`. `voice_id` is an engine voice (`af_sky`, see `GET /v1/voices`); `model_id` and `xi-api-key` are ignored; `voice_settings.speed` maps to the engine speed.
+- `output_format`: `pcm_<rate>` (raw s16le mono, no header) or `wav_<rate>` for 8000/16000/22050/24000/44100/48000, or `mp3_22050_32`, `mp3_24000_48`, `mp3_44100_{32,64,96,128,192}`. Default `mp3_44100_128`, as on ElevenLabs. Anything else is a 422.
+- `GET /v1/voices` returns `{"voices": [{"voice_id", "name"}]}`.
