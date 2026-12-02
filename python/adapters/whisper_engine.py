@@ -2,7 +2,8 @@
 
 Wraps :mod:`faster_whisper.WhisperModel` behind :class:`ports.SttEngine`.
 Defaults match the historical sidecar tuning: ``small.en`` model on CPU
-``int8``, VAD filter on, beam size 1.
+``int8``, VAD filter on, beam size 1. Device/precision via ``YAPPR_STT_DEVICE`` /
+``YAPPR_STT_COMPUTE_TYPE``.
 """
 
 from __future__ import annotations
@@ -72,7 +73,9 @@ class WhisperEngine(SttEngine):
 
         cfg = settings or load_settings()
         try:
-            model = WhisperModel(cfg.whisper_model, device="cpu", compute_type="int8")
+            model = WhisperModel(
+                cfg.whisper_model, device=cfg.stt_device, compute_type=cfg.stt_compute_type
+            )
         except Exception:  # noqa: BLE001 — load failure → STT disabled
             return None
         return cls(model, beam_size=cfg.stt_beam_size, vad_filter=cfg.stt_vad)

@@ -31,6 +31,10 @@ class Settings(BaseSettings):
 
     # Whisper (faster-whisper) tuning.
     whisper_model: str = "small.en"
+    # ``cpu`` (default) or ``mps`` (CTranslate2's experimental Apple Metal backend,
+    # ~3x faster for small.en on Apple Silicon; int8 resolves to float16 there).
+    stt_device: str = "cpu"
+    stt_compute_type: str = "int8"
     stt_beam_size: int = 1
     stt_vad: bool = True
 
