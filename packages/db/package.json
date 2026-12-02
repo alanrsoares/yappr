@@ -1,7 +1,7 @@
 {
   "name": "@yappr/db",
   "version": "0.0.1",
-  "description": "Yappr persistence \u2014 bun:sqlite + Drizzle. Shared by CLI and desktop. DB lives at ~/.yappr/yappr.db.",
+  "description": "Yappr persistence — bun:sqlite + Drizzle. Shared by CLI and desktop. DB lives at ~/.yappr/yappr.db.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -16,11 +16,11 @@
   },
   "dependencies": {
     "@yappr/lib": "workspace:*",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "drizzle-zod": "^0.8.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.31.10"
+    "drizzle-kit": "^0.31.11"
   }
 }

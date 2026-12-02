@@ -14,7 +14,7 @@
     "./telemetry": "./src/telemetry.ts"
   },
   "dependencies": {
-    "effect": "^3.21.4",
-    "marked": "^18.0.5"
+    "effect": "^3.22.6",
+    "marked": "^18.4.0"
   }
 }
