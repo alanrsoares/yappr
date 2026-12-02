@@ -23,7 +23,7 @@
     "start:py:kokoro": "YAPPR_TTS_BACKEND=kokoro uv --project python run python python/server.py",
     "smoke:tts-stt": "bun run scripts/smoke-tts-stt.ts",
     "stop:py": "curl -fsS -XPOST http://127.0.0.1:8000/shutdown || lsof -ti :8000 | xargs -r kill -9",
-    "openapi:export": "PYTHONPATH=python uv --project python run python python/export_openapi.py && bunx openapi-typescript openapi.json -o packages/sdk/src/schema.d.ts",
+    "openapi:export": "PYTHONPATH=python uv --project python run python python/export_openapi.py && bunx -p typescript@5.9.3 -p openapi-typescript@7.13.0 openapi-typescript openapi.json -o packages/sdk/src/schema.d.ts && biome format --write openapi.json packages/sdk/src/schema.d.ts",
     "test:py": "cd python && uv run pytest tests/ -v",
     "check:py": "cd python && uv run check",
     "lint": "biome lint .",
