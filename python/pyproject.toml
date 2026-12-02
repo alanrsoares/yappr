@@ -37,7 +37,7 @@ dev = [
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
 # `checks` is included so the `check` console-script entry point resolves.
-py-modules = ["server", "ports", "composition", "result", "config", "checks"]
+py-modules = ["server", "ports", "composition", "result", "config", "checks", "output_format"]
 packages = ["adapters"]
 
 [tool.ruff]

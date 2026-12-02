@@ -77,6 +77,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/text-to-speech/{voice_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Elevenlabs Text To Speech
+     * @description ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
+     *     server by swapping its base URL.
+     *
+     *     ``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled
+     *     exactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted
+     *     and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
+     *     422 for an unsupported format, 503 when TTS isn't loaded, 500 when
+     *     synthesis fails. ``async`` for the same reason as ``/synthesize``.
+     */
+    post: operations["elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/voices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Elevenlabs Voices
+     * @description List voices in the ElevenLabs shape:
+     *     ``{"voices": [{"voice_id": "<id>", "name": "<label or id>"}, …]}``.
+     */
+    get: operations["get_elevenlabs_voices_v1_voices_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/transcribe": {
     parameters: {
       query?: never;
@@ -140,6 +188,37 @@ export interface components {
        * @description Audio upload (e.g. WAV). Transcribed with the active STT engine (``faster-whisper small.en`` by default).
        */
       file: string;
+    };
+    /**
+     * ElevenLabsTtsRequest
+     * @description JSON body for ``POST /v1/text-to-speech/{voice_id}`` (ElevenLabs wire
+     *     format). Unknown fields (``language_code``, ``seed``, …) are ignored.
+     */
+    ElevenLabsTtsRequest: {
+      /**
+       * Text
+       * @description Plain text to speak.
+       */
+      text: string;
+      /**
+       * Model Id
+       * @description Accepted for compatibility and ignored; the active engine is used.
+       */
+      model_id?: string | null;
+      /** @description Only ``speed`` is honoured, and only by engines with a speed knob. */
+      voice_settings?: components["schemas"]["ElevenLabsVoiceSettings"] | null;
+    };
+    /**
+     * ElevenLabsVoiceSettings
+     * @description Subset of ElevenLabs ``voice_settings`` yappr honours. Other fields
+     *     (``stability``, ``similarity_boost``, ``style``, …) are accepted and ignored.
+     */
+    ElevenLabsVoiceSettings: {
+      /**
+       * Speed
+       * @description Speaking-rate multiplier; maps to the engine's ``speed``.
+       */
+      speed?: number | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -335,6 +414,67 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post: {
+    parameters: {
+      query?: {
+        /** @description ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192). */
+        output_format?: string;
+      };
+      header?: never;
+      path: {
+        voice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ElevenLabsTtsRequest"];
+      };
+    };
+    responses: {
+      /** @description Encoded audio. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+          "audio/pcm": unknown;
+          "audio/wav": unknown;
+          "audio/mpeg": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_elevenlabs_voices_v1_voices_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
     };

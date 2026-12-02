@@ -78,6 +78,86 @@
         }
       }
     },
+    "/v1/text-to-speech/{voice_id}": {
+      "post": {
+        "summary": "Elevenlabs Text To Speech",
+        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled\nexactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted\nand ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);\n422 for an unsupported format, 503 when TTS isn't loaded, 500 when\nsynthesis fails. ``async`` for the same reason as ``/synthesize``.",
+        "operationId": "elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Voice Id"
+            }
+          },
+          {
+            "name": "output_format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192).",
+              "default": "mp3_44100_128",
+              "title": "Output Format"
+            },
+            "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevenLabsTtsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encoded audio.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "audio/pcm": {},
+              "audio/wav": {},
+              "audio/mpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voices": {
+      "get": {
+        "summary": "Get Elevenlabs Voices",
+        "description": "List voices in the ElevenLabs shape:\n``{\"voices\": [{\"voice_id\": \"<id>\", \"name\": \"<label or id>\"}, \u2026]}``.",
+        "operationId": "get_elevenlabs_voices_v1_voices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/transcribe": {
       "post": {
         "summary": "Transcribe",
@@ -147,6 +227,61 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_transcribe_transcribe_post"
+      },
+      "ElevenLabsTtsRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Plain text to speak."
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id",
+            "description": "Accepted for compatibility and ignored; the active engine is used."
+          },
+          "voice_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElevenLabsVoiceSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only ``speed`` is honoured, and only by engines with a speed knob."
+          }
+        },
+        "type": "object",
+        "required": ["text"],
+        "title": "ElevenLabsTtsRequest",
+        "description": "JSON body for ``POST /v1/text-to-speech/{voice_id}`` (ElevenLabs wire\nformat). Unknown fields (``language_code``, ``seed``, \u2026) are ignored."
+      },
+      "ElevenLabsVoiceSettings": {
+        "properties": {
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed",
+            "description": "Speaking-rate multiplier; maps to the engine's ``speed``."
+          }
+        },
+        "type": "object",
+        "title": "ElevenLabsVoiceSettings",
+        "description": "Subset of ElevenLabs ``voice_settings`` yappr honours. Other fields\n(``stability``, ``similarity_boost``, ``style``, \u2026) are accepted and ignored."
       },
       "HTTPValidationError": {
         "properties": {

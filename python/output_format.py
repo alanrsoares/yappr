@@ -1,0 +1,100 @@
+"""ElevenLabs-style ``output_format`` catalog and encoder.
+
+Engines return WAV (:class:`ports.Audio`); the ElevenLabs-compatible route
+re-encodes it to what the client asked for: raw s16le mono PCM, 16-bit WAV, or
+CBR MP3 at one of ElevenLabs' documented sample-rate / bitrate pairs. Pure
+numpy + soundfile, no ffmpeg.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import numpy as np
+import soundfile as sf  # type: ignore[import-untyped]
+
+from result import Err, Ok, Result
+
+type Codec = Literal["pcm", "wav", "mp3"]
+type FloatArray = np.ndarray[Any, np.dtype[np.float32]]
+
+DEFAULT_OUTPUT_FORMAT = "mp3_44100_128"
+"""ElevenLabs' default when ``output_format`` is omitted."""
+
+_PCM_RATES = (8_000, 16_000, 22_050, 24_000, 44_100, 48_000)
+# ElevenLabs' documented MP3 formats: (sample rate, kbps).
+_MP3_FORMATS = (
+    (22_050, 32),
+    (24_000, 48),
+    (44_100, 32),
+    (44_100, 64),
+    (44_100, 96),
+    (44_100, 128),
+    (44_100, 192),
+)
+_MEDIA_TYPES: dict[Codec, str] = {"pcm": "audio/pcm", "wav": "audio/wav", "mp3": "audio/mpeg"}
+
+
+@dataclass(frozen=True, slots=True)
+class OutputFormat:
+    codec: Codec
+    sample_rate: int
+    bitrate_kbps: int = 0
+
+    @property
+    def media_type(self) -> str:
+        return _MEDIA_TYPES[self.codec]
+
+
+OUTPUT_FORMATS: dict[str, OutputFormat] = {
+    **{f"pcm_{rate}": OutputFormat("pcm", rate) for rate in _PCM_RATES},
+    **{f"wav_{rate}": OutputFormat("wav", rate) for rate in _PCM_RATES},
+    **{f"mp3_{rate}_{kbps}": OutputFormat("mp3", rate, kbps) for rate, kbps in _MP3_FORMATS},
+}
+"""Every ``output_format`` value the route accepts, keyed by its wire name."""
+
+
+def encode(wav: bytes, fmt: OutputFormat) -> Result[bytes, Exception]:
+    """Decode engine WAV (any subtype/channels), downmix to mono, resample to
+    ``fmt.sample_rate`` and encode. Samples are clipped to [-1, 1] first so
+    integer conversion never wraps."""
+    try:
+        samples, rate = sf.read(io.BytesIO(wav), dtype="float32", always_2d=True)
+        mono = np.clip(_resample(samples.mean(axis=1), rate, fmt.sample_rate), -1.0, 1.0)
+        if fmt.codec == "pcm":
+            return Ok(np.rint(mono * 32_767).astype("<i2").tobytes())
+        buffer = io.BytesIO()
+        if fmt.codec == "wav":
+            sf.write(buffer, mono, fmt.sample_rate, format="WAV", subtype="PCM_16")
+        else:
+            sf.write(
+                buffer,
+                mono,
+                fmt.sample_rate,
+                format="MP3",
+                bitrate_mode="CONSTANT",
+                compression_level=_mp3_compression_level(fmt),
+            )
+        return Ok(buffer.getvalue())
+    except Exception as exc:  # noqa: BLE001 — boundary, return Result
+        return Err(exc)
+
+
+def _resample(samples: FloatArray, src_rate: int, dst_rate: int) -> FloatArray:
+    """Linear-interpolation resample; identity when rates match (the Kokoro
+    ``pcm_24000`` fast path)."""
+    if src_rate == dst_rate or samples.size == 0:
+        return samples
+    n_out = max(1, round(samples.size * dst_rate / src_rate))
+    positions = np.arange(n_out, dtype=np.float64) * (src_rate / dst_rate)
+    return np.interp(positions, np.arange(samples.size), samples).astype(np.float32)
+
+
+def _mp3_compression_level(fmt: OutputFormat) -> float:
+    """libsndfile maps CBR ``compression_level`` 0..1 linearly onto the MPEG
+    version's bitrate range (MPEG-1 ≥32 kHz: 320→32 kbps; MPEG-2: 160→8 kbps).
+    libsndfile rejects exactly 1.0, so cap just below; LAME snaps to 32 kbps."""
+    low, high = (32, 320) if fmt.sample_rate >= 32_000 else (8, 160)
+    return min((high - fmt.bitrate_kbps) / (high - low), 0.999)
