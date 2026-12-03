@@ -120,9 +120,6 @@
           "200": {
             "description": "Encoded audio.",
             "content": {
-              "application/json": {
-                "schema": {}
-              },
               "audio/pcm": {},
               "audio/wav": {},
               "audio/mpeg": {}

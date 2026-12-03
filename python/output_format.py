@@ -82,11 +82,26 @@ def encode(wav: bytes, fmt: OutputFormat) -> Result[bytes, Exception]:
         return Err(exc)
 
 
+_LOWPASS_TAPS = 101
+
+
+def _lowpass(samples: FloatArray, cutoff: float) -> FloatArray:
+    """Windowed-sinc FIR low-pass (Hamming, ~53 dB stopband). ``cutoff`` is in
+    cycles/sample (0 < cutoff < 0.5)."""
+    n = np.arange(_LOWPASS_TAPS) - (_LOWPASS_TAPS - 1) / 2
+    taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.hamming(_LOWPASS_TAPS)
+    taps /= taps.sum()
+    return np.convolve(samples, taps, mode="same").astype(np.float32)
+
+
 def _resample(samples: FloatArray, src_rate: int, dst_rate: int) -> FloatArray:
     """Linear-interpolation resample; identity when rates match (the Kokoro
-    ``pcm_24000`` fast path)."""
+    ``pcm_24000`` fast path). Downsampling low-passes first, just under the
+    new Nyquist, so content above it does not alias."""
     if src_rate == dst_rate or samples.size == 0:
         return samples
+    if dst_rate < src_rate:
+        samples = _lowpass(samples, 0.45 * dst_rate / src_rate)
     n_out = max(1, round(samples.size * dst_rate / src_rate))
     positions = np.arange(n_out, dtype=np.float64) * (src_rate / dst_rate)
     return np.interp(positions, np.arange(samples.size), samples).astype(np.float32)

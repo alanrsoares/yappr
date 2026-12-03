@@ -3436,6 +3436,7 @@ name = "yappr-server"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "ctranslate2" },
     { name = "fastapi" },
     { name = "faster-whisper" },
     { name = "kokoro" },
@@ -3459,6 +3460,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ctranslate2", specifier = ">=4.9.0" },
     { name = "fastapi", specifier = ">=0.128.0" },
     { name = "faster-whisper", specifier = ">=1.1.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.28.0" },

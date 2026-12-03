@@ -281,6 +281,8 @@ _ELEVENLABS_AUDIO_CONTENT: dict[str, dict[str, object]] = {
 
 @app.post(
     "/v1/text-to-speech/{voice_id}",
+    # Plain ``Response`` so FastAPI does not also advertise an application/json 200.
+    response_class=Response,
     responses={200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio."}},
 )
 async def elevenlabs_text_to_speech(
@@ -309,12 +311,19 @@ async def elevenlabs_text_to_speech(
     """
     fmt = OUTPUT_FORMATS.get(output_format)
     if fmt is None:
+        # Same shape as FastAPI's own validation errors (HTTPValidationError).
         raise HTTPException(
             status_code=422,
-            detail=(
-                f"Unsupported output_format {output_format!r}. "
-                f"Supported: {', '.join(OUTPUT_FORMATS)}."
-            ),
+            detail=[
+                {
+                    "loc": ["query", "output_format"],
+                    "msg": (
+                        f"Unsupported output_format {output_format!r}. "
+                        f"Supported: {', '.join(OUTPUT_FORMATS)}."
+                    ),
+                    "type": "value_error",
+                }
+            ],
         )
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
