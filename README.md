@@ -6,7 +6,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 ## Features
 
-- **Kokoro TTS:** the 82M-parameter Kokoro model.
+- **Kokoro TTS:** the 82M-parameter Kokoro model. On Apple Silicon, Qwen3-TTS can replace it and clone a voice from a short reference clip (see `python/README.md`).
 - **Whisper STT:** local speech-to-text via `faster-whisper`.
 - **Chat:** Ollama models such as `qwen2.5`, or OpenRouter.
 - **MCP tools:** loaded from `~/.config/yappr/mcp.json` or `~/.cursor/mcp.json` (override with `$YAPPR_MCP_CONFIG`).

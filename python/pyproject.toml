@@ -36,6 +36,11 @@ dev = [
   "mypy>=1.15.0,<2",
 ]
 
+# Qwen3-TTS (YAPPR_TTS_BACKEND=qwen3). MLX needs Apple Silicon.
+mlx = [
+  "mlx-audio>=0.6.9; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
 # `checks` is included so the `check` console-script entry point resolves.
@@ -91,7 +96,7 @@ no_implicit_optional = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-module = ["kokoro.*", "faster_whisper.*"]
+module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
