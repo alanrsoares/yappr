@@ -10,8 +10,7 @@ import type { ChatRuntime } from "./runtime.js";
 /**
  * Provider-agnostic chat transport port.
  *
- * Mirrors the desktop's use of Vercel AI SDK's `ChatTransport<UIMessage>`:
- * the orchestrator (`session.ts → chat()`) iterates a single async stream of
+ * The orchestrator (`session.ts → chat()`) iterates a single async stream of
  * normalized {@link ChatStreamEvent}s, and concrete adapters
  * (Ollama / OpenRouter) handle provider-specific message shapes + chunk
  * decoding inside their {@link ChatTransport.stream} implementations.

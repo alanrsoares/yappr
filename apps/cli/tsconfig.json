@@ -5,9 +5,7 @@
       "~/*": ["./src/*"],
       "@yappr/lib/*": ["../../packages/lib/src/*"],
       "@yappr/sdk": ["../../packages/sdk/src/index.ts"],
-      "@yappr/sdk/*": ["../../packages/sdk/src/*"],
-      "@yappr/db": ["../../packages/db/src/index.ts"],
-      "@yappr/db/*": ["../../packages/db/src/*"]
+      "@yappr/sdk/*": ["../../packages/sdk/src/*"]
     }
   },
   "include": ["src/**/*"],

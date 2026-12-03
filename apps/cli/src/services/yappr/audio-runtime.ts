@@ -20,17 +20,23 @@ export function resolveAudioPaths(projectRoot: string): AudioPaths {
 }
 
 /** The sdk's Effect voice client, used directly now the cli runs on Effect. */
-export type TtsPort = VoiceClient;
+type TtsPort = VoiceClient;
 
 /** The recorder surface the audio runtime needs (Effect-native). */
-export type RecorderPort = Pick<AudioRecorder, "record">;
+type RecorderPort = Pick<AudioRecorder, "record">;
 
 export interface PlaybackPort {
-  playWav(wavPath: string): void;
+  /** Resolves when playback ends (or is stopped). */
+  playWav(wavPath: string): Promise<void>;
   stop(): void;
 }
 
 export type SpawnFn = typeof spawn;
+
+const PLAYERS: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: "afplay",
+  linux: "aplay",
+};
 
 export function createPlaybackPort(spawnFn: SpawnFn = spawn): PlaybackPort {
   let current: ReturnType<SpawnFn> | null = null;
@@ -47,19 +53,17 @@ export function createPlaybackPort(spawnFn: SpawnFn = spawn): PlaybackPort {
   };
 
   return {
-    playWav(wavPath: string): void {
+    async playWav(wavPath: string): Promise<void> {
       stop();
-      if (process.platform === "darwin") {
-        current = spawnFn(["afplay", wavPath], {
-          stdout: "ignore",
-          stderr: "ignore",
-        });
-      } else if (process.platform === "linux") {
-        current = spawnFn(["aplay", wavPath], {
-          stdout: "ignore",
-          stderr: "ignore",
-        });
-      }
+      const player = PLAYERS[process.platform];
+      if (!player) return;
+      const proc = spawnFn([player, wavPath], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      current = proc;
+      await proc.exited;
+      if (current === proc) current = null;
     },
     stop,
   };
@@ -111,8 +115,4 @@ export function getDefaultAudioRuntime(): AudioRuntime {
     defaultAudioRuntime.ensureTmp();
   }
   return defaultAudioRuntime;
-}
-
-export function resetDefaultAudioRuntimeForTests(): void {
-  defaultAudioRuntime = undefined;
 }

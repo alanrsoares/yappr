@@ -1,4 +1,4 @@
-/** Pure helpers for image attachment paths shared by CLI and desktop. */
+/** Pure helpers for image attachment paths for chat attachments. */
 
 export const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
