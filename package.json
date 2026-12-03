@@ -16,7 +16,6 @@
   },
   "scripts": {
     "start:py": "uv --project python run python python/server.py",
-    "start:py:kokoro": "YAPPR_TTS_BACKEND=kokoro uv --project python run python python/server.py",
     "smoke:tts-stt": "bun run scripts/smoke-tts-stt.ts",
     "stop:py": "curl -fsS -XPOST http://127.0.0.1:8000/shutdown || lsof -ti :8000 | xargs -r kill -9",
     "openapi:export": "PYTHONPATH=python uv --project python run python python/export_openapi.py && bunx -p typescript@5.9.3 -p openapi-typescript@7.13.0 openapi-typescript openapi.json -o packages/sdk/src/schema.d.ts && biome format --write openapi.json packages/sdk/src/schema.d.ts",
@@ -32,7 +31,6 @@
     "format": "biome format --write .",
     "prepare": "husky",
     "serve": "bun run start:py",
-    "serve:kokoro": "bun run start:py:kokoro",
     "speak": "cd apps/cli && bun run speak",
     "transcribe": "cd apps/cli && bun run transcribe",
     "chat": "cd apps/cli && bun run chat",
@@ -46,11 +44,9 @@
     "@onrails/biome-plugin": "^0.2.1",
     "@types/bun": "latest",
     "husky": "^9.1.7",
-    "jiti": "^2.7.0",
     "knip": "^6.50.0",
     "lint-staged": "^17.6.3",
     "openapi-typescript": "^7.13.0",
-    "pretty-quick": "^4.2.2",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
