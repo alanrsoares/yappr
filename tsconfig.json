@@ -30,21 +30,17 @@
       "~/*": [
         "./apps/cli/src/*",
         "./packages/sdk/src/*",
-        "./packages/lib/src/*",
-        "./packages/db/src/*"
+        "./packages/lib/src/*"
       ],
       "@yappr/lib/*": ["./packages/lib/src/*"],
       "@yappr/sdk": ["./packages/sdk/src/index.ts"],
-      "@yappr/sdk/*": ["./packages/sdk/src/*"],
-      "@yappr/db": ["./packages/db/src/index.ts"],
-      "@yappr/db/*": ["./packages/db/src/*"]
+      "@yappr/sdk/*": ["./packages/sdk/src/*"]
     }
   },
   "include": [
     "apps/cli/src/**/*",
     "packages/sdk/src/**/*",
-    "packages/lib/src/**/*",
-    "packages/db/src/**/*"
+    "packages/lib/src/**/*"
   ],
-  "exclude": ["node_modules", "apps/desktop"]
+  "exclude": ["node_modules"]
 }

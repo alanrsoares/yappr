@@ -27,5 +27,4 @@ echo "🐍 Setting up Python environment with uv..."
 (cd python && uv sync --extra dev)
 
 echo "✅ Setup complete!"
-echo "🚀 Run 'bun run serve' in one terminal and 'bun run tui' in another to get started."
-echo "    (The TUI runs a first-launch wizard that double-checks the env.)"
+echo "🚀 Run 'bun run serve' in one terminal and 'bun run voice' in another to get started."

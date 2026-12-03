@@ -13,7 +13,7 @@ export interface ChatRuntime {
   getOllamaClient: typeof getOllamaClient;
 }
 
-export const createDefaultChatRuntime = (): ChatRuntime => ({
+const createDefaultChatRuntime = (): ChatRuntime => ({
   createMcpManager: () => new McpManager(),
   tanstackChat,
   createOllamaChat,

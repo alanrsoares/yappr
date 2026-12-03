@@ -1,11 +1,10 @@
+#!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import { markdownToNarrationText } from "@yappr/lib/narration-text";
 import { Effect } from "effect";
 
-import { loadPreferences } from "./lib/preferences.js";
-import { chat, listVoices, speak } from "./services/yappr";
-
-const errorMessage = (e: unknown): string =>
-  e instanceof Error ? e.message : String(e);
+import { chat, listVoices, recordAndTranscribe, speak } from "./services/yappr";
+import type { ChatMessage, ChatOptions, ChatProvider } from "./types.js";
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -13,91 +12,130 @@ const { values, positionals } = parseArgs({
     voice: { type: "string", short: "v" },
     speed: { type: "string", short: "s" },
     model: { type: "string", short: "m" },
+    provider: { type: "string", short: "p" },
+    device: { type: "string", short: "d" },
     help: { type: "boolean", short: "h" },
   },
   allowPositionals: true,
 });
 
-const command = positionals[0];
+const [command = "help", ...rest] = positionals;
+const text = rest.join(" ");
 
-async function run() {
-  switch (command) {
-    case "serve": {
-      console.log("Starting inference server...");
-      console.log(
-        "Please use 'bun run start:py' to start the python inference server.",
-      );
-      break;
-    }
-    case "voices": {
-      await Effect.runPromise(listVoices()).then(
-        (v) => console.log(v.join("\n")),
-        (e: unknown) => console.error("Error listing voices:", errorMessage(e)),
-      );
-      break;
-    }
-    case "speak": {
-      {
-        const text = positionals.slice(1).join(" ");
-        if (!text) {
-          console.error(
-            'Usage: bun run speak "text to speak" [--voice af_sky] [--speed 1.0]',
-          );
-          return;
-        }
-        const prefs = await Effect.runPromise(loadPreferences()).catch(
-          () => null,
-        );
-        await Effect.runPromise(
-          speak(text, {
-            voice: values.voice,
-            speed: values.speed ? Number.parseFloat(values.speed) : 1,
-            ...(prefs?.voiceReference
-              ? { reference: prefs.voiceReference }
-              : {}),
-          }),
-        ).catch((e: unknown) => console.error("Error:", errorMessage(e)));
-      }
-      break;
-    }
-    case "chat": {
-      {
-        const prompt = positionals.slice(1).join(" ");
-        if (!prompt) {
-          console.error(
-            'Usage: bun run chat "your prompt" [--model qwen2.5:14b]',
-          );
-          return;
-        }
-        console.log(`Asking ${values.model || "default model"}...`);
-        let lastLength = 0;
-        await Effect.runPromise(
-          chat(prompt, {
-            model: values.model,
-            onUpdate: (content) => {
-              process.stdout.write(content.slice(lastLength));
-              lastLength = content.length;
-            },
-          }),
-        ).catch((e: unknown) => console.error("Error:", errorMessage(e)));
-        console.log(""); // newline
-      }
-      break;
-    }
-    default: {
-      console.log(`
-Yappr CLI
+const speakOptions = {
+  voice: values.voice,
+  speed: values.speed ? Number.parseFloat(values.speed) : undefined,
+};
+
+const PROVIDERS = new Set<ChatProvider>(["ollama", "openrouter"]);
+const provider = (values.provider ?? "ollama") as ChatProvider;
+
+const chatOptions: ChatOptions = {
+  provider,
+  model: values.model,
+  ollamaBaseUrl: Bun.env.OLLAMA_HOST,
+  openrouterApiKey: Bun.env.OPENROUTER_API_KEY,
+};
+
+const deviceIndex = values.device ? Number.parseInt(values.device, 10) : 0;
+
+const VOICE_SYSTEM_PROMPT =
+  "You are a voice assistant. Your replies are spoken aloud: answer in a few short sentences of plain prose, with no markdown, lists, or code blocks.";
+
+const USAGE = `Yappr CLI (needs the inference server: bun run serve)
 
 Usage:
-  bun run tui           Start the interactive TUI (Recommended)
-  bun run start:py      Start the inference server
-  bun run speak "text"  Synthesize text to speech
-  bun run chat "query"  Chat with local LLM
-  bun run voices        List available TTS voices
-      `);
-      break;
+  yappr speak "text"     Synthesize and play text [--voice af_sky] [--speed 1.0]
+  yappr transcribe       Record from the mic until Enter, print the text [--device 0]
+  yappr chat "prompt"    One-shot chat, streamed to stdout [--model] [--provider ollama|openrouter]
+  yappr voice            Voice loop: talk, hear the reply, repeat (all flags above)
+  yappr voices           List TTS voices
+
+Env: OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG`;
+
+const lines = console[Symbol.asyncIterator]();
+
+/** Wait for Enter on stdin; false on EOF (Ctrl+D). */
+const waitForEnter = async () => !(await lines.next()).done;
+
+/** Record until Enter, then transcribe. */
+async function listen(): Promise<string> {
+  const stop = new AbortController();
+  const transcript = Effect.runPromise(
+    recordAndTranscribe({ deviceIndex, recordSignal: stop.signal }),
+  );
+  console.log("🎤 Recording... press Enter to stop.");
+  await waitForEnter();
+  stop.abort();
+  return transcript;
+}
+
+/** Stream a chat reply to stdout and return the full text. `history` marks a voice turn. */
+async function ask(prompt: string, history?: ChatMessage[]) {
+  let printed = 0;
+  const reply = await Effect.runPromise(
+    chat(prompt, {
+      ...chatOptions,
+      messages: history ?? [],
+      systemPrompts: history ? [VOICE_SYSTEM_PROMPT] : [],
+      onUpdate: (content) => {
+        process.stdout.write(content.slice(printed));
+        printed = content.length;
+      },
+    }),
+  );
+  process.stdout.write("\n");
+  return reply ?? "";
+}
+
+async function voiceLoop() {
+  const history: ChatMessage[] = [];
+  for (;;) {
+    console.log("\nPress Enter to talk (Ctrl+D to quit).");
+    if (!(await waitForEnter())) return;
+    const heard = await listen();
+    if (!heard) {
+      console.log("(heard nothing)");
+      continue;
     }
+    console.log(`you: ${heard}`);
+    const reply = await ask(heard, history);
+    history.push(
+      { role: "user", content: heard },
+      { role: "assistant", content: reply },
+    );
+    const narration = markdownToNarrationText(reply);
+    if (narration) await Effect.runPromise(speak(narration, speakOptions));
   }
 }
 
-run();
+function requireText(usage: string): string {
+  if (!text) throw new Error(`Usage: ${usage}`);
+  return text;
+}
+
+const COMMANDS: Record<string, () => Promise<unknown>> = {
+  speak: () =>
+    Effect.runPromise(speak(requireText('yappr speak "text"'), speakOptions)),
+  transcribe: () => listen().then((t) => console.log(t)),
+  chat: () => ask(requireText('yappr chat "prompt"')),
+  voice: voiceLoop,
+  voices: () =>
+    Effect.runPromise(listVoices()).then((v) => console.log(v.join("\n"))),
+};
+
+const run = values.help ? undefined : COMMANDS[command];
+if (!run) {
+  console.log(USAGE);
+} else if (!PROVIDERS.has(provider)) {
+  console.error(`Unknown --provider ${provider}. Use ollama or openrouter.`);
+  process.exitCode = 1;
+} else {
+  await Promise.resolve()
+    .then(run)
+    .catch((e: unknown) => {
+      console.error("Error:", e instanceof Error ? e.message : String(e));
+      process.exitCode = 1;
+    });
+}
+process.exit();

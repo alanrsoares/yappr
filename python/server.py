@@ -53,8 +53,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Yappr inference sidecar (TTS + STT)", lifespan=lifespan)
 
 # Server binds to 127.0.0.1 only (loopback) — see uvicorn.run at bottom of file.
-# Webview clients (Electrobun custom-scheme origin, Vite dev at :5173, TUI fetches)
-# are all local processes, so a permissive CORS policy is safe here.
+# Clients (the CLI, browser apps using the ElevenLabs-compatible routes) are
+# local, so a permissive CORS policy is safe here.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

@@ -1,7 +1,7 @@
 import type { VoiceConfig, VoiceId } from "./schemas.js";
 
 /**
- * Canonical defaults shared by every Yappr surface (CLI, desktop, SDK schema).
+ * Canonical defaults shared by the CLI and the SDK schema.
  * Mirrors the Python server's defaults in `python/server.py` — keep them in
  * sync when the upstream Kokoro/Whisper baseline changes.
  */

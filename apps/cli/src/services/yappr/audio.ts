@@ -5,27 +5,10 @@ import { Effect } from "effect";
 import type { SpeakOptions } from "../../types.js";
 import { type AudioRuntime, getDefaultAudioRuntime } from "./audio-runtime.js";
 
-export {
-  type AudioPaths,
-  type AudioRuntime,
-  createAudioRuntime,
-  createPlaybackPort,
-  getDefaultAudioRuntime,
-  type PlaybackPort,
-  type RecorderPort,
-  resetDefaultAudioRuntimeForTests,
-  resolveAudioPaths,
-  type TtsPort,
-} from "./audio-runtime.js";
-
-export function stopAudioPlayback(): void {
-  getDefaultAudioRuntime().playback.stop();
-}
-
 export const listVoices = (): Effect.Effect<string[], Error> =>
   listVoicesWithRuntime(getDefaultAudioRuntime());
 
-export function listVoicesWithRuntime(
+function listVoicesWithRuntime(
   runtime: AudioRuntime,
 ): Effect.Effect<string[], Error> {
   return runtime.tts.listVoices();
@@ -37,7 +20,7 @@ export const speak = (
 ): Effect.Effect<void, Error> =>
   speakWithRuntime(text, options, getDefaultAudioRuntime());
 
-export function speakWithRuntime(
+function speakWithRuntime(
   text: string,
   options: SpeakOptions,
   runtime: AudioRuntime,
@@ -64,16 +47,14 @@ export function speakWithRuntime(
       ),
       Effect.asVoid,
       Effect.tap(() =>
-        Effect.sync(() => {
-          if (!play) return;
-          runtime.playback.stop();
-          runtime.playback.playWav(outputWav);
-        }),
+        play
+          ? Effect.promise(() => runtime.playback.playWav(outputWav))
+          : Effect.void,
       ),
     );
 }
 
-export interface RecordAndTranscribeOptions {
+interface RecordAndTranscribeOptions {
   deviceIndex?: number;
   recordSignal: AbortSignal;
   runtime?: AudioRuntime;
@@ -86,7 +67,7 @@ export function recordAndTranscribe(
   return recordAndTranscribeWithRuntime(options, runtime);
 }
 
-export function recordAndTranscribeWithRuntime(
+function recordAndTranscribeWithRuntime(
   options: Omit<RecordAndTranscribeOptions, "runtime">,
   runtime: AudioRuntime,
 ): Effect.Effect<string, Error> {
@@ -99,9 +80,3 @@ export function recordAndTranscribeWithRuntime(
       Effect.map((t) => t?.trim() ?? ""),
     );
 }
-
-export {
-  type AudioDevice,
-  listInputDevices,
-  listOutputDevices,
-} from "@yappr/sdk/audio-devices";

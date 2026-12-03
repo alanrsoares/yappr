@@ -1,59 +1,9 @@
 import type { TurnTelemetry } from "@yappr/lib/telemetry";
-import type { VoiceConfig, VoiceReference } from "@yappr/sdk/schemas";
+import type { VoiceReference } from "@yappr/sdk/schemas";
 
 import type { ChatRuntime } from "./services/yappr/chat/runtime.js";
 
-export type ScreenId =
-  | "menu"
-  | "mcp"
-  | "speak"
-  | "chat"
-  | "voices"
-  | "settings"
-  | "setup";
-
 export type ChatProvider = "ollama" | "openrouter";
-
-export interface Preferences {
-  /** Ollama API base URL (e.g. http://localhost:11434). */
-  ollamaBaseUrl: string;
-  /** Path to MCP config JSON. Default cascade: $YAPPR_MCP_CONFIG → ~/.config/yappr/mcp.json → ~/.cursor/mcp.json. */
-  mcpConfigPath: string;
-  defaultChatProvider: ChatProvider;
-  /** Model name for the selected provider (e.g. qwen2.5:14b for Ollama, openai/gpt-4o for OpenRouter). */
-  defaultChatModel: string;
-  defaultVoice: string;
-  defaultInputDeviceIndex: number;
-  defaultOutputDeviceIndex: number;
-  /** OpenRouter API key (required when defaultChatProvider is openrouter). */
-  openrouterApiKey: string;
-  /** Speech + transcription endpoints. Providers are presets over this shape. */
-  voice: VoiceConfig;
-  /**
-   * Reference-audio voice clone. Forwarded to /synthesize on every TTS call
-   * when set; consumed only by backends whose `ttsFeatures.cloning` is true
-   * (Kokoro / OpenAI-compat ignore it). `null` means no cloning.
-   */
-  voiceReference: VoiceReference | null;
-  /** True once the user has gone through (or skipped) the assisted setup wizard. */
-  firstRunCompleted: boolean;
-}
-
-export interface MenuItem {
-  id: string;
-  label: string;
-  description?: string;
-  group?: "core" | "config";
-  /** When true, render a trailing green checkmark (used for one-shot tasks like setup). */
-  done?: boolean;
-}
-
-export interface SummaryCounts {
-  connected: number;
-  failed: number;
-  skipped: number;
-  totalTools: number;
-}
 
 export interface ChatMessage {
   role: string;
