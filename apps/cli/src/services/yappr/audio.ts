@@ -1,30 +1,20 @@
-import { toError } from "@yappr/lib/result";
+import { type ResultAsync, tryAsync } from "@onrails/result";
+import { type TaggedError, toError } from "@yappr/lib/result";
 import { DEFAULT_SPEED, DEFAULT_VOICE } from "@yappr/sdk/defaults";
-import { Effect } from "effect";
 
 import type { SpeakOptions } from "../../types.js";
 import { type AudioRuntime, getDefaultAudioRuntime } from "./audio-runtime.js";
 
-export const listVoices = (): Effect.Effect<string[], Error> =>
-  listVoicesWithRuntime(getDefaultAudioRuntime());
+/** Any audio-path failure: SDK tagged errors or a plain `Error` from file IO. */
+type AudioError = TaggedError<string> | Error;
 
-function listVoicesWithRuntime(
-  runtime: AudioRuntime,
-): Effect.Effect<string[], Error> {
-  return runtime.tts.listVoices();
-}
+export const listVoices = () => getDefaultAudioRuntime().tts.listVoices();
 
 export const speak = (
   text: string,
   options: SpeakOptions = {},
-): Effect.Effect<void, Error> =>
-  speakWithRuntime(text, options, getDefaultAudioRuntime());
-
-function speakWithRuntime(
-  text: string,
-  options: SpeakOptions,
-  runtime: AudioRuntime,
-): Effect.Effect<void, Error> {
+  runtime: AudioRuntime = getDefaultAudioRuntime(),
+): ResultAsync<void, AudioError> => {
   const {
     voice = DEFAULT_VOICE,
     speed = DEFAULT_SPEED,
@@ -33,26 +23,17 @@ function speakWithRuntime(
   } = options;
   const { outputWav } = runtime.paths;
   return runtime.tts
-    .synthesize(text, {
-      voice,
-      speed,
-      ...(reference ? { reference } : {}),
-    })
-    .pipe(
-      Effect.flatMap((audioData) =>
-        Effect.tryPromise({
-          try: () => runtime.writeArrayBuffer(outputWav, audioData),
-          catch: toError,
-        }),
-      ),
-      Effect.asVoid,
-      Effect.tap(() =>
-        play
-          ? Effect.promise(() => runtime.playback.playWav(outputWav))
-          : Effect.void,
+    .synthesize(text, { voice, speed, ...(reference ? { reference } : {}) })
+    .flatMap((audio) =>
+      tryAsync(() => runtime.writeArrayBuffer(outputWav, audio), toError),
+    )
+    .flatMap(() =>
+      tryAsync(
+        () => (play ? runtime.playback.playWav(outputWav) : Promise.resolve()),
+        toError,
       ),
     );
-}
+};
 
 interface RecordAndTranscribeOptions {
   deviceIndex?: number;
@@ -60,23 +41,14 @@ interface RecordAndTranscribeOptions {
   runtime?: AudioRuntime;
 }
 
-export function recordAndTranscribe(
-  options: RecordAndTranscribeOptions,
-): Effect.Effect<string, Error> {
-  const runtime = options.runtime ?? getDefaultAudioRuntime();
-  return recordAndTranscribeWithRuntime(options, runtime);
-}
-
-function recordAndTranscribeWithRuntime(
-  options: Omit<RecordAndTranscribeOptions, "runtime">,
-  runtime: AudioRuntime,
-): Effect.Effect<string, Error> {
-  const { deviceIndex = 0, recordSignal } = options;
+export function recordAndTranscribe({
+  deviceIndex = 0,
+  recordSignal,
+  runtime = getDefaultAudioRuntime(),
+}: RecordAndTranscribeOptions): ResultAsync<string, AudioError> {
   const { inputWav } = runtime.paths;
   return runtime.recorder
     .record(inputWav, deviceIndex, { signal: recordSignal })
-    .pipe(
-      Effect.flatMap(() => runtime.tts.transcribe(Bun.file(inputWav))),
-      Effect.map((t) => t?.trim() ?? ""),
-    );
+    .flatMap(() => runtime.tts.transcribe(Bun.file(inputWav)))
+    .map((t) => t?.trim() ?? "");
 }

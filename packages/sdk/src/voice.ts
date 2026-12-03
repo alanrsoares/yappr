@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { type ResultAsync, tryAsync } from "@onrails/result";
+import { tagError } from "@yappr/lib/result";
 
 import { DEFAULT_SERVER_URL, DEFAULT_VOICE_CONFIG } from "./defaults.js";
 import {
@@ -18,21 +19,17 @@ import {
   VoiceConfigSchema,
   type VoiceId,
 } from "./schemas.js";
-import { TTSClient, type TTSOptions, TtsError } from "./tts.js";
+import { TTSClient, type TTSOptions, type TtsError } from "./tts.js";
 
-const toTtsError = (cause: unknown): TtsError =>
-  new TtsError({
-    message: cause instanceof Error ? cause.message : String(cause),
-    cause,
-  });
+const toTtsError = tagError("TtsError");
 
 export interface VoiceClient {
-  listVoices(): Effect.Effect<VoiceId[], TtsError>;
+  listVoices(): ResultAsync<VoiceId[], TtsError>;
   synthesize(
     text: string,
     options?: TTSOptions,
-  ): Effect.Effect<ArrayBuffer, TtsError>;
-  transcribe(blob: Blob): Effect.Effect<string, TtsError>;
+  ): ResultAsync<ArrayBuffer, TtsError>;
+  transcribe(blob: Blob): ResultAsync<string, TtsError>;
 }
 
 const trimTrailingSlash = (value: string): string => value.replace(/\/+$/, "");
@@ -72,14 +69,14 @@ export class YapprSpeechClient {
     this.client = new TTSClient(endpoint.baseUrl);
   }
 
-  listVoices(): Effect.Effect<VoiceId[], TtsError> {
+  listVoices(): ResultAsync<VoiceId[], TtsError> {
     return this.client.listVoices();
   }
 
   synthesize(
     text: string,
     options: TTSOptions = {},
-  ): Effect.Effect<ArrayBuffer, TtsError> {
+  ): ResultAsync<ArrayBuffer, TtsError> {
     return this.client.synthesize(text, {
       voice: options.voice ?? this.endpoint.voice,
       speed: options.speed ?? this.endpoint.speed,
@@ -91,70 +88,62 @@ export class YapprSpeechClient {
 export class OpenAiCompatibleSpeechClient {
   constructor(private endpoint: OpenAiCompatibleSpeechEndpoint) {}
 
-  listVoices(): Effect.Effect<VoiceId[], TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const res = await fetch(
-          endpointUrl(this.endpoint.baseUrl, "/audio/voices"),
-          {
-            headers: authHeaders(this.endpoint.apiKey),
-          },
-        );
-        if (!res.ok) {
-          return [this.endpoint.voice];
-        }
-        const parsed = OpenAiCompatibleVoicesResponseSchema.parse(
-          await res.json(),
-        );
-        const entries = parsed.items ?? parsed.data ?? [];
-        const voices = entries.map((entry) => entry.id);
-        return voices.length > 0 ? voices : [this.endpoint.voice];
-      },
-      catch: toTtsError,
-    });
+  listVoices(): ResultAsync<VoiceId[], TtsError> {
+    return tryAsync(async () => {
+      const res = await fetch(
+        endpointUrl(this.endpoint.baseUrl, "/audio/voices"),
+        {
+          headers: authHeaders(this.endpoint.apiKey),
+        },
+      );
+      if (!res.ok) {
+        return [this.endpoint.voice];
+      }
+      const parsed = OpenAiCompatibleVoicesResponseSchema.parse(
+        await res.json(),
+      );
+      const entries = parsed.items ?? parsed.data ?? [];
+      const voices = entries.map((entry) => entry.id);
+      return voices.length > 0 ? voices : [this.endpoint.voice];
+    }, toTtsError);
   }
 
   synthesize(
     text: string,
     options: TTSOptions = {},
-  ): Effect.Effect<ArrayBuffer, TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const headers = authHeaders(this.endpoint.apiKey);
-        headers.set("Content-Type", "application/json");
-        const voice = options.voice ?? this.endpoint.voice;
-        const body: Record<string, unknown> = {
-          input: text,
-          model: this.endpoint.model,
-          response_format: this.endpoint.format,
-          stream: false,
-          voice,
-        };
-        const speed = options.speed ?? this.endpoint.speed;
-        if (speed !== undefined) body.speed = speed;
-        const res = await fetch(
-          endpointUrl(this.endpoint.baseUrl, "/audio/speech"),
-          {
-            method: "POST",
-            headers,
-            body: JSON.stringify(body),
-          },
-        );
-        if (!res.ok) {
-          const errorText = await res.text();
-          throw new Error(
-            errorText || `Failed to synthesize: ${res.statusText}`,
-          );
-        }
-        const contentType = res.headers.get("content-type") ?? "";
-        if (contentType.includes("application/json")) {
-          const data = SpeechAudioResponseSchema.parse(await res.json());
-          return base64ToArrayBuffer(data.audio_data);
-        }
-        return await res.arrayBuffer();
-      },
-      catch: toTtsError,
-    });
+  ): ResultAsync<ArrayBuffer, TtsError> {
+    return tryAsync(async () => {
+      const headers = authHeaders(this.endpoint.apiKey);
+      headers.set("Content-Type", "application/json");
+      const voice = options.voice ?? this.endpoint.voice;
+      const body: Record<string, unknown> = {
+        input: text,
+        model: this.endpoint.model,
+        response_format: this.endpoint.format,
+        stream: false,
+        voice,
+      };
+      const speed = options.speed ?? this.endpoint.speed;
+      if (speed !== undefined) body.speed = speed;
+      const res = await fetch(
+        endpointUrl(this.endpoint.baseUrl, "/audio/speech"),
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) {
+        const errorText = await res.text();
+        throw new Error(errorText || `Failed to synthesize: ${res.statusText}`);
+      }
+      const contentType = res.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const data = SpeechAudioResponseSchema.parse(await res.json());
+        return base64ToArrayBuffer(data.audio_data);
+      }
+      return await res.arrayBuffer();
+    }, toTtsError);
   }
 }
 
@@ -165,7 +154,7 @@ export class YapprTranscriptionClient {
     this.client = new TTSClient(endpoint.baseUrl);
   }
 
-  transcribe(blob: Blob): Effect.Effect<string, TtsError> {
+  transcribe(blob: Blob): ResultAsync<string, TtsError> {
     return this.client.transcribe(blob);
   }
 }
@@ -173,32 +162,27 @@ export class YapprTranscriptionClient {
 export class OpenAiCompatibleTranscriptionClient {
   constructor(private endpoint: OpenAiCompatibleTranscriptionEndpoint) {}
 
-  transcribe(blob: Blob): Effect.Effect<string, TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const headers = authHeaders(this.endpoint.apiKey);
-        const formData = new FormData();
-        formData.append("file", blob, filenameFor(blob));
-        formData.append("model", this.endpoint.model);
-        const res = await fetch(
-          endpointUrl(this.endpoint.baseUrl, "/audio/transcriptions"),
-          {
-            method: "POST",
-            headers,
-            body: formData,
-          },
-        );
-        if (!res.ok) {
-          const errorText = await res.text();
-          throw new Error(
-            errorText || `Transcription failed: ${res.statusText}`,
-          );
-        }
-        const data = TranscribeResponseSchema.parse(await res.json());
-        return data.text;
-      },
-      catch: toTtsError,
-    });
+  transcribe(blob: Blob): ResultAsync<string, TtsError> {
+    return tryAsync(async () => {
+      const headers = authHeaders(this.endpoint.apiKey);
+      const formData = new FormData();
+      formData.append("file", blob, filenameFor(blob));
+      formData.append("model", this.endpoint.model);
+      const res = await fetch(
+        endpointUrl(this.endpoint.baseUrl, "/audio/transcriptions"),
+        {
+          method: "POST",
+          headers,
+          body: formData,
+        },
+      );
+      if (!res.ok) {
+        const errorText = await res.text();
+        throw new Error(errorText || `Transcription failed: ${res.statusText}`);
+      }
+      const data = TranscribeResponseSchema.parse(await res.json());
+      return data.text;
+    }, toTtsError);
   }
 }
 
@@ -214,18 +198,18 @@ export class EndpointVoiceClient implements VoiceClient {
     this.transcription = createTranscriptionClient(parsed.transcription);
   }
 
-  listVoices(): Effect.Effect<VoiceId[], TtsError> {
+  listVoices(): ResultAsync<VoiceId[], TtsError> {
     return this.speech.listVoices();
   }
 
   synthesize(
     text: string,
     options?: TTSOptions,
-  ): Effect.Effect<ArrayBuffer, TtsError> {
+  ): ResultAsync<ArrayBuffer, TtsError> {
     return this.speech.synthesize(text, options);
   }
 
-  transcribe(blob: Blob): Effect.Effect<string, TtsError> {
+  transcribe(blob: Blob): ResultAsync<string, TtsError> {
     return this.transcription.transcribe(blob);
   }
 }

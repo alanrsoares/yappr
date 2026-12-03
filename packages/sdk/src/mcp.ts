@@ -9,8 +9,16 @@ import type {
   CallToolResult,
   Tool as McpTool,
 } from "@modelcontextprotocol/sdk/types.js";
+import {
+  asyncAfter,
+  errAsync,
+  isErr,
+  ResultAsync,
+  tryAsync,
+  trySync,
+} from "@onrails/result";
 import { type SchemaInput, type Tool, toolDefinition } from "@tanstack/ai";
-import { Data, Effect } from "effect";
+import { type TaggedError, tagError } from "@yappr/lib/result";
 import type { Tool as OllamaTool } from "ollama";
 
 import { resolveMcpConfigPath } from "./paths.js";
@@ -51,16 +59,10 @@ export interface McpManagerOptions {
 const DEFAULT_TOOL_CALL_TIMEOUT_MS = 30_000;
 
 /** Failure loading MCP config or calling an MCP tool. */
-export class McpError extends Data.TaggedError("McpError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+export type McpError = TaggedError<"McpError">;
 
-const toMcpError = (cause: unknown): McpError =>
-  new McpError({
-    message: cause instanceof Error ? cause.message : String(cause),
-    cause,
-  });
+const toMcpError = tagError("McpError");
+const mcpError = (message: string): McpError => ({ kind: "McpError", message });
 
 export class McpManager {
   private clients: Map<string, Client> = new Map();
@@ -89,27 +91,25 @@ export class McpManager {
 
   loadConfigAndGetStatuses(
     configPath: string = resolveMcpConfigPath(),
-  ): Effect.Effect<ServerStatus[], McpError> {
-    return Effect.gen(this, function* () {
-      const content = yield* Effect.tryPromise({
-        try: async () => {
-          const file = Bun.file(configPath);
-          return (await file.exists()) ? await file.text() : null;
-        },
-        catch: toMcpError,
-      });
-      if (content === null) return [];
-      const parsed = yield* Effect.try({
-        try: () => McpConfigSchema.safeParse(JSON.parse(content)),
-        catch: toMcpError,
-      });
-      return !parsed.success
-        ? yield* Effect.fail(
-            new McpError({
-              message: `Invalid MCP config: ${parsed.error.message}`,
-            }),
-          )
-        : yield* Effect.promise(() => this.connectAll(parsed.data.mcpServers));
+  ): ResultAsync<ServerStatus[], McpError> {
+    return tryAsync(async () => {
+      const file = Bun.file(configPath);
+      return (await file.exists()) ? await file.text() : null;
+    }, toMcpError).flatMap((content) => {
+      if (content === null) return ResultAsync.ok<ServerStatus[], McpError>([]);
+      return asyncAfter(
+        trySync(
+          () => McpConfigSchema.safeParse(JSON.parse(content)),
+          toMcpError,
+        ),
+        (parsed) =>
+          parsed.success
+            ? tryAsync(
+                () => this.connectAll(parsed.data.mcpServers),
+                toMcpError,
+              )
+            : errAsync(mcpError(`Invalid MCP config: ${parsed.error.message}`)),
+      );
     });
   }
 
@@ -294,12 +294,13 @@ export class McpManager {
       });
 
       return def.server(async (args: unknown) => {
-        // runPromise rejects with the McpError on failure, which def.server
-        // surfaces as a tool error — same contract as the old Err throw.
-        const result = await Effect.runPromise(
-          this.callTool(tool.name, args as Record<string, unknown>),
+        // def.server surfaces a thrown error as a tool error.
+        const result = await this.callTool(
+          tool.name,
+          args as Record<string, unknown>,
         );
-        return result.content;
+        if (isErr(result)) throw new Error(result.error.message);
+        return result.value.content;
       });
     });
   }
@@ -307,65 +308,63 @@ export class McpManager {
   callTool(
     name: string,
     args: Record<string, unknown>,
-  ): Effect.Effect<CallToolResult, McpError> {
+  ): ResultAsync<CallToolResult, McpError> {
     const entry = this.tools.get(name);
     if (!entry) {
-      return Effect.fail(new McpError({ message: `Tool ${name} not found` }));
+      return errAsync(mcpError(`Tool ${name} not found`));
     }
 
     const { server } = entry;
     const client = this.clients.get(server);
     if (!client) {
-      return Effect.fail(
-        new McpError({
-          message: `Server ${server} for tool ${name} is not connected`,
-        }),
+      return errAsync(
+        mcpError(`Server ${server} for tool ${name} is not connected`),
       );
     }
 
     const timeoutMs = this.resolveTimeoutMs(server);
-    return Effect.gen(this, function* () {
-      const ac = new AbortController();
-      const timer = setTimeout(() => {
-        ac.abort(
-          new Error(
-            `MCP tool '${name}' on server '${server}' timed out after ${timeoutMs}ms`,
-          ),
-        );
-      }, timeoutMs);
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      ac.abort(
+        new Error(
+          `MCP tool '${name}' on server '${server}' timed out after ${timeoutMs}ms`,
+        ),
+      );
+    }, timeoutMs);
 
-      console.log(`Calling MCP tool '${name}' on server '${server}'...`);
-      return yield* Effect.tryPromise({
-        try: () =>
+    console.log(`Calling MCP tool '${name}' on server '${server}'...`);
+    return tryAsync(
+      () =>
+        (
           client.callTool({ name, arguments: args }, undefined, {
             signal: ac.signal,
             timeout: timeoutMs,
-          }) as Promise<CallToolResult>,
-        catch: (err) => {
-          const reason =
-            ac.signal.aborted && ac.signal.reason instanceof Error
-              ? ac.signal.reason
-              : err;
-          if (ac.signal.aborted) {
-            this.emit({
-              type: "tool.call.timeout",
-              serverId: server,
-              toolName: name,
-              timeoutMs,
-            });
-          } else {
-            this.emit({
-              type: "server.error",
-              serverId: server,
-              phase: "call-tool",
-              error: reason instanceof Error ? reason.message : String(reason),
-              toolName: name,
-            });
-          }
-          return toMcpError(reason);
-        },
-      }).pipe(Effect.ensuring(Effect.sync(() => clearTimeout(timer))));
-    });
+          }) as Promise<CallToolResult>
+        ).finally(() => clearTimeout(timer)),
+      (err) => {
+        const reason =
+          ac.signal.aborted && ac.signal.reason instanceof Error
+            ? ac.signal.reason
+            : err;
+        if (ac.signal.aborted) {
+          this.emit({
+            type: "tool.call.timeout",
+            serverId: server,
+            toolName: name,
+            timeoutMs,
+          });
+        } else {
+          this.emit({
+            type: "server.error",
+            serverId: server,
+            phase: "call-tool",
+            error: reason instanceof Error ? reason.message : String(reason),
+            toolName: name,
+          });
+        }
+        return toMcpError(reason);
+      },
+    );
   }
 
   async close(): Promise<void> {

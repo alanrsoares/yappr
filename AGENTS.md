@@ -22,7 +22,7 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 - **Runtime**: **Bun** only for TS execution, installs, and tests — use **`bun`**, **`bun run`**, **`bun test`**, **`bunx`**. Do not add npm/yarn/pnpm workflows or assume a Node-only runtime for project commands.
 - **Bun APIs (prefer these)**: **`Bun.file`** / **`Bun.write`** for file I/O, **`Bun.$`** (or **`spawn` from `"bun"`**) for subprocesses — see [Bun docs](https://bun.sh/docs). Bun loads `.env` in the project root automatically; **do not add `dotenv`** on the Bun side.
 - **Node compatibility**: Use **`node:`** imports (`node:fs`, `node:path`, …) only when there is no good Bun-native substitute.
-- **Errors**: `effect` (`Effect`) at service boundaries, as the codebase already does.
+- **Errors**: `@onrails/result` (`ResultAsync` at IO boundaries, `tryAsync` to lift promises) with tagged errors (`TaggedError<K>` / `tagError` from `@yappr/lib/result`). Unwrap only at the CLI edge. `@onrails/pattern` `match` for closed unions. `@onrails/biome-plugin` enforces the boundaries (see ADR 0003).
 - **Lint / format**: Biome (`bun run lint`, `bun run format`); `bun run check` is the CI gate. `bun run deadcode` runs knip.
 - **Python**: 3.11+, FastAPI, **uv** for env + deps (`uv sync --extra dev`, `uv run …`) in `python/` — `uv.lock` is committed. See that package's README and `pyproject.toml`.
 

@@ -1,7 +1,7 @@
 {
   "name": "@yappr/sdk",
   "version": "0.0.1",
-  "description": "Yappr SDK — TTS/STT clients, MCP manager, audio devices, MCP path cascade.",
+  "description": "Yappr SDK \u2014 TTS/STT clients, MCP manager, audio devices, MCP path cascade.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -25,11 +25,11 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@onrails/pattern": "^0.4.1",
+    "@onrails/result": "^0.5.1",
     "@tanstack/ai": "^1.11.0",
     "@yappr/lib": "workspace:*",
-    "effect": "^3.22.6",
     "ollama": "^0.6.4",
-    "ts-pattern": "^5.9.2",
     "zod": "^4.6.7"
   }
 }

@@ -1,4 +1,5 @@
-import { Data, Effect } from "effect";
+import { type ResultAsync, tryAsync } from "@onrails/result";
+import { type TaggedError, tagError } from "@yappr/lib/result";
 
 import {
   type SynthesizeRequestInput,
@@ -27,16 +28,9 @@ export interface TTSOptions {
 }
 
 /** Failure from a Yappr TTS/STT endpoint call (network, non-2xx, schema mismatch). */
-export class TtsError extends Data.TaggedError("TtsError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+export type TtsError = TaggedError<"TtsError">;
 
-const toTtsError = (cause: unknown): TtsError =>
-  new TtsError({
-    message: cause instanceof Error ? cause.message : String(cause),
-    cause,
-  });
+const toTtsError = tagError("TtsError");
 
 export class TTSClient {
   private baseUrl: string;
@@ -45,78 +39,67 @@ export class TTSClient {
     this.baseUrl = baseUrl;
   }
 
-  listVoices(): Effect.Effect<VoiceId[], TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const response = await fetch(`${this.baseUrl}/voices`);
-        if (!response.ok) {
-          throw new Error(`Failed to list voices: ${response.statusText}`);
-        }
-        const data = VoicesResponseSchema.parse(await response.json());
-        return data.voices;
-      },
-      catch: toTtsError,
-    });
+  listVoices(): ResultAsync<VoiceId[], TtsError> {
+    return tryAsync(async () => {
+      const response = await fetch(`${this.baseUrl}/voices`);
+      if (!response.ok) {
+        throw new Error(`Failed to list voices: ${response.statusText}`);
+      }
+      const data = VoicesResponseSchema.parse(await response.json());
+      return data.voices;
+    }, toTtsError);
   }
 
-  transcribe(blob: Blob): Effect.Effect<string, TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const formData = new FormData();
-        // Filename hint so the server (and faster-whisper / pyav) can pick the
-        // right decoder. Without an extension, browsers send "blob" which has
-        // tripped ffmpeg format-sniff on borderline inputs.
-        formData.append("file", blob, filenameFor(blob));
+  transcribe(blob: Blob): ResultAsync<string, TtsError> {
+    return tryAsync(async () => {
+      const formData = new FormData();
+      // Filename hint so the server (and faster-whisper / pyav) can pick the
+      // right decoder. Without an extension, browsers send "blob" which has
+      // tripped ffmpeg format-sniff on borderline inputs.
+      formData.append("file", blob, filenameFor(blob));
 
-        const response = await fetch(`${this.baseUrl}/transcribe`, {
-          method: "POST",
-          body: formData,
-        });
+      const response = await fetch(`${this.baseUrl}/transcribe`, {
+        method: "POST",
+        body: formData,
+      });
 
-        if (!response.ok) {
-          const body = await response.text();
-          throw new Error(
-            body || `Transcription failed: ${response.statusText}`,
-          );
-        }
+      if (!response.ok) {
+        const body = await response.text();
+        throw new Error(body || `Transcription failed: ${response.statusText}`);
+      }
 
-        const data = TranscribeResponseSchema.parse(await response.json());
-        return data.text;
-      },
-      catch: toTtsError,
-    });
+      const data = TranscribeResponseSchema.parse(await response.json());
+      return data.text;
+    }, toTtsError);
   }
 
   synthesize(
     text: string,
     options: TTSOptions = {},
-  ): Effect.Effect<ArrayBuffer, TtsError> {
-    return Effect.tryPromise({
-      try: async () => {
-        const input: SynthesizeRequestInput = {
-          text,
-          voice: options.voice,
-          speed: options.speed,
-          ...(options.reference ? { reference: options.reference } : {}),
-        };
-        const body = SynthesizeRequestSchema.parse(input);
+  ): ResultAsync<ArrayBuffer, TtsError> {
+    return tryAsync(async () => {
+      const input: SynthesizeRequestInput = {
+        text,
+        voice: options.voice,
+        speed: options.speed,
+        ...(options.reference ? { reference: options.reference } : {}),
+      };
+      const body = SynthesizeRequestSchema.parse(input);
 
-        const response = await fetch(`${this.baseUrl}/synthesize`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
+      const response = await fetch(`${this.baseUrl}/synthesize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
 
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(
-            `Failed to synthesize: ${response.status} - ${errorText}`,
-          );
-        }
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(
+          `Failed to synthesize: ${response.status} - ${errorText}`,
+        );
+      }
 
-        return await response.arrayBuffer();
-      },
-      catch: toTtsError,
-    });
+      return await response.arrayBuffer();
+    }, toTtsError);
   }
 }

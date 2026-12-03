@@ -4,7 +4,7 @@ Date: 2026-06-24
 
 ## Status
 
-Accepted
+Superseded by [0003](0003-onrails-result.md)
 
 ## Context
 

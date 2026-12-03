@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { unwrapOk } from "@onrails/result";
 
 import { createVoiceClient } from "./voice.js";
 
@@ -39,7 +39,7 @@ describe("createVoiceClient", () => {
       },
     });
 
-    const result = await Effect.runPromise(client.synthesize("hello"));
+    const result = unwrapOk(await client.synthesize("hello"));
 
     expect([...new Uint8Array(result)]).toEqual([1, 2, 3]);
   });
@@ -64,7 +64,7 @@ describe("createVoiceClient", () => {
       },
     });
 
-    const result = await Effect.runPromise(client.synthesize("hello"));
+    const result = unwrapOk(await client.synthesize("hello"));
     const bytes = new Uint8Array(result);
 
     expect([...bytes]).toEqual([119, 97, 118]);
@@ -88,7 +88,7 @@ describe("createVoiceClient", () => {
       },
     });
 
-    const result = await Effect.runPromise(client.listVoices());
+    const result = unwrapOk(await client.listVoices());
 
     expect(result).toEqual(["casual_male"]);
   });
