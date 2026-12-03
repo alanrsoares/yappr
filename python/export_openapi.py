@@ -1,9 +1,10 @@
 """
-Export OpenAPI JSON for TS codegen (`bun run openapi:export`).
+Export OpenAPI JSON (`bun run openapi:export`).
 
 Route handlers and Pydantic models in ``server.py`` own summaries/descriptions;
 keep those docstrings and ``Field`` / ``File`` descriptions—they flow into
-``openapi.json`` and ``packages/sdk/src/schema.d.ts``.
+``openapi.json``, which ``packages/sdk/src/schemas.test.ts`` checks the TS zod
+contract against.
 """
 
 import json

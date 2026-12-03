@@ -1,61 +1,78 @@
 import { describe, expect, it } from "bun:test";
-import { isErr, okAsync, unwrapOk } from "@onrails/result";
+import { isErr, unwrapOk } from "@onrails/result";
+import type { ChatTool } from "@yappr/sdk/mcp";
 
 import type { ChatAdapter } from "./provider.js";
-import type { ChatRuntime } from "./runtime.js";
-import { chat } from "./session.js";
+import { type ChatOptions, chat } from "./session.js";
 
 const provider = { name: "fake", model: "m", adapter: {} as ChatAdapter };
 
-function fakeRuntime(chunks: object[]) {
-  const calls = { closed: 0, args: undefined as unknown };
-  const runtime = {
-    createMcpManager: () => ({
-      loadConfigAndGetStatuses: () => okAsync([]),
-      getTanStackTools: () => [],
-      close: async () => {
-        calls.closed++;
-      },
-    }),
-    tanstackChat: ((args: unknown) => {
-      calls.args = args;
-      return (async function* () {
-        yield* chunks;
-      })();
-    }) as unknown as ChatRuntime["tanstackChat"],
-  } as ChatRuntime;
-  return { runtime, calls };
+/** Fake `@tanstack/ai` chat: records its args and yields `chunks`. */
+function fakeRun(chunks: object[]) {
+  const calls: { args?: Record<string, unknown> } = {};
+  const run = ((args: Record<string, unknown>) => {
+    calls.args = args;
+    return (async function* () {
+      yield* chunks;
+    })();
+  }) as unknown as NonNullable<ChatOptions["run"]>;
+  return { run, calls };
 }
 
 describe("chat", () => {
-  it("streams deltas, returns the full text and closes MCP", async () => {
-    const { runtime, calls } = fakeRuntime([
+  it("streams deltas and returns the full text", async () => {
+    const { run, calls } = fakeRun([
       { type: "TEXT_MESSAGE_CONTENT", delta: "Hel" },
+      { type: "TEXT_MESSAGE_CONTENT", delta: "" },
       { type: "TEXT_MESSAGE_CONTENT", delta: "lo" },
     ]);
     const updates: string[] = [];
     const out = unwrapOk(
       await chat(provider, "hi", {
-        runtime,
+        run,
         systemPrompts: ["be brief"],
+        messages: [
+          { role: "user", content: "prior" },
+          { role: "assistant", content: "reply" },
+        ],
         onUpdate: (c) => updates.push(c),
       }),
     );
     expect(out).toBe("Hello");
     expect(updates).toEqual(["Hel", "Hello"]);
-    expect(calls.closed).toBe(1);
     expect(calls.args).toMatchObject({
       systemPrompts: ["be brief"],
-      messages: [{ role: "user", content: "hi" }],
+      messages: [
+        { role: "user", content: "prior" },
+        { role: "assistant", content: "reply" },
+        { role: "user", content: "hi" },
+      ],
     });
   });
 
-  it("turns a RUN_ERROR chunk into an error and still closes MCP", async () => {
-    const { runtime, calls } = fakeRuntime([
+  it("returns null for an empty reply", async () => {
+    const { run } = fakeRun([]);
+    expect(unwrapOk(await chat(provider, "hi", { run }))).toBeNull();
+  });
+
+  it("turns a RUN_ERROR chunk into an error", async () => {
+    const { run } = fakeRun([
       { type: "RUN_ERROR", error: { message: "boom" } },
     ]);
-    const r = await chat(provider, "hi", { runtime });
+    const r = await chat(provider, "hi", { run });
     expect(isErr(r) && r.error.message).toBe("boom");
-    expect(calls.closed).toBe(1);
+  });
+
+  it("bounds the agent loop only when tools are given", async () => {
+    const without = fakeRun([]);
+    await chat(provider, "hi", { run: without.run });
+    expect(without.calls.args?.agentLoopStrategy).toBeUndefined();
+    expect(without.calls.args?.systemPrompts).toBeUndefined();
+
+    const withTools = fakeRun([]);
+    const tool = { name: "t" } as ChatTool;
+    await chat(provider, "hi", { run: withTools.run, tools: [tool] });
+    expect(withTools.calls.args?.tools).toEqual([tool]);
+    expect(withTools.calls.args?.agentLoopStrategy).toBeFunction();
   });
 });

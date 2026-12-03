@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * End-to-end smoke test for the inference sidecar.
+ * End-to-end smoke test for the inference server, through the same Speech
+ * client the CLI uses.
  *
  * 1. POST /synthesize with a known phrase   → WAV bytes
  * 2. POST /transcribe with those WAV bytes  → transcript
@@ -22,6 +23,9 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { isErr, type ResultAsync } from "@onrails/result";
+
+import { createSpeechClient } from "../packages/sdk/src/speech.ts";
 
 const DEFAULT_TEXT =
   "The quick brown fox jumps over the lazy dog near the river bank.";
@@ -57,47 +61,17 @@ function parseCliArgs(): Args {
   };
 }
 
-interface HealthBody {
-  tts: string;
-  stt: string;
-  tts_backend: string | null;
-  stt_backend: string | null;
-}
-
-async function fetchHealth(baseUrl: string): Promise<HealthBody> {
-  const res = await fetch(`${baseUrl}/health`);
-  if (!res.ok) throw new Error(`/health → HTTP ${res.status}`);
-  return (await res.json()) as HealthBody;
-}
-
-async function synthesize(
-  baseUrl: string,
-  text: string,
-  voice: string | undefined,
-): Promise<Uint8Array> {
-  const res = await fetch(`${baseUrl}/synthesize`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, voice, speed: 1.0 }),
-  });
-  if (!res.ok) {
-    throw new Error(`/synthesize → HTTP ${res.status}: ${await res.text()}`);
+/** Value of `ra`, or print its error and exit 2 (transport error). */
+async function orExit<T>(
+  ra: ResultAsync<T, { message: string }>,
+  what: string,
+): Promise<T> {
+  const r = await ra;
+  if (isErr(r)) {
+    console.error(`✗ ${what}: ${r.error.message}`);
+    process.exit(2);
   }
-  return new Uint8Array(await res.arrayBuffer());
-}
-
-async function transcribe(baseUrl: string, wav: Uint8Array): Promise<string> {
-  const form = new FormData();
-  form.append("file", new Blob([wav], { type: "audio/wav" }), "smoke.wav");
-  const res = await fetch(`${baseUrl}/transcribe`, {
-    method: "POST",
-    body: form,
-  });
-  if (!res.ok) {
-    throw new Error(`/transcribe → HTTP ${res.status}: ${await res.text()}`);
-  }
-  const body = (await res.json()) as { text?: string };
-  return body.text ?? "";
+  return r.value;
 }
 
 const tokenize = (input: string): Set<string> =>
@@ -123,14 +97,10 @@ const format = (n: number): string => n.toFixed(3);
 async function main(): Promise<void> {
   const args = parseCliArgs();
 
+  const speech = createSpeechClient(args.baseUrl);
+
   console.log(`▶ probing ${args.baseUrl}/health…`);
-  let health: HealthBody;
-  try {
-    health = await fetchHealth(args.baseUrl);
-  } catch (err) {
-    console.error(`✗ daemon unreachable: ${(err as Error).message}`);
-    process.exit(2);
-  }
+  const health = await orExit(speech.health(), "daemon unreachable");
   console.log(
     `  tts=${health.tts}(${health.tts_backend ?? "—"}) ` +
       `stt=${health.stt}(${health.stt_backend ?? "—"})`,
@@ -153,13 +123,12 @@ async function main(): Promise<void> {
     `▶ TTS: synthesising ${args.text.length} chars (voice=${args.voice ?? "engine default"})…`,
   );
   const ttsStart = Date.now();
-  let wav: Uint8Array;
-  try {
-    wav = await synthesize(args.baseUrl, args.text, args.voice);
-  } catch (err) {
-    console.error(`✗ ${(err as Error).message}`);
-    process.exit(2);
-  }
+  const wav = new Uint8Array(
+    await orExit(
+      speech.synthesize(args.text, { voice: args.voice, speed: 1 }),
+      "synthesize",
+    ),
+  );
   const ttsMs = Date.now() - ttsStart;
   console.log(`  → ${wav.length} bytes in ${ttsMs}ms`);
 
@@ -168,13 +137,10 @@ async function main(): Promise<void> {
 
   console.log("▶ STT: transcribing…");
   const sttStart = Date.now();
-  let transcript: string;
-  try {
-    transcript = await transcribe(args.baseUrl, wav);
-  } catch (err) {
-    console.error(`✗ ${(err as Error).message}`);
-    process.exit(2);
-  }
+  const transcript = await orExit(
+    speech.transcribe(new Blob([wav], { type: "audio/wav" })),
+    "transcribe",
+  );
   const sttMs = Date.now() - sttStart;
   console.log(`  → "${transcript}" in ${sttMs}ms`);
 

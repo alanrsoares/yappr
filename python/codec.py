@@ -1,21 +1,26 @@
-"""ElevenLabs-style ``output_format`` catalog and encoder.
+"""The server's one audio codec: decode, resample and encode.
 
-Engines return WAV (:class:`ports.Audio`); the ElevenLabs-compatible route
-re-encodes it to what the client asked for: raw s16le mono PCM, 16-bit WAV, or
-CBR MP3 at one of ElevenLabs' documented sample-rate / bitrate pairs. Pure
-numpy + soundfile, no ffmpeg.
+TTS engines return raw float samples (:class:`ports.Audio`); :func:`encode`
+turns them into what the client asked for, once: raw s16le mono PCM, 16-bit
+WAV, or CBR MP3 at one of ElevenLabs' documented sample-rate / bitrate pairs.
+:func:`decode` turns uploaded audio into mono float samples at the rate an STT
+engine wants. Both resample through :func:`_resample`, which low-passes before
+downsampling so nothing aliases. Pure numpy + soundfile, no ffmpeg.
 """
 
 from __future__ import annotations
 
 import io
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
 from result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from ports import Audio
 
 type Codec = Literal["pcm", "wav", "mp3"]
 type FloatArray = np.ndarray[Any, np.dtype[np.float32]]
@@ -56,13 +61,23 @@ OUTPUT_FORMATS: dict[str, OutputFormat] = {
 """Every ``output_format`` value the route accepts, keyed by its wire name."""
 
 
-def encode(wav: bytes, fmt: OutputFormat) -> Result[bytes, Exception]:
-    """Decode engine WAV (any subtype/channels), downmix to mono, resample to
-    ``fmt.sample_rate`` and encode. Samples are clipped to [-1, 1] first so
-    integer conversion never wraps."""
+def decode(data: bytes, sample_rate: int) -> Result[FloatArray, Exception]:
+    """Decode any soundfile format (WAV/FLAC/OGG/…), downmix to mono and
+    resample to ``sample_rate``. ``Err`` for formats soundfile can't read."""
     try:
-        samples, rate = sf.read(io.BytesIO(wav), dtype="float32", always_2d=True)
-        mono = np.clip(_resample(samples.mean(axis=1), rate, fmt.sample_rate), -1.0, 1.0)
+        samples, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
+        mono: FloatArray = samples.mean(axis=1, dtype=np.float32)
+        return Ok(_resample(mono, rate, sample_rate))
+    except Exception as exc:  # noqa: BLE001 — boundary, return Result
+        return Err(exc)
+
+
+def encode(audio: Audio, fmt: OutputFormat) -> Result[bytes, Exception]:
+    """Resample ``audio`` to ``fmt.sample_rate`` and encode it. Samples are
+    clipped to [-1, 1] first so integer conversion never wraps."""
+    try:
+        resampled = _resample(audio.samples, audio.sample_rate, fmt.sample_rate)
+        mono = np.clip(resampled, -1.0, 1.0)
         if fmt.codec == "pcm":
             return Ok(np.rint(mono * 32_767).astype("<i2").tobytes())
         buffer = io.BytesIO()

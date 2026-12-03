@@ -175,26 +175,31 @@ export function createLocalAudio({
 
   let scratch: string | undefined;
 
+  /** Path in this run's scratch dir. The dir is created on first use and removed on exit. */
+  function scratchPath(name: string): string {
+    if (!scratch) {
+      const dir = mkdtempSync(path.join(tmpRoot, "yappr-"));
+      scratch = dir;
+      process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+      // Default SIGINT skips "exit" handlers; exit explicitly so cleanup runs.
+      process.once("SIGINT", () => process.exit(130));
+    }
+    return path.join(scratch, name);
+  }
+
   return {
     listInputDevices: () => withPlatform((p) => p.listDevices(run)),
 
-    /** Record one WAV file until `signal` aborts. */
-    record: (
-      outputPath: string,
-      device: string | undefined,
-      signal: AbortSignal,
-    ) =>
-      withPlatform(async (p) =>
-        capture(
-          [
-            ...FFMPEG,
-            ...(await p.input(device, run)),
-            ...CAPTURE_TAIL,
-            outputPath,
-          ],
+    /** Record until `signal` aborts; resolves with the 16 kHz mono WAV. */
+    record: (device: string | undefined, signal: AbortSignal) =>
+      withPlatform(async (p): Promise<Blob> => {
+        const wav = scratchPath("input.wav");
+        await capture(
+          [...FFMPEG, ...(await p.input(device, run)), ...CAPTURE_TAIL, wav],
           signal,
-        ),
-      ),
+        );
+        return Bun.file(wav);
+      }),
 
     /**
      * Record consecutive `chunk-00000.wav`, `chunk-00001.wav`, … of
@@ -225,26 +230,14 @@ export function createLocalAudio({
         ),
       ),
 
-    /** Play a WAV file; resolves when playback ends. */
-    play: (wavPath: string) =>
+    /** Play WAV bytes; resolves when playback ends. */
+    play: (wav: ArrayBuffer | Uint8Array) =>
       withPlatform(async (p) => {
-        await spawn([p.player, wavPath], { stdout: "ignore", stderr: "ignore" })
+        const file = scratchPath("output.wav");
+        await Bun.write(file, wav);
+        await spawn([p.player, file], { stdout: "ignore", stderr: "ignore" })
           .exited;
       }),
-
-    /** Path in this run's scratch dir. The dir is created on first use and removed on exit. */
-    scratchPath(name: string): string {
-      if (!scratch) {
-        const dir = mkdtempSync(path.join(tmpRoot, "yappr-"));
-        scratch = dir;
-        process.once("exit", () =>
-          rmSync(dir, { recursive: true, force: true }),
-        );
-        // Default SIGINT skips "exit" handlers; exit explicitly so cleanup runs.
-        process.once("SIGINT", () => process.exit(130));
-      }
-      return path.join(scratch, name);
-    },
   };
 }
 

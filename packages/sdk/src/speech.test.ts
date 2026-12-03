@@ -8,6 +8,14 @@ const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const { pathname } = new URL(req.url);
+    if (pathname === "/health")
+      return Response.json({
+        tts: "ready",
+        stt: "unavailable",
+        tts_backend: "kokoro",
+        stt_backend: null,
+        tts_features: { cloning: false, speed: true, named_voices: true },
+      });
     if (pathname === "/voices")
       return Response.json({
         voices: ["af_aoede", "am_adam"],
@@ -30,6 +38,15 @@ afterAll(() => server.stop(true));
 const client = createSpeechClient(`${server.url}`);
 
 describe("createSpeechClient", () => {
+  it("reads health", async () => {
+    expect(unwrapOk(await client.health())).toMatchObject({
+      tts: "ready",
+      stt: "unavailable",
+      tts_backend: "kokoro",
+      stt_backend: null,
+    });
+  });
+
   it("lists voices with the server default", async () => {
     expect(unwrapOk(await client.listVoices())).toEqual({
       voices: ["af_aoede", "am_adam"],

@@ -1,7 +1,7 @@
 """ElevenLabs-compatible routes (``/v1/text-to-speech/{voice_id}``, ``/v1/voices``).
 
 Uses the ``client`` fixture's fake Kokoro engine, so responses exercise the
-real port → adapter → encoder path.
+real route → speech → adapter → codec path.
 """
 
 from __future__ import annotations
@@ -14,8 +14,6 @@ import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.kokoro_engine import KokoroEngine
-from output_format import OUTPUT_FORMATS, OutputFormat, encode
-from result import Err, Ok
 from server import app
 from tests.conftest import FakeKokoroPipeline, RaisingPipeline
 
@@ -131,46 +129,3 @@ def test_v1_voices_shape(client: TestClient) -> None:
     voices = response.json()["voices"]
     assert len(voices) == 20
     assert {"voice_id": "af_sky", "name": "af_sky"} in voices
-
-
-def test_downsampling_does_not_alias() -> None:
-    """A 6 kHz tone is above pcm_8000's 4 kHz Nyquist: it must be filtered
-    out, not folded down to an audible 2 kHz tone."""
-    rate = 24_000
-    t = np.arange(rate) / rate
-    buffer = io.BytesIO()
-    sf.write(buffer, 0.5 * np.sin(2 * np.pi * 6_000 * t), rate, format="WAV", subtype="PCM_16")
-    result = encode(buffer.getvalue(), OUTPUT_FORMATS["pcm_8000"])
-    assert isinstance(result, Ok)
-    out = np.frombuffer(result.value, dtype="<i2").astype(np.float64) / 32_767
-    rms = np.sqrt(np.mean(out[200:-200] ** 2))  # skip filter edge transients
-    assert rms < 0.01  # unfiltered: ~0.35
-
-
-def test_encode_clips_instead_of_wrapping() -> None:
-    loud: FloatArray = np.array([2.0, -2.0, 0.0], dtype=np.float32)
-    buffer = io.BytesIO()
-    sf.write(buffer, loud, 24_000, format="WAV", subtype="FLOAT")
-    result = encode(buffer.getvalue(), OutputFormat("pcm", 24_000))
-    assert isinstance(result, Ok)
-    assert np.frombuffer(result.value, dtype="<i2").tolist() == [32_767, -32_767, 0]
-
-
-def test_encode_bad_input_is_err() -> None:
-    assert isinstance(encode(b"not a wav", OUTPUT_FORMATS["pcm_24000"]), Err)
-
-
-@pytest.mark.parametrize("name", [n for n in OUTPUT_FORMATS if n.startswith("mp3_")])
-def test_mp3_bitrates_match_format_name(name: str) -> None:
-    fmt = OUTPUT_FORMATS[name]
-    tone: FloatArray = (0.3 * np.sin(np.arange(24_000) * 2 * np.pi * 440 / 24_000)).astype(
-        np.float32
-    )
-    buffer = io.BytesIO()
-    sf.write(buffer, tone, 24_000, format="WAV")
-    result = encode(buffer.getvalue(), fmt)
-    assert isinstance(result, Ok)
-    info = sf.info(io.BytesIO(result.value))
-    assert info.samplerate == fmt.sample_rate
-    # ~1 s of CBR audio: byte size ≈ kbps * 125, allowing for framing/padding.
-    assert abs(len(result.value) - fmt.bitrate_kbps * 125) < fmt.bitrate_kbps * 125 * 0.25

@@ -1,11 +1,13 @@
 """FastAPI driver adapter.
 
-Routes are thin: they pull the configured engine from ``app.state``, call a
-single port method, and translate the :class:`result.Result` into an HTTP
-response. All model/runtime specifics live behind ports in :mod:`adapters`.
+Routes are thin: they pull the configured engine from ``app.state``, translate
+the wire format, call :mod:`speech` (TTS) or the port (STT), and map the
+:class:`result.Result` to an HTTP response. All model/runtime specifics live
+behind ports in :mod:`adapters`.
 
 Route + schema docstrings below are the **source of truth** for OpenAPI (see
-``python/export_openapi.py`` → ``packages/sdk/src/schema.d.ts``).
+``python/export_openapi.py`` → ``openapi.json``, which the TS zod contract test
+checks).
 """
 
 from __future__ import annotations
@@ -24,10 +26,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 import composition
+import speech
+from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS
 from config import load_settings
-from output_format import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, encode
 from ports import SttEngine, TtsEngine, VoiceReference
-from result import Ok, Result
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -205,27 +207,6 @@ class VoicesResponse(BaseModel):
     default: str
 
 
-def resolve_voice(engine: TtsEngine, requested: str | None) -> Result[str, Exception]:
-    """Map a requested voice id to one ``engine`` accepts.
-
-    Case-insensitive match against :meth:`TtsEngine.voices`. ``None`` or an
-    unknown id resolves to ``engine.default_voice``; an unknown id also logs a
-    warning, except on engines without named voices, which ignore the id.
-    """
-    if requested is None:
-        return Ok(engine.default_voice)
-
-    def pick(ids: list[str]) -> str:
-        found = {i.lower(): i for i in ids}.get(requested.lower())
-        if found is None:
-            if engine.features.named_voices:
-                _log.warning("Unknown voice %r; using default %r", requested, engine.default_voice)
-            return engine.default_voice
-        return found
-
-    return engine.voices().map(lambda voices: pick([v.id for v in voices]))
-
-
 @app.get("/voices", response_model=VoicesResponse)
 def get_voices(request: Request) -> VoicesResponse:
     """List the voice ids the active TTS engine accepts, plus its default.
@@ -263,13 +244,11 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         if body.reference is not None
         else None
     )
-    result = resolve_voice(engine, body.voice).and_then(
-        lambda voice: engine.synthesize(
-            body.text, voice=voice, speed=body.speed, reference=reference
-        )
+    result = speech.synthesize(
+        engine, body.text, voice=body.voice, speed=body.speed, reference=reference
     )
     return result.match(
-        ok=lambda audio: Response(content=audio.data, media_type=audio.media_type),
+        ok=lambda data: Response(content=data, media_type="audio/wav"),
         err=_raise_internal_server_error,
     )
 
@@ -354,15 +333,7 @@ async def elevenlabs_text_to_speech(
         )
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    result = (
-        resolve_voice(engine, voice_id)
-        .and_then(
-            lambda voice: engine.synthesize(
-                body.text, voice=voice, speed=speed if speed is not None else 1.0
-            )
-        )
-        .and_then(lambda audio: encode(audio.data, fmt))
-    )
+    result = speech.synthesize(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
@@ -406,7 +377,7 @@ async def transcribe(
         ok=lambda t: JSONResponse(
             content={"text": t.text, "language": t.language, "probability": t.confidence},
         ),
-        err=_raise_transcribe_error,
+        err=_raise_internal_server_error,
     )
 
 
@@ -432,14 +403,6 @@ def shutdown() -> JSONResponse:
 def _raise_internal_server_error(exc: Exception) -> NoReturn:
     """Log *exc* and return a generic 500 (never echo exception text to clients)."""
     _log.exception("Request failed", exc_info=exc)
-    raise HTTPException(status_code=500, detail="Internal server error")
-
-
-def _raise_transcribe_error(exc: Exception) -> NoReturn:
-    if isinstance(exc, RuntimeError) and "not loaded" in str(exc):
-        _log.info("STT model not loaded")
-        raise HTTPException(status_code=503, detail="Speech-to-text is unavailable.")
-    _log.exception("Transcription failed", exc_info=exc)
     raise HTTPException(status_code=500, detail="Internal server error")
 
 

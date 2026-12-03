@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 from typing import TYPE_CHECKING
 
+import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.kokoro_engine import KokoroEngine
@@ -26,18 +27,15 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
 
-def test_engine_synthesize_returns_wav_bytes() -> None:
+def test_engine_synthesize_returns_float_samples() -> None:
     engine = KokoroEngine(FakeKokoroPipeline())
     result = engine.synthesize("hello", voice="af_aoede", speed=1.0)
     assert isinstance(result, Ok)
     audio = result.value
     assert isinstance(audio, Audio)
     assert audio.sample_rate == 24_000
-    assert audio.media_type == "audio/wav"
-    assert audio.data[:4] == b"RIFF"
-    decoded, sr = sf.read(io.BytesIO(audio.data))
-    assert sr == 24_000
-    assert decoded.shape[0] > 0
+    assert audio.samples.dtype == np.float32
+    assert audio.samples.shape == (2 * 1_200,)  # two 50 ms fake chunks
 
 
 def test_engine_synthesize_empty_chunks_is_err() -> None:
