@@ -39,6 +39,7 @@ class Qwen3TtsEngine(TtsEngine):
             speed=False,
             named_voices=bool(self._speakers),
         )
+        self.default_voice = self._speakers[0] if self._speakers else DEFAULT_VOICE_ID
 
     @classmethod
     def load(cls, model_id: str) -> Qwen3TtsEngine:
@@ -54,16 +55,13 @@ class Qwen3TtsEngine(TtsEngine):
         self,
         text: str,
         *,
-        voice: str | None = None,
+        voice: str,
         speed: float = 1.0,  # noqa: ARG002 — features.speed is False
         reference: VoiceReference | None = None,
     ) -> Result[Audio, Exception]:
         kwargs: dict[str, Any] = {}
         if self._speakers:
-            # Checkpoints list lowercase ids; clients default to Kokoro ids (af_sky),
-            # so match case-insensitively and map unknown ids to the first speaker.
-            by_name = {s.lower(): s for s in self._speakers}
-            kwargs["voice"] = by_name.get((voice or "").lower(), self._speakers[0])
+            kwargs["voice"] = voice
         elif reference is not None:
             kwargs["ref_audio"] = reference.audio_path
             kwargs["ref_text"] = reference.transcript

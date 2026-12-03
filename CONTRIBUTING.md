@@ -9,7 +9,7 @@ Yappr has a Bun/TypeScript side and a Python side.
 - [Bun](https://bun.sh/)
 - [uv](https://docs.astral.sh/uv/) (Python env + dependency manager)
 - Python 3.11+ (uv will fetch one if your system lacks it)
-- `sox`, `ffmpeg`, `espeak-ng`, `ollama` (Homebrew)
+- `sox`, `ffmpeg`, `espeak-ng`, `ollama` (Homebrew); on Linux also `pactl` and `aplay`
 
 ### 1. TypeScript Setup
 

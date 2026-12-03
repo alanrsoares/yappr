@@ -60,19 +60,21 @@ def test_base_passes_reference_and_ignores_voice() -> None:
     assert model.calls == [{"text": "hi", "ref_audio": "/tmp/ref.wav", "ref_text": "hello there"}]
 
 
-def test_custom_voice_checkpoint_maps_unknown_voice_to_first_speaker() -> None:
+def test_custom_voice_checkpoint_defaults_to_first_speaker_and_passes_voice() -> None:
     # Real checkpoints list lowercase ids (serena first).
     model = FakeQwen3Model(speakers=["serena", "aiden"])
     engine = Qwen3TtsEngine(model)
     assert engine.features.named_voices
     assert not engine.features.cloning
-    engine.synthesize("a", voice="Aiden")
-    engine.synthesize("b", voice="af_sky", reference=VoiceReference("/x.wav", "x"))
-    engine.synthesize("c")
-    assert [c["voice"] for c in model.calls] == ["aiden", "serena", "serena"]
-    assert "ref_audio" not in model.calls[1]
+    assert engine.default_voice == "serena"
+    engine.synthesize("a", voice="aiden", reference=VoiceReference("/x.wav", "x"))
+    assert model.calls == [{"text": "a", "voice": "aiden"}]
+
+
+def test_base_default_voice_is_sentinel() -> None:
+    assert Qwen3TtsEngine(FakeQwen3Model()).default_voice == DEFAULT_VOICE_ID
 
 
 def test_no_audio_is_err() -> None:
-    result = Qwen3TtsEngine(FakeQwen3Model(chunks=0)).synthesize("")
+    result = Qwen3TtsEngine(FakeQwen3Model(chunks=0)).synthesize("", voice=DEFAULT_VOICE_ID)
     assert isinstance(result, Err)

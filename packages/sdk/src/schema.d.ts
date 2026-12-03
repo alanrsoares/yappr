@@ -34,11 +34,10 @@ export interface paths {
     };
     /**
      * Get Voices
-     * @description List the voice ids the active TTS engine accepts.
+     * @description List the voice ids the active TTS engine accepts, plus its default.
      *
-     *     Shape: ``{"voices": ["<id>", …]}``. Engine-specific — Kokoro returns
-     *     ``af_*`` / ``am_*`` ids. Engines without a named catalog
-     *     (``tts_features.named_voices`` false) may return a single sentinel id.
+     *     Engine-specific: Kokoro returns ``af_*`` / ``am_*`` ids. Engines without a
+     *     named catalog (``tts_features.named_voices`` false) return one sentinel id.
      */
     get: operations["get_voices_voices_get"];
     put?: never;
@@ -91,8 +90,8 @@ export interface paths {
      * @description ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
      *     server by swapping its base URL.
      *
-     *     ``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled
-     *     exactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted
+     *     ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
+     *     foreign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted
      *     and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
      *     422 for an unsupported format, 503 when TTS isn't loaded, 500 when
      *     synthesis fails. ``async`` for the same reason as ``/synthesize``.
@@ -259,7 +258,7 @@ export interface components {
      *
      *     Produces a WAV-encoded audio stream from the configured TTS engine. Voice
      *     id and sample rate are engine-specific — see ``GET /voices`` for the
-     *     active catalog. Default voice on Kokoro is ``af_aoede``.
+     *     active catalog and its default voice.
      */
     SynthesizeRequest: {
       /**
@@ -269,10 +268,9 @@ export interface components {
       text: string;
       /**
        * Voice
-       * @description Engine-specific voice id. Kokoro accepts ``af_*`` / ``am_*`` ids. Engines without a named catalog (``tts_features.named_voices`` false) ignore this. See ``GET /voices``.
-       * @default af_aoede
+       * @description Engine-specific voice id, matched case-insensitively. Omitted or unknown ids use the engine's default voice (``GET /voices``).
        */
-      voice: string;
+      voice?: string | null;
       /**
        * Speed
        * @description Speaking-rate multiplier (1.0 = engine default). Engines without a speed knob (``tts_features.speed`` false) ignore this field silently.
@@ -336,6 +334,16 @@ export interface components {
        */
       transcript: string;
     };
+    /**
+     * VoicesResponse
+     * @description Voice ids the active TTS engine accepts, and the one it uses by default.
+     */
+    VoicesResponse: {
+      /** Voices */
+      voices: string[];
+      /** Default */
+      default: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -380,7 +388,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": unknown;
+          "application/json": components["schemas"]["VoicesResponse"];
         };
       };
     };

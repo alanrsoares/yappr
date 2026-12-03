@@ -57,7 +57,7 @@ YAPPR_TTS_BACKEND=qwen3 uv run python server.py
 `YAPPR_QWEN3_MODEL` picks the checkpoint:
 
 - `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16` (default, about 2.4GB): clones the voice in `reference` (`{"audio_path", "transcript"}` on `POST /synthesize`). It has no preset voices; without a reference the model picks one, and `GET /voices` returns `default`.
-- `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16`: preset speakers (`Ryan`, `Aiden`, …), no cloning. Unknown voice ids fall back to the first speaker.
+- `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16`: preset speakers (`Ryan`, `Aiden`, …), no cloning. Voice ids match case-insensitively; unknown ids fall back to the first speaker (the default voice), as on every engine.
 
 `speed` is ignored. On an M-series Mac a warm request generates audio in about half its playback time; Kokoro is faster.
 
