@@ -1,35 +1,24 @@
 {
   "name": "@yappr/sdk",
   "version": "0.0.1",
-  "description": "Yappr SDK \u2014 TTS/STT clients, MCP manager, audio devices, MCP path cascade.",
+  "description": "Yappr SDK: Speech client for the Yappr server, MCP manager, MCP path cascade.",
   "type": "module",
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "exports": {
-    ".": "./src/index.ts",
     "./paths": "./src/paths.ts",
     "./types": "./src/types.ts",
     "./schemas": "./src/schemas.ts",
-    "./defaults": "./src/defaults.ts",
-    "./health": "./src/health.ts",
-    "./voxtral-voices": "./src/voxtral-voices.ts",
-    "./speech-presets": "./src/speech-presets.ts",
-    "./state": "./src/state.ts",
-    "./voice": "./src/voice.ts",
     "./mcp": "./src/mcp.ts",
-    "./tts": "./src/tts.ts",
-    "./recorder": "./src/recorder.ts",
-    "./audio-devices": "./src/audio-devices.ts"
+    "./speech": "./src/speech.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@onrails/pattern": "^0.4.1",
     "@onrails/result": "^0.5.1",
     "@tanstack/ai": "^1.11.0",
     "@yappr/lib": "workspace:*",
-    "ollama": "^0.6.4",
     "zod": "^4.6.7"
   }
 }

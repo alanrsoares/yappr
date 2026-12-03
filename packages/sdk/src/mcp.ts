@@ -19,7 +19,6 @@ import {
 } from "@onrails/result";
 import { type SchemaInput, type Tool, toolDefinition } from "@tanstack/ai";
 import { type TaggedError, tagError } from "@yappr/lib/result";
-import type { Tool as OllamaTool } from "ollama";
 
 import { resolveMcpConfigPath } from "./paths.js";
 import { McpConfigSchema } from "./schemas.js";
@@ -272,17 +271,6 @@ export class McpManager {
       message: "Ready",
       transport,
     };
-  }
-
-  getOllamaTools(): OllamaTool[] {
-    return [...this.tools.values()].map(({ tool }) => ({
-      type: "function",
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.inputSchema,
-      },
-    }));
   }
 
   getTanStackTools(): Array<Tool<SchemaInput, SchemaInput>> {

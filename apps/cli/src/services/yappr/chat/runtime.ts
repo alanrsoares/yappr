@@ -1,24 +1,16 @@
 import { chat as tanstackChat } from "@tanstack/ai";
-import { createOllamaChat } from "@tanstack/ai-ollama";
-import { createOpenRouterText } from "@tanstack/ai-openrouter";
 import { McpManager } from "@yappr/sdk/mcp";
 
-import { getOllamaClient } from "../ollama.js";
-
+/** The IO edges of a chat turn; tests pass fakes. */
 export interface ChatRuntime {
-  createMcpManager: () => McpManager;
+  createMcpManager: () => Pick<
+    McpManager,
+    "loadConfigAndGetStatuses" | "getTanStackTools" | "close"
+  >;
   tanstackChat: typeof tanstackChat;
-  createOllamaChat: typeof createOllamaChat;
-  createOpenRouterText: typeof createOpenRouterText;
-  getOllamaClient: typeof getOllamaClient;
 }
 
-const createDefaultChatRuntime = (): ChatRuntime => ({
+export const defaultChatRuntime: ChatRuntime = {
   createMcpManager: () => new McpManager(),
   tanstackChat,
-  createOllamaChat,
-  createOpenRouterText,
-  getOllamaClient,
-});
-
-export const defaultChatRuntime: ChatRuntime = createDefaultChatRuntime();
+};

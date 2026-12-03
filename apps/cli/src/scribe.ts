@@ -1,11 +1,11 @@
-import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { isErr } from "@onrails/result";
+import { isErr, type ResultAsync } from "@onrails/result";
 
-import { recordSegments, transcribeFile } from "./services/yappr";
+import type { LocalAudio } from "./local-audio.js";
 
 const CHUNK_SECONDS = 30;
-const POLL_MS = 2000;
 
 /** Offset of chunk `index` as `[mm:ss]`, or `[h:mm:ss]` past one hour. */
 export function chunkStamp(index: number): string {
@@ -23,9 +23,14 @@ export function readyChunks(files: string[], stopped: boolean): string[] {
 }
 
 interface ScribeOptions {
-  deviceIndex: number;
+  audio: Pick<LocalAudio, "recordSegments">;
+  /** Transcribe one chunk file; empty string when nothing was heard. */
+  transcribe: (file: string) => ResultAsync<string, { message: string }>;
+  device: string | undefined;
   outPath: string;
-  tmpDir: string;
+  /** Parent of the scribe chunks dir; never removed by per-run cleanup. */
+  tmpRoot?: string;
+  pollMs?: number;
   /** Resolves when the user stops the recording. */
   stop: Promise<unknown>;
   /** Summarise the full transcript; the result is appended to the notes. */
@@ -37,14 +42,16 @@ interface ScribeOptions {
  * it to `outPath`, then append a summary once the recording stops.
  */
 export async function scribe({
-  deviceIndex,
+  audio,
+  transcribe,
+  device,
   outPath,
-  tmpDir,
+  tmpRoot = tmpdir(),
+  pollMs = 2000,
   stop,
   summarize,
 }: ScribeOptions): Promise<void> {
-  const dir = path.join(tmpDir, `scribe-${Date.now()}`);
-  await mkdir(dir, { recursive: true });
+  const dir = await mkdtemp(path.join(tmpRoot, "yappr-scribe-"));
   await appendFile(
     outPath,
     `# Meeting notes, ${new Date().toISOString()}\n\n## Transcript\n`,
@@ -54,12 +61,7 @@ export async function scribe({
   void stop.then(() => controller.abort());
   let recording = true;
   const recorded = Promise.resolve(
-    recordSegments({
-      dir,
-      deviceIndex,
-      segmentSeconds: CHUNK_SECONDS,
-      recordSignal: controller.signal,
-    }),
+    audio.recordSegments(dir, device, CHUNK_SECONDS, controller.signal),
   ).finally(() => {
     recording = false;
   });
@@ -72,7 +74,7 @@ export async function scribe({
     const ready = readyChunks(await readdir(dir), stopped);
     for (; next < ready.length; next++) {
       const file = ready[next] as string;
-      const result = await transcribeFile(path.join(dir, file));
+      const result = await transcribe(path.join(dir, file));
       if (isErr(result)) {
         failures++;
         console.error(`${file}: ${result.error.message}`);
@@ -89,7 +91,7 @@ export async function scribe({
   console.log(`Recording to ${outPath}. Press Enter to stop.`);
   try {
     while (recording) {
-      await Promise.race([Bun.sleep(POLL_MS), recorded]);
+      await Promise.race([Bun.sleep(pollMs), recorded]);
       await flush(false);
     }
   } catch (e) {

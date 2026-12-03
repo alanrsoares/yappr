@@ -27,6 +27,7 @@ import composition
 from config import load_settings
 from output_format import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, encode
 from ports import SttEngine, TtsEngine, VoiceReference
+from result import Ok, Result
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -104,16 +105,15 @@ class SynthesizeRequest(BaseModel):
 
     Produces a WAV-encoded audio stream from the configured TTS engine. Voice
     id and sample rate are engine-specific — see ``GET /voices`` for the
-    active catalog. Default voice on Kokoro is ``af_aoede``.
+    active catalog and its default voice.
     """
 
     text: str = Field(..., description="Plain text to speak.")
-    voice: str = Field(
-        default="af_aoede",
+    voice: str | None = Field(
+        default=None,
         description=(
-            "Engine-specific voice id. Kokoro accepts ``af_*`` / ``am_*`` ids. "
-            "Engines without a named catalog (``tts_features.named_voices`` "
-            "false) ignore this. See ``GET /voices``."
+            "Engine-specific voice id, matched case-insensitively. Omitted or "
+            "unknown ids use the engine's default voice (``GET /voices``)."
         ),
     )
     speed: float = Field(
@@ -198,18 +198,46 @@ def get_health(request: Request) -> HealthResponse:
     )
 
 
-@app.get("/voices")
-def get_voices(request: Request) -> Response:
-    """List the voice ids the active TTS engine accepts.
+class VoicesResponse(BaseModel):
+    """Voice ids the active TTS engine accepts, and the one it uses by default."""
 
-    Shape: ``{"voices": ["<id>", …]}``. Engine-specific — Kokoro returns
-    ``af_*`` / ``am_*`` ids. Engines without a named catalog
-    (``tts_features.named_voices`` false) may return a single sentinel id.
+    voices: list[str]
+    default: str
+
+
+def resolve_voice(engine: TtsEngine, requested: str | None) -> Result[str, Exception]:
+    """Map a requested voice id to one ``engine`` accepts.
+
+    Case-insensitive match against :meth:`TtsEngine.voices`. ``None`` or an
+    unknown id resolves to ``engine.default_voice``; an unknown id also logs a
+    warning, except on engines without named voices, which ignore the id.
+    """
+    if requested is None:
+        return Ok(engine.default_voice)
+
+    def pick(ids: list[str]) -> str:
+        found = {i.lower(): i for i in ids}.get(requested.lower())
+        if found is None:
+            if engine.features.named_voices:
+                _log.warning("Unknown voice %r; using default %r", requested, engine.default_voice)
+            return engine.default_voice
+        return found
+
+    return engine.voices().map(lambda voices: pick([v.id for v in voices]))
+
+
+@app.get("/voices", response_model=VoicesResponse)
+def get_voices(request: Request) -> VoicesResponse:
+    """List the voice ids the active TTS engine accepts, plus its default.
+
+    Engine-specific: Kokoro returns ``af_*`` / ``am_*`` ids. Engines without a
+    named catalog (``tts_features.named_voices`` false) return one sentinel id.
     """
     engine = _tts(request)
-    result = engine.voices()
-    return result.match(
-        ok=lambda voices: JSONResponse(content={"voices": [v.id for v in voices]}),
+    return engine.voices().match(
+        ok=lambda voices: VoicesResponse(
+            voices=[v.id for v in voices], default=engine.default_voice
+        ),
         err=_raise_internal_server_error,
     )
 
@@ -235,11 +263,10 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         if body.reference is not None
         else None
     )
-    result = engine.synthesize(
-        body.text,
-        voice=body.voice,
-        speed=body.speed,
-        reference=reference,
+    result = resolve_voice(engine, body.voice).and_then(
+        lambda voice: engine.synthesize(
+            body.text, voice=voice, speed=body.speed, reference=reference
+        )
     )
     return result.match(
         ok=lambda audio: Response(content=audio.data, media_type=audio.media_type),
@@ -303,8 +330,8 @@ async def elevenlabs_text_to_speech(
     """ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
     server by swapping its base URL.
 
-    ``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled
-    exactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted
+    ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
+    foreign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted
     and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
     422 for an unsupported format, 503 when TTS isn't loaded, 500 when
     synthesis fails. ``async`` for the same reason as ``/synthesize``.
@@ -327,11 +354,15 @@ async def elevenlabs_text_to_speech(
         )
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    result = engine.synthesize(
-        body.text,
-        voice=voice_id,
-        speed=speed if speed is not None else 1.0,
-    ).and_then(lambda audio: encode(audio.data, fmt))
+    result = (
+        resolve_voice(engine, voice_id)
+        .and_then(
+            lambda voice: engine.synthesize(
+                body.text, voice=voice, speed=speed if speed is not None else 1.0
+            )
+        )
+        .and_then(lambda audio: encode(audio.data, fmt))
+    )
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,

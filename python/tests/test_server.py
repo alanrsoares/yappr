@@ -27,3 +27,7 @@ def test_voices_structure(client: TestClient) -> None:
     assert response.status_code == 200
     for v in response.json()["voices"]:
         assert isinstance(v, str)
+
+
+def test_voices_reports_default(client: TestClient) -> None:
+    assert client.get("/voices").json()["default"] == "af_aoede"

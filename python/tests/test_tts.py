@@ -42,14 +42,14 @@ def test_engine_synthesize_returns_wav_bytes() -> None:
 
 def test_engine_synthesize_empty_chunks_is_err() -> None:
     engine = KokoroEngine(EmptyChunkPipeline())
-    result = engine.synthesize("hello")
+    result = engine.synthesize("hello", voice="af_aoede")
     assert isinstance(result, Err)
     assert "No audio generated" in str(result.error)
 
 
 def test_engine_synthesize_pipeline_exception_is_err() -> None:
     engine = KokoroEngine(RaisingPipeline())
-    result = engine.synthesize("hello")
+    result = engine.synthesize("hello", voice="af_aoede")
     assert isinstance(result, Err)
     assert "boom" in str(result.error)
 

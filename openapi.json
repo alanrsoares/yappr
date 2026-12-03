@@ -27,14 +27,16 @@
     "/voices": {
       "get": {
         "summary": "Get Voices",
-        "description": "List the voice ids the active TTS engine accepts.\n\nShape: ``{\"voices\": [\"<id>\", \u2026]}``. Engine-specific \u2014 Kokoro returns\n``af_*`` / ``am_*`` ids. Engines without a named catalog\n(``tts_features.named_voices`` false) may return a single sentinel id.",
+        "description": "List the voice ids the active TTS engine accepts, plus its default.\n\nEngine-specific: Kokoro returns ``af_*`` / ``am_*`` ids. Engines without a\nnamed catalog (``tts_features.named_voices`` false) return one sentinel id.",
         "operationId": "get_voices_voices_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/VoicesResponse"
+                }
               }
             }
           }
@@ -81,7 +83,7 @@
     "/v1/text-to-speech/{voice_id}": {
       "post": {
         "summary": "Elevenlabs Text To Speech",
-        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is the engine voice id (see ``GET /v1/voices``) and is handled\nexactly like ``POST /synthesize``'s ``voice``. ``xi-api-key`` is accepted\nand ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);\n422 for an unsupported format, 503 when TTS isn't loaded, 500 when\nsynthesis fails. ``async`` for the same reason as ``/synthesize``.",
+        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:\nforeign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted\nand ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);\n422 for an unsupported format, 503 when TTS isn't loaded, 500 when\nsynthesis fails. ``async`` for the same reason as ``/synthesize``.",
         "operationId": "elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post",
         "parameters": [
           {
@@ -354,10 +356,16 @@
             "description": "Plain text to speak."
           },
           "voice": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Voice",
-            "description": "Engine-specific voice id. Kokoro accepts ``af_*`` / ``am_*`` ids. Engines without a named catalog (``tts_features.named_voices`` false) ignore this. See ``GET /voices``.",
-            "default": "af_aoede"
+            "description": "Engine-specific voice id, matched case-insensitively. Omitted or unknown ids use the engine's default voice (``GET /voices``)."
           },
           "speed": {
             "type": "number",
@@ -380,7 +388,7 @@
         "type": "object",
         "required": ["text"],
         "title": "SynthesizeRequest",
-        "description": "JSON body for ``POST /synthesize``.\n\nProduces a WAV-encoded audio stream from the configured TTS engine. Voice\nid and sample rate are engine-specific \u2014 see ``GET /voices`` for the\nactive catalog. Default voice on Kokoro is ``af_aoede``."
+        "description": "JSON body for ``POST /synthesize``.\n\nProduces a WAV-encoded audio stream from the configured TTS engine. Voice\nid and sample rate are engine-specific \u2014 see ``GET /voices`` for the\nactive catalog and its default voice."
       },
       "TtsFeaturesResponse": {
         "properties": {
@@ -458,6 +466,25 @@
         "required": ["audio_path", "transcript"],
         "title": "VoiceReferenceBody",
         "description": "Reference-audio voice conditioning. Only engines whose\n``tts_features.cloning`` is true consume this; others ignore it silently."
+      },
+      "VoicesResponse": {
+        "properties": {
+          "voices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Voices"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default"
+          }
+        },
+        "type": "object",
+        "required": ["voices", "default"],
+        "title": "VoicesResponse",
+        "description": "Voice ids the active TTS engine accepts, and the one it uses by default."
       }
     }
   }

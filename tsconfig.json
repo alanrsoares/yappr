@@ -33,7 +33,6 @@
         "./packages/lib/src/*"
       ],
       "@yappr/lib/*": ["./packages/lib/src/*"],
-      "@yappr/sdk": ["./packages/sdk/src/index.ts"],
       "@yappr/sdk/*": ["./packages/sdk/src/*"]
     }
   },

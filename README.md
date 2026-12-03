@@ -23,8 +23,8 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 Bun workspaces:
 
 - `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
-- `packages/sdk/` — `@yappr/sdk` — TTS/STT clients, MCP manager, MCP path cascade, OpenAPI types.
-- `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text, image paths, telemetry).
+- `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP manager, MCP path cascade, OpenAPI types.
+- `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
 - `python/` — FastAPI inference server.
 
 ## Getting started
@@ -39,6 +39,8 @@ Bun workspaces:
   ```bash
   brew install sox ffmpeg espeak-ng ollama
   ```
+
+  On Linux, install `ffmpeg`, `espeak-ng`, `pulseaudio-utils` (`pactl`) and `alsa-utils` (`aplay`). The CLI records through PulseAudio or PipeWire. Other platforms can use `chat` and `voices` but not the mic or playback.
 
 ### Installation
 
@@ -93,11 +95,11 @@ bun run voice -- --model qwen2.5:14b --voice af_sky
 bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
 bun run transcribe                 # record until Enter, print the text
 bun run chat -- "What is the capital of France?" --model qwen2.5:14b
-bun run voices
-bun run devices                    # list mic indexes for --device
+bun run voices                     # * marks the default voice
+bun run devices                    # list mic ids for --device
 ```
 
-Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`, `--out <file>` (scribe). Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
 ### 5. Meeting notes (scribe)
 

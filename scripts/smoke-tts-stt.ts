@@ -29,7 +29,7 @@ const DEFAULT_TEXT =
 interface Args {
   baseUrl: string;
   text: string;
-  voice: string;
+  voice: string | undefined;
   threshold: number;
   backendHint: string | null;
   keepWav: boolean;
@@ -41,7 +41,7 @@ function parseCliArgs(): Args {
     options: {
       "base-url": { type: "string", default: "http://localhost:8000" },
       text: { type: "string", default: DEFAULT_TEXT },
-      voice: { type: "string", default: "af_aoede" },
+      voice: { type: "string" },
       threshold: { type: "string", default: "0.7" },
       backend: { type: "string" },
       "keep-wav": { type: "boolean", default: false },
@@ -50,7 +50,7 @@ function parseCliArgs(): Args {
   return {
     baseUrl: (values["base-url"] as string).replace(/\/+$/, ""),
     text: values.text as string,
-    voice: values.voice as string,
+    voice: values.voice as string | undefined,
     threshold: Number(values.threshold),
     backendHint: (values.backend as string | undefined) ?? null,
     keepWav: values["keep-wav"] as boolean,
@@ -73,7 +73,7 @@ async function fetchHealth(baseUrl: string): Promise<HealthBody> {
 async function synthesize(
   baseUrl: string,
   text: string,
-  voice: string,
+  voice: string | undefined,
 ): Promise<Uint8Array> {
   const res = await fetch(`${baseUrl}/synthesize`, {
     method: "POST",
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `▶ TTS: synthesising ${args.text.length} chars (voice=${args.voice})…`,
+    `▶ TTS: synthesising ${args.text.length} chars (voice=${args.voice ?? "engine default"})…`,
   );
   const ttsStart = Date.now();
   let wav: Uint8Array;

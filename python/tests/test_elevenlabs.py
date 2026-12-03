@@ -112,7 +112,7 @@ def test_voice_id_and_speed_reach_engine_and_unknown_fields_ignored(
 
 
 def test_engine_failure_is_500_without_leaking(client: TestClient) -> None:
-    """Same contract as /synthesize: e.g. a voice id Kokoro can't load."""
+    """Same contract as /synthesize: an engine failure is a bare 500."""
     app.state.tts = KokoroEngine(RaisingPipeline())
     response = _tts(client, "/v1/text-to-speech/nope?output_format=pcm_24000")
     assert response.status_code == 500

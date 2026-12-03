@@ -40,7 +40,6 @@ KOKORO_VOICES: list[str] = [
 ]
 
 _SAMPLE_RATE = 24_000
-_DEFAULT_VOICE = "af_aoede"
 
 
 class KokoroEngine(TtsEngine):
@@ -49,6 +48,7 @@ class KokoroEngine(TtsEngine):
     name = "kokoro"
     # 20 named af_*/am_* voices, real speed control, no reference-audio cloning.
     features = TtsFeatures(cloning=False, speed=True, named_voices=True)
+    default_voice = "af_aoede"
 
     def __init__(self, pipeline: Any) -> None:
         self._pipeline = pipeline
@@ -67,12 +67,12 @@ class KokoroEngine(TtsEngine):
         self,
         text: str,
         *,
-        voice: str | None = None,
+        voice: str,
         speed: float = 1.0,
         reference: VoiceReference | None = None,  # noqa: ARG002 — Kokoro has real voice ids
     ) -> Result[Audio, Exception]:
         try:
-            generator = self._pipeline(text, voice=voice or _DEFAULT_VOICE, speed=speed)
+            generator = self._pipeline(text, voice=voice, speed=speed)
             chunks: list[np.ndarray] = [audio for _, _, audio in generator]
             if not chunks:
                 return Err(ValueError("No audio generated (empty text?)"))

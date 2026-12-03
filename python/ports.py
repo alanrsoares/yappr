@@ -97,6 +97,8 @@ class TtsEngine(Protocol):
 
     name: str
     features: TtsFeatures
+    default_voice: str
+    """Voice id used when a request names no voice or an unknown one."""
 
     def voices(self) -> Result[list[Voice], Exception]:
         """Voice descriptors this engine accepts in :meth:`synthesize`."""
@@ -105,13 +107,14 @@ class TtsEngine(Protocol):
         self,
         text: str,
         *,
-        voice: str | None = None,
+        voice: str,
         speed: float = 1.0,
         reference: VoiceReference | None = None,
     ) -> Result[Audio, Exception]:
         """Render ``text`` as :class:`Audio`.
 
-        ``voice=None`` → adapter default. ``reference`` is honoured only by
+        ``voice`` is always an id from :meth:`voices`: the server resolves it
+        first (see ``server.resolve_voice``). ``reference`` is honoured only by
         engines whose :attr:`features.cloning` is true; others ignore it.
         """
 
