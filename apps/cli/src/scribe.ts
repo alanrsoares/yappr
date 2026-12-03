@@ -87,9 +87,16 @@ export async function scribe({
   }
 
   console.log(`Recording to ${outPath}. Press Enter to stop.`);
-  while (recording) {
-    await Promise.race([Bun.sleep(POLL_MS), recorded]);
-    await flush(false);
+  try {
+    while (recording) {
+      await Promise.race([Bun.sleep(POLL_MS), recorded]);
+      await flush(false);
+    }
+  } catch (e) {
+    // A failed notes write must not leave ffmpeg recording.
+    controller.abort();
+    await recorded;
+    throw e;
   }
   const result = await recorded;
   await flush(true);

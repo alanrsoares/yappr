@@ -70,7 +70,16 @@ bun run serve
 
 The first run downloads the Kokoro and Whisper models (about 810MB).
 
-### 2. Voice loop
+### 2. Start Ollama
+
+`chat`, `voice` and the `scribe` summary need a running Ollama server with a pulled model (skip this for `--provider openrouter`):
+
+```bash
+ollama serve                # or the Ollama app
+ollama pull qwen2.5:14b
+```
+
+### 3. Voice loop
 
 Talk to a local LLM and hear the reply. Press Enter to start and stop recording; Ctrl+D quits. The conversation keeps its context until you quit.
 
@@ -78,7 +87,7 @@ Talk to a local LLM and hear the reply. Press Enter to start and stop recording;
 bun run voice -- --model qwen2.5:14b --voice af_sky
 ```
 
-### 3. One-shot commands
+### 4. One-shot commands
 
 ```bash
 bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
@@ -90,7 +99,7 @@ bun run devices                    # list mic indexes for --device
 
 Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`, `--out <file>` (scribe). Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
-### 4. Meeting notes (scribe)
+### 5. Meeting notes (scribe)
 
 `scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools.
 
@@ -100,7 +109,7 @@ bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b
 
 To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `bun run devices` to `--device`.
 
-### 5. ElevenLabs-compatible API
+### 6. ElevenLabs-compatible API
 
 ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. See `python/README.md`.
 
