@@ -4,7 +4,7 @@ export interface AudioDevice {
 }
 
 export interface RecordOptions {
-  signal?: AbortSignal;
+  signal: AbortSignal;
 }
 
 export type { McpConfig, McpServerConfig } from "./schemas.js";
