@@ -8,12 +8,11 @@ instead of duplicating the list client-side.
 
 from __future__ import annotations
 
-import io
 from typing import Any
 
 import numpy as np
-import soundfile as sf  # type: ignore[import-untyped]
 
+from adapters.wav import encode_wav
 from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference
 from result import Err, Ok, Result
 
@@ -77,9 +76,7 @@ class KokoroEngine(TtsEngine):
             chunks: list[np.ndarray] = [audio for _, _, audio in generator]
             if not chunks:
                 return Err(ValueError("No audio generated (empty text?)"))
-            buffer = io.BytesIO()
-            sf.write(buffer, np.concatenate(chunks), _SAMPLE_RATE, format="WAV")
-            buffer.seek(0)
-            return Ok(Audio(data=buffer.read(), sample_rate=_SAMPLE_RATE))
+            data = encode_wav(np.concatenate(chunks), _SAMPLE_RATE)
+            return Ok(Audio(data=data, sample_rate=_SAMPLE_RATE))
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
             return Err(exc)
