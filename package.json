@@ -31,13 +31,13 @@
     "format": "biome format --write .",
     "prepare": "husky",
     "serve": "bun run start:py",
-    "speak": "cd apps/cli && bun run speak",
-    "transcribe": "cd apps/cli && bun run transcribe",
-    "devices": "cd apps/cli && bun run devices",
-    "scribe": "cd apps/cli && bun run scribe",
-    "chat": "cd apps/cli && bun run chat",
-    "voice": "cd apps/cli && bun run voice",
-    "voices": "cd apps/cli && bun run voices"
+    "speak": "bun apps/cli/src/index.ts speak",
+    "transcribe": "bun apps/cli/src/index.ts transcribe",
+    "devices": "bun apps/cli/src/index.ts devices",
+    "scribe": "bun apps/cli/src/index.ts scribe",
+    "chat": "bun apps/cli/src/index.ts chat",
+    "voice": "bun apps/cli/src/index.ts voice",
+    "voices": "bun apps/cli/src/index.ts voices"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
