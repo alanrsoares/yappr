@@ -4,7 +4,7 @@ Date: 2026-06-24
 
 ## Status
 
-Accepted
+Superseded. The desktop app was removed in #30; the CLI agent loop is the only MCP consumer.
 
 ## Context
 

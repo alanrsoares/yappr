@@ -1,16 +1,9 @@
 /**
- * One-stop catalogue of speech-endpoint presets surfaced in the apps' setup
- * wizards and settings screens. Each preset returns an
+ * Speech-endpoint presets. Each preset returns an
  * {@link OpenAiCompatibleSpeechEndpointInput} or
  * {@link YapprSpeechEndpointInput} ready to drop into a
  * {@link VoiceConfigInput}; callers wrap with the matching transcription
  * endpoint separately (`yappr` is the only STT option today).
- *
- * Centralising these stops the same defaults drifting across:
- *
- *   - CLI setup wizard (`SpeechStep`)
- *   - CLI settings store (`buildSpeechPreset`)
- *   - Desktop voice store (`setSpeechKindPersist`)
  */
 
 import { match } from "@onrails/pattern";

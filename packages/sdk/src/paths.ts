@@ -23,8 +23,6 @@ export const MCP_CONFIG_PRESETS = {
  *   1. `YAPPR_MCP_CONFIG` env var (explicit override)
  *   2. First existing preset (`~/.config/yappr/mcp.json` → `~/.cursor/mcp.json`)
  *   3. Neutral `~/.config/yappr/mcp.json` (final fallback; may not exist)
- *
- * User preferences `mcpConfigPath` (settings.json) override this default when set.
  */
 export function resolveMcpConfigPath(): string {
   const override = process.env.YAPPR_MCP_CONFIG?.trim();
