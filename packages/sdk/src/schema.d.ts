@@ -442,7 +442,6 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": unknown;
           "audio/pcm": unknown;
           "audio/wav": unknown;
           "audio/mpeg": unknown;

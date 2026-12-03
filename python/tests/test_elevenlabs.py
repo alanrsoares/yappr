@@ -89,9 +89,11 @@ def test_default_format_is_mp3_44100(client: TestClient) -> None:
 def test_unsupported_format_is_422_json(client: TestClient) -> None:
     response = _tts(client, "/v1/text-to-speech/af_sky?output_format=opus_48000_64")
     assert response.status_code == 422
-    detail = response.json()["detail"]
-    assert "opus_48000_64" in detail
-    assert "pcm_24000" in detail
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["query", "output_format"]
+    assert error["type"] == "value_error"
+    assert "opus_48000_64" in error["msg"]
+    assert "pcm_24000" in error["msg"]
 
 
 def test_voice_id_and_speed_reach_engine_and_unknown_fields_ignored(
@@ -129,6 +131,20 @@ def test_v1_voices_shape(client: TestClient) -> None:
     voices = response.json()["voices"]
     assert len(voices) == 20
     assert {"voice_id": "af_sky", "name": "af_sky"} in voices
+
+
+def test_downsampling_does_not_alias() -> None:
+    """A 6 kHz tone is above pcm_8000's 4 kHz Nyquist: it must be filtered
+    out, not folded down to an audible 2 kHz tone."""
+    rate = 24_000
+    t = np.arange(rate) / rate
+    buffer = io.BytesIO()
+    sf.write(buffer, 0.5 * np.sin(2 * np.pi * 6_000 * t), rate, format="WAV", subtype="PCM_16")
+    result = encode(buffer.getvalue(), OUTPUT_FORMATS["pcm_8000"])
+    assert isinstance(result, Ok)
+    out = np.frombuffer(result.value, dtype="<i2").astype(np.float64) / 32_767
+    rms = np.sqrt(np.mean(out[200:-200] ** 2))  # skip filter edge transients
+    assert rms < 0.01  # unfiltered: ~0.35
 
 
 def test_encode_clips_instead_of_wrapping() -> None:

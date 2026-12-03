@@ -9,6 +9,7 @@ Defaults match the historical sidecar tuning: ``small.en`` model on CPU
 from __future__ import annotations
 
 import io
+import logging
 import os
 import tempfile
 from typing import TYPE_CHECKING, Any
@@ -47,6 +48,9 @@ def _decode_with_soundfile(audio: bytes) -> NDArray[np.float32] | None:
     return arr
 
 
+_log = logging.getLogger(__name__)
+
+
 class WhisperEngine(SttEngine):
     """Adapter for :mod:`faster_whisper`. CPU ``int8`` by default.
 
@@ -77,6 +81,12 @@ class WhisperEngine(SttEngine):
                 cfg.whisper_model, device=cfg.stt_device, compute_type=cfg.stt_compute_type
             )
         except Exception:  # noqa: BLE001 — load failure → STT disabled
+            _log.exception(
+                "Whisper load failed (model=%s device=%s compute_type=%s)",
+                cfg.whisper_model,
+                cfg.stt_device,
+                cfg.stt_compute_type,
+            )
             return None
         return cls(model, beam_size=cfg.stt_beam_size, vad_filter=cfg.stt_vad)
 
