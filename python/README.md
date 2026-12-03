@@ -45,6 +45,22 @@ On first launch the server downloads two model bundles into the Hugging Face cac
 
 On Apple Silicon, `YAPPR_STT_DEVICE=mps` runs Whisper on CTranslate2's experimental Metal backend (about 3x faster than CPU `int8` for `small.en`). `YAPPR_STT_COMPUTE_TYPE` overrides precision (default `int8`).
 
+## Qwen3-TTS (Apple Silicon, voice cloning)
+
+`YAPPR_TTS_BACKEND=qwen3` swaps Kokoro for [Qwen3-TTS](https://huggingface.co/Qwen) via `mlx-audio`. It needs the `mlx` extra:
+
+```bash
+uv sync --extra dev --extra mlx
+YAPPR_TTS_BACKEND=qwen3 uv run python server.py
+```
+
+`YAPPR_QWEN3_MODEL` picks the checkpoint:
+
+- `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16` (default, about 2.4GB): clones the voice in `reference` (`{"audio_path", "transcript"}` on `POST /synthesize`). It has no preset voices; without a reference the model picks one, and `GET /voices` returns `default`.
+- `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16`: preset speakers (`Ryan`, `Aiden`, …), no cloning. Unknown voice ids fall back to the first speaker.
+
+`speed` is ignored. On an M-series Mac a warm request runs at about 1.5x real time; Kokoro is faster.
+
 ## ElevenLabs-compatible API
 
 ElevenLabs clients work against yappr by swapping the base URL to `http://127.0.0.1:8000`:

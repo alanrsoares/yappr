@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     tts_backend: str = "kokoro"
     stt_backend: str = "whisper"
 
+    # Qwen3-TTS checkpoint (YAPPR_TTS_BACKEND=qwen3). Base clones from a reference;
+    # a ``…-CustomVoice-bf16`` checkpoint has preset speakers instead.
+    qwen3_model: str = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
+
     # Whisper (faster-whisper) tuning.
     whisper_model: str = "small.en"
     # ``cpu`` (default) or ``mps`` (CTranslate2's experimental Apple Metal backend,

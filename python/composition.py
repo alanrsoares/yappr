@@ -1,6 +1,6 @@
 """Composition root: env-driven adapter wiring.
 
-Reads ``YAPPR_TTS_BACKEND`` (``kokoro``, default and currently only option) and
+Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default, or ``qwen3`` on Apple Silicon) and
 ``YAPPR_STT_BACKEND`` (``whisper``, default and currently only option) and
 returns concrete adapters that satisfy the ports in :mod:`ports`. The server
 keeps the returned values on ``app.state`` and routes call port methods only.
@@ -31,7 +31,7 @@ def build_tts(settings: Settings) -> TtsEngine | None:
         return None
     try:
         _log.info("Loading TTS backend %r…", backend)
-        engine = loader()
+        engine = loader(settings)
         _log.info("TTS backend %r ready.", backend)
     except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception("Failed to load TTS backend %r", backend)
@@ -39,15 +39,22 @@ def build_tts(settings: Settings) -> TtsEngine | None:
     return engine
 
 
-def _load_kokoro() -> TtsEngine:
+def _load_kokoro(_settings: Settings) -> TtsEngine:
     from adapters.kokoro_engine import KokoroEngine
 
     return KokoroEngine.load()
 
 
+def _load_qwen3(settings: Settings) -> TtsEngine:
+    from adapters.qwen3_engine import Qwen3TtsEngine
+
+    return Qwen3TtsEngine.load(settings.qwen3_model)
+
+
 # Backend id → factory. Adding a new TTS engine = one line here + one adapter file.
-_TTS_LOADERS: dict[str, Callable[[], TtsEngine]] = {
+_TTS_LOADERS: dict[str, Callable[[Settings], TtsEngine]] = {
     "kokoro": _load_kokoro,
+    "qwen3": _load_qwen3,
 }
 
 
