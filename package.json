@@ -33,6 +33,8 @@
     "serve": "bun run start:py",
     "speak": "cd apps/cli && bun run speak",
     "transcribe": "cd apps/cli && bun run transcribe",
+    "devices": "cd apps/cli && bun run devices",
+    "scribe": "cd apps/cli && bun run scribe",
     "chat": "cd apps/cli && bun run chat",
     "voice": "cd apps/cli && bun run voice",
     "voices": "cd apps/cli && bun run voices"
