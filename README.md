@@ -22,7 +22,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 Bun workspaces:
 
-- `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`.
+- `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
 - `packages/sdk/` — `@yappr/sdk` — TTS/STT clients, MCP manager, MCP path cascade, OpenAPI types.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text, image paths, telemetry).
 - `python/` — FastAPI inference server.
@@ -85,11 +85,22 @@ bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
 bun run transcribe                 # record until Enter, print the text
 bun run chat -- "What is the capital of France?" --model qwen2.5:14b
 bun run voices
+bun run devices                    # list mic indexes for --device
 ```
 
-Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`, `--out <file>` (scribe). Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
-### 4. ElevenLabs-compatible API
+### 4. Meeting notes (scribe)
+
+`scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools.
+
+```bash
+bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b
+```
+
+To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `bun run devices` to `--device`.
+
+### 5. ElevenLabs-compatible API
 
 ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. See `python/README.md`.
 

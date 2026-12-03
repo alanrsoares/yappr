@@ -23,7 +23,7 @@ export function resolveAudioPaths(projectRoot: string): AudioPaths {
 type TtsPort = VoiceClient;
 
 /** The recorder surface the audio runtime needs. */
-type RecorderPort = Pick<AudioRecorder, "record">;
+type RecorderPort = Pick<AudioRecorder, "record" | "recordSegments">;
 
 export interface PlaybackPort {
   /** Resolves when playback ends (or is stopped). */

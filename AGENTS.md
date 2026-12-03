@@ -9,7 +9,7 @@
 
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
-- **`apps/cli/`** — headless CLI (`speak`, `transcribe`, `chat`, `voice`, `voices`), configured by flags and env.
+- **`apps/cli/`** — headless CLI (`speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
 - **`packages/sdk/`** — TTS/STT clients, recorder, MCP manager, MCP path cascade, OpenAPI types. Published as `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text, image paths, telemetry). Published as `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
@@ -54,10 +54,12 @@ bun run speak -- "text"  # One-shot TTS
 bun run transcribe       # Record until Enter, print the transcript
 bun run chat -- "query"  # One-shot chat
 bun run voices           # List TTS voices
+bun run devices          # List mic indexes for --device
+bun run scribe           # Meeting notes: chunked transcript + summary (--out)
 bun run openapi:export   # Regenerate TS types from Python OpenAPI
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic index>`, `--out <file>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
 ## 5. Conventions
 

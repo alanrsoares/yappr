@@ -1,7 +1,7 @@
 {
   "name": "@yappr/cli",
   "version": "0.0.1",
-  "description": "Yappr headless CLI: speak, transcribe, chat and a voice loop.",
+  "description": "Yappr headless CLI: speak, transcribe, chat, a voice loop and meeting notes.",
   "type": "module",
   "private": true,
   "bin": {
@@ -13,7 +13,9 @@
     "transcribe": "bun run src/index.ts transcribe",
     "chat": "bun run src/index.ts chat",
     "voice": "bun run src/index.ts voice",
-    "voices": "bun run src/index.ts voices"
+    "voices": "bun run src/index.ts voices",
+    "devices": "bun run src/index.ts devices",
+    "scribe": "bun run src/index.ts scribe"
   },
   "dependencies": {
     "@onrails/pattern": "^0.4.1",

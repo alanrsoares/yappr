@@ -35,6 +35,13 @@ export const speak = (
     );
 };
 
+/** Transcribe a WAV file; empty string when nothing was heard. */
+export const transcribeFile = (
+  filePath: string,
+  runtime: AudioRuntime = getDefaultAudioRuntime(),
+): ResultAsync<string, AudioError> =>
+  runtime.tts.transcribe(Bun.file(filePath)).map((t) => t?.trim() ?? "");
+
 interface RecordAndTranscribeOptions {
   deviceIndex?: number;
   recordSignal: AbortSignal;
@@ -49,6 +56,25 @@ export function recordAndTranscribe({
   const { inputWav } = runtime.paths;
   return runtime.recorder
     .record(inputWav, deviceIndex, { signal: recordSignal })
-    .flatMap(() => runtime.tts.transcribe(Bun.file(inputWav)))
-    .map((t) => t?.trim() ?? "");
+    .flatMap(() => transcribeFile(inputWav, runtime));
 }
+
+interface RecordSegmentsOptions {
+  dir: string;
+  deviceIndex?: number;
+  segmentSeconds: number;
+  recordSignal: AbortSignal;
+  runtime?: AudioRuntime;
+}
+
+/** Record gapless `chunk-NNNNN.wav` segments into `dir` until the signal aborts. */
+export const recordSegments = ({
+  dir,
+  deviceIndex = 0,
+  segmentSeconds,
+  recordSignal,
+  runtime = getDefaultAudioRuntime(),
+}: RecordSegmentsOptions): ResultAsync<void, AudioError> =>
+  runtime.recorder.recordSegments(dir, deviceIndex, segmentSeconds, {
+    signal: recordSignal,
+  });
