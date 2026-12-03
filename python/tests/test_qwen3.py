@@ -61,13 +61,15 @@ def test_base_passes_reference_and_ignores_voice() -> None:
 
 
 def test_custom_voice_checkpoint_maps_unknown_voice_to_first_speaker() -> None:
-    model = FakeQwen3Model(speakers=["Ryan", "Aiden"])
+    # Real checkpoints list lowercase ids (serena first).
+    model = FakeQwen3Model(speakers=["serena", "aiden"])
     engine = Qwen3TtsEngine(model)
     assert engine.features.named_voices
     assert not engine.features.cloning
     engine.synthesize("a", voice="Aiden")
     engine.synthesize("b", voice="af_sky", reference=VoiceReference("/x.wav", "x"))
-    assert [c["voice"] for c in model.calls] == ["Aiden", "Ryan"]
+    engine.synthesize("c")
+    assert [c["voice"] for c in model.calls] == ["aiden", "serena", "serena"]
     assert "ref_audio" not in model.calls[1]
 
 
