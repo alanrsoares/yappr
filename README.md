@@ -1,24 +1,22 @@
-# Yappr 🎙️🤖
+# Yappr
 
-Yappr is a high-performance, **100% local** voice assistant CLI and SDK. It combines state-of-the-art TTS/STT models with local LLMs (via Ollama) and extensible tools (via MCP).
+Yappr is a local voice server and a headless CLI. The server runs Kokoro TTS and Whisper STT and exposes an ElevenLabs-compatible TTS API. The CLI chats with Ollama or OpenRouter and can call MCP tools.
 
-Designed to run efficiently on Apple Silicon (M-series), Yappr ensures your voice data and conversations never leave your hardware.
+It targets Apple Silicon. Audio and transcripts stay on your machine; chat leaves it only when you pick `--provider openrouter`.
 
-## ✨ Features
+## Features
 
-- **Kokoro TTS:** Near human-level text-to-speech using the 82M parameter Kokoro model.
-- **Whisper STT:** Fast, accurate local speech-to-text via `faster-whisper`.
-- **Ollama Integration:** Seamlessly chat with local LLMs like `qwen2.5`, `mistral`, or `llama3`.
-- **MCP (Model Context Protocol):** Auto-discovers tools from `~/.config/yappr/mcp.json` or `~/.cursor/mcp.json` (override with `$YAPPR_MCP_CONFIG` or in Settings). Your voice assistant can search files, check GitHub, use Figma, and more.
-- **Voice loop:** Push-to-talk voice conversation: mic → Whisper → LLM (with MCP tools) → Kokoro.
-- **ElevenLabs-compatible API:** Point ElevenLabs clients at the local server.
+- **Kokoro TTS:** the 82M-parameter Kokoro model.
+- **Whisper STT:** local speech-to-text via `faster-whisper`.
+- **Chat:** Ollama models such as `qwen2.5`, or OpenRouter.
+- **MCP tools:** loaded from `~/.config/yappr/mcp.json` or `~/.cursor/mcp.json` (override with `$YAPPR_MCP_CONFIG`).
+- **Voice loop:** push-to-talk: mic → Whisper → LLM (with MCP tools) → Kokoro.
+- **ElevenLabs-compatible API:** point ElevenLabs clients at the local server.
 
-## 🏗️ Architecture
+## Architecture
 
-Yappr uses a hybrid architecture for maximum performance:
-
-- **CLI/SDK (Bun + TypeScript):** Handles orchestration, MCP tool execution, and the headless CLI.
-- **Inference Server (Python + FastAPI):** Wraps the heavy-lifting ML models (Kokoro & Whisper) for high-speed local inference.
+- **CLI and SDK (Bun + TypeScript):** chat, MCP tool calls, recording and playback.
+- **Inference server (Python + FastAPI):** Kokoro and Whisper.
 
 ### Monorepo layout
 
@@ -26,10 +24,10 @@ Bun workspaces:
 
 - `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`.
 - `packages/sdk/` — `@yappr/sdk` — TTS/STT clients, MCP manager, MCP path cascade, OpenAPI types.
-- `packages/lib/` — `@yappr/lib` — shared utilities (`Result`/`ResultAsync`, unstated container).
+- `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text, image paths, telemetry).
 - `python/` — FastAPI inference server.
 
-## 🚀 Getting Started
+## Getting started
 
 ### Prerequisites
 
@@ -45,26 +43,22 @@ Bun workspaces:
 ### Installation
 
 ```bash
-# Clone the repository
 git clone https://github.com/alanrsoares/yappr.git
 cd yappr
 
-# Run the unified setup script
 ./setup.sh
 ```
 
-The setup script installs JS deps with Bun and Python deps with `uv sync` (lockfile-driven, fast).
+The setup script installs JS deps with Bun and Python deps with `uv sync`.
 
 ### Manual install
-
-If you'd rather wire it up by hand:
 
 ```bash
 bun install
 cd python && uv sync --extra dev
 ```
 
-## 📖 Usage
+## Usage
 
 ### 1. Start the Inference Server
 
@@ -74,7 +68,7 @@ The server must be running in a separate terminal to handle TTS and STT requests
 bun run serve
 ```
 
-_(On first run, it will download the Kokoro and Whisper models ~400MB total)._
+The first run downloads the Kokoro and Whisper models (about 810MB).
 
 ### 2. Voice loop
 
@@ -99,25 +93,23 @@ Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--devic
 
 ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. See `python/README.md`.
 
-## 🛠️ Configuration
+## Configuration
 
-Yappr auto-discovers MCP servers via this cascade:
+Yappr reads MCP servers from the first match:
 
 1. `$YAPPR_MCP_CONFIG` env var (explicit override)
 2. `~/.config/yappr/mcp.json` (neutral default)
 3. `~/.cursor/mcp.json` (Cursor preset — zero-config for Cursor users)
 
-When using a model that supports tool-calling (like `qwen2.5`), you can ask Yappr to perform actions using those tools.
+Use a model that supports tool calling (such as `qwen2.5`) to call those tools.
 
-## 🔒 Privacy
+## Privacy
 
-All processing is local.
+- TTS, STT and Ollama chat run locally.
+- `--provider openrouter` sends chat messages to OpenRouter.
+- MCP servers run with your permissions and can reach whatever they are configured for.
+- Yappr collects no usage data.
 
-- **No** cloud APIs.
-- **No** data collection.
-- **No** subscription fees.
-- Just you and your silicon.
-
-## 📜 License
+## License
 
 MIT

@@ -22,7 +22,7 @@ export function resolveAudioPaths(projectRoot: string): AudioPaths {
 /** The sdk voice client, used directly. */
 type TtsPort = VoiceClient;
 
-/** The recorder surface the audio runtime needs (Effect-native). */
+/** The recorder surface the audio runtime needs. */
 type RecorderPort = Pick<AudioRecorder, "record">;
 
 export interface PlaybackPort {
