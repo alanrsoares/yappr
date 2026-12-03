@@ -17,7 +17,6 @@ from typing import Any
 
 import numpy as np
 
-from adapters.wav import encode_wav
 from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference
 from result import Err, Ok, Result
 
@@ -56,13 +55,13 @@ class Qwen3TtsEngine(TtsEngine):
         text: str,
         *,
         voice: str,
-        speed: float = 1.0,  # noqa: ARG002 — features.speed is False
+        speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
         reference: VoiceReference | None = None,
     ) -> Result[Audio, Exception]:
         kwargs: dict[str, Any] = {}
         if self._speakers:
             kwargs["voice"] = voice
-        elif reference is not None:
+        if reference is not None:
             kwargs["ref_audio"] = reference.audio_path
             kwargs["ref_text"] = reference.transcript
         try:
@@ -71,6 +70,6 @@ class Qwen3TtsEngine(TtsEngine):
                 return Err(ValueError("No audio generated (empty text?)"))
             sample_rate = int(results[0].sample_rate)
             samples = np.concatenate([np.asarray(r.audio, dtype=np.float32) for r in results])
-            return Ok(Audio(data=encode_wav(samples, sample_rate), sample_rate=sample_rate))
+            return Ok(Audio(samples=samples, sample_rate=sample_rate))
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
             return Err(exc)

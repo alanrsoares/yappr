@@ -66,10 +66,16 @@ def build_stt(settings: Settings) -> SttEngine | None:
 
     from adapters.whisper_engine import WhisperEngine
 
-    _log.info("Loading Whisper STT (faster-whisper)…")
-    engine = WhisperEngine.load(settings)
-    if engine is None:
-        _log.warning("Whisper failed to load; STT disabled.")
-    else:
+    try:
+        _log.info("Loading Whisper STT (faster-whisper)…")
+        engine = WhisperEngine.load(settings)
         _log.info("Whisper ready.")
+    except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
+        _log.exception(
+            "Whisper load failed (model=%s device=%s compute_type=%s); STT disabled.",
+            settings.whisper_model,
+            settings.stt_device,
+            settings.stt_compute_type,
+        )
+        return None
     return engine

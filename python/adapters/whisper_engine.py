@@ -8,47 +8,18 @@ Defaults match the historical sidecar tuning: ``small.en`` model on CPU
 
 from __future__ import annotations
 
-import io
-import logging
 import os
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-import soundfile as sf  # type: ignore[import-untyped]
-
-from config import load_settings
+from codec import decode
 from ports import SttEngine, Transcription
 from result import Err, Ok, Result
 
 if TYPE_CHECKING:
-    from numpy.typing import NDArray
-
     from config import Settings
 
 _WHISPER_SAMPLE_RATE = 16_000
-
-
-def _decode_with_soundfile(audio: bytes) -> NDArray[np.float32] | None:
-    """Decode PCM/WAV/FLAC/OGG bytes to 16 kHz mono float32 without PyAV."""
-    try:
-        samples, sr = sf.read(io.BytesIO(audio), dtype="float32", always_2d=False)
-    except Exception:  # noqa: BLE001 — fall back to temp-file decoder for non-PCM formats
-        return None
-
-    arr = np.asarray(samples, dtype=np.float32)
-    if arr.ndim > 1:
-        arr = arr.mean(axis=1, dtype=np.float32)
-    if sr != _WHISPER_SAMPLE_RATE and arr.size > 0:
-        duration = arr.shape[0] / sr
-        target_len = max(1, round(duration * _WHISPER_SAMPLE_RATE))
-        x_old = np.linspace(0.0, 1.0, num=arr.shape[0], endpoint=False)
-        x_new = np.linspace(0.0, 1.0, num=target_len, endpoint=False)
-        arr = np.interp(x_new, x_old, arr).astype(np.float32)
-    return arr
-
-
-_log = logging.getLogger(__name__)
 
 
 class WhisperEngine(SttEngine):
@@ -67,28 +38,17 @@ class WhisperEngine(SttEngine):
         self._vad_filter = vad_filter
 
     @classmethod
-    def load(cls, settings: Settings | None = None) -> WhisperEngine | None:
-        """Load the configured Whisper model or return ``None`` on failure.
-
-        Returning ``None`` is intentional — the server keeps serving TTS even
-        when STT fails, and routes degrade to 503 with a helpful message.
-        """
+    def load(cls, settings: Settings) -> WhisperEngine:
+        """Load the configured Whisper model. Raises on failure; the
+        composition root turns that into a disabled STT (503)."""
         from faster_whisper import WhisperModel
 
-        cfg = settings or load_settings()
-        try:
-            model = WhisperModel(
-                cfg.whisper_model, device=cfg.stt_device, compute_type=cfg.stt_compute_type
-            )
-        except Exception:  # noqa: BLE001 — load failure → STT disabled
-            _log.exception(
-                "Whisper load failed (model=%s device=%s compute_type=%s)",
-                cfg.whisper_model,
-                cfg.stt_device,
-                cfg.stt_compute_type,
-            )
-            return None
-        return cls(model, beam_size=cfg.stt_beam_size, vad_filter=cfg.stt_vad)
+        model = WhisperModel(
+            settings.whisper_model,
+            device=settings.stt_device,
+            compute_type=settings.stt_compute_type,
+        )
+        return cls(model, beam_size=settings.stt_beam_size, vad_filter=settings.stt_vad)
 
     def _transcribe_source(self, source: Any) -> Result[Transcription, Exception]:
         try:
@@ -108,16 +68,11 @@ class WhisperEngine(SttEngine):
         except Exception as exc:  # noqa: BLE001 — boundary
             return Err(exc)
 
-    async def transcribe(
-        self,
-        audio: bytes,
-        *,
-        filename: str | None = None,
+    def _transcribe_file(
+        self, audio: bytes, filename: str | None
     ) -> Result[Transcription, Exception]:
-        decoded = _decode_with_soundfile(audio)
-        if decoded is not None:
-            return self._transcribe_source(decoded)
-
+        """Fallback for formats soundfile can't read (e.g. webm, m4a): let
+        faster-whisper decode a temp file with PyAV."""
         suffix = os.path.splitext(filename or "")[1] or ".wav"
         try:
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -129,3 +84,14 @@ class WhisperEngine(SttEngine):
                 os.unlink(tmp_path)
         except Exception as exc:  # noqa: BLE001 — boundary
             return Err(exc)
+
+    async def transcribe(
+        self,
+        audio: bytes,
+        *,
+        filename: str | None = None,
+    ) -> Result[Transcription, Exception]:
+        return decode(audio, _WHISPER_SAMPLE_RATE).match(
+            ok=self._transcribe_source,
+            err=lambda _: self._transcribe_file(audio, filename),
+        )

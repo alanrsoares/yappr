@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import io
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.qwen3_engine import DEFAULT_VOICE_ID, Qwen3TtsEngine
 from ports import Audio, VoiceReference
@@ -34,10 +32,9 @@ class FakeQwen3Model:
         return [_Chunk(np.zeros(2400, dtype=np.float32)) for _ in range(self._chunks)]
 
 
-def _wav_frames(audio: Audio) -> int:
-    data, rate = sf.read(io.BytesIO(audio.data))
-    assert rate == audio.sample_rate == 24_000
-    return len(data)
+def _frames(audio: Audio) -> int:
+    assert audio.sample_rate == 24_000
+    return len(audio.samples)
 
 
 def test_base_checkpoint_clones_and_has_sentinel_voice() -> None:
@@ -56,7 +53,7 @@ def test_base_passes_reference_and_ignores_voice() -> None:
     ref = VoiceReference(audio_path="/tmp/ref.wav", transcript="hello there")
     result = engine.synthesize("hi", voice="af_sky", reference=ref)
     assert isinstance(result, Ok)
-    assert _wav_frames(result.value) == 4800
+    assert _frames(result.value) == 4800
     assert model.calls == [{"text": "hi", "ref_audio": "/tmp/ref.wav", "ref_text": "hello there"}]
 
 
@@ -67,7 +64,7 @@ def test_custom_voice_checkpoint_defaults_to_first_speaker_and_passes_voice() ->
     assert engine.features.named_voices
     assert not engine.features.cloning
     assert engine.default_voice == "serena"
-    engine.synthesize("a", voice="aiden", reference=VoiceReference("/x.wav", "x"))
+    engine.synthesize("a", voice="aiden")
     assert model.calls == [{"text": "a", "voice": "aiden"}]
 
 

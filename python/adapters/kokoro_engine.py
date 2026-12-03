@@ -12,7 +12,6 @@ from typing import Any
 
 import numpy as np
 
-from adapters.wav import encode_wav
 from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference
 from result import Err, Ok, Result
 
@@ -69,14 +68,14 @@ class KokoroEngine(TtsEngine):
         *,
         voice: str,
         speed: float = 1.0,
-        reference: VoiceReference | None = None,  # noqa: ARG002 — Kokoro has real voice ids
+        reference: VoiceReference | None = None,  # noqa: ARG002 — features.cloning is False; speech passes None
     ) -> Result[Audio, Exception]:
         try:
             generator = self._pipeline(text, voice=voice, speed=speed)
             chunks: list[np.ndarray] = [audio for _, _, audio in generator]
             if not chunks:
                 return Err(ValueError("No audio generated (empty text?)"))
-            data = encode_wav(np.concatenate(chunks), _SAMPLE_RATE)
-            return Ok(Audio(data=data, sample_rate=_SAMPLE_RATE))
+            samples = np.concatenate(chunks).astype(np.float32)
+            return Ok(Audio(samples=samples, sample_rate=_SAMPLE_RATE))
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
             return Err(exc)

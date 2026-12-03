@@ -2,6 +2,8 @@ import { type ResultAsync, tryAsync } from "@onrails/result";
 import { type TaggedError, tagError } from "@yappr/lib/result";
 
 import {
+  type HealthResponse,
+  HealthResponseSchema,
   type SynthesizeRequestInput,
   SynthesizeRequestSchema,
   TranscribeResponseSchema,
@@ -35,10 +37,17 @@ async function ok(res: Response, what: string): Promise<Response> {
   throw new Error(`${what} failed: ${res.status} ${body || res.statusText}`);
 }
 
-/** HTTP client for the Yappr server: voices, synthesize, transcribe. */
+/** HTTP client for the Yappr server: health, voices, synthesize, transcribe. */
 export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
   const url = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
   return {
+    /** Engine status and the loaded backends. */
+    health: (): ResultAsync<HealthResponse, SpeechError> =>
+      tryAsync(async () => {
+        const res = await ok(await fetch(url("/health")), "Health");
+        return HealthResponseSchema.parse(await res.json());
+      }, toSpeechError),
+
     /** Voice ids the active engine accepts, plus its default voice. */
     listVoices: (): ResultAsync<VoicesResponse, SpeechError> =>
       tryAsync(async () => {

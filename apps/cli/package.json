@@ -18,7 +18,6 @@
     "scribe": "bun run src/index.ts scribe"
   },
   "dependencies": {
-    "@onrails/pattern": "^0.4.1",
     "@onrails/result": "^0.5.1",
     "@tanstack/ai": "^1.11.0",
     "@tanstack/ai-ollama": "^1.1.1",

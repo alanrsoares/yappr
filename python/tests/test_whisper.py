@@ -1,0 +1,77 @@
+"""Whisper STT adapter tests with a fake ``faster_whisper`` model (no weights)."""
+
+from __future__ import annotations
+
+import io
+import os
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import soundfile as sf  # type: ignore[import-untyped]
+
+from adapters.whisper_engine import WhisperEngine
+from ports import Transcription
+from result import Err, Ok
+
+
+@dataclass
+class _Segment:
+    text: str
+
+
+@dataclass
+class _Info:
+    language: str | None = "en"
+    language_probability: float | None = 0.9
+
+
+class FakeWhisperModel:
+    """Mimics ``WhisperModel.transcribe``: returns ``(segments, info)`` and
+    records the source it got (an ndarray, or a temp-file path)."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.sources: list[Any] = []
+        self.paths_existed: list[bool] = []
+        self._error = error
+
+    def transcribe(self, source: Any, **kwargs: Any) -> tuple[list[_Segment], _Info]:
+        _ = kwargs
+        self.sources.append(source)
+        if isinstance(source, str):
+            self.paths_existed.append(os.path.exists(source))
+        if self._error is not None:
+            raise self._error
+        return [_Segment(" hello"), _Segment(" world ")], _Info()
+
+
+def _wav(rate: int, seconds: float = 0.5) -> bytes:
+    buffer = io.BytesIO()
+    sf.write(buffer, np.zeros(int(rate * seconds), dtype=np.float32), rate, format="WAV")
+    return buffer.getvalue()
+
+
+async def test_wav_upload_is_decoded_to_16k_samples() -> None:
+    model = FakeWhisperModel()
+    result = await WhisperEngine(model).transcribe(_wav(48_000))
+    assert result == Ok(Transcription(text="hello  world", language="en", confidence=0.9))
+    [source] = model.sources
+    assert isinstance(source, np.ndarray)
+    assert source.dtype == np.float32
+    assert source.shape == (8_000,)
+
+
+async def test_unreadable_format_falls_back_to_temp_file() -> None:
+    model = FakeWhisperModel()
+    result = await WhisperEngine(model).transcribe(b"webm bytes", filename="clip.webm")
+    assert isinstance(result, Ok)
+    [path] = model.sources
+    assert path.endswith(".webm")
+    assert model.paths_existed == [True]
+    assert not os.path.exists(path)
+
+
+async def test_model_failure_is_err() -> None:
+    boom = RuntimeError("boom")
+    result = await WhisperEngine(FakeWhisperModel(error=boom)).transcribe(_wav(16_000))
+    assert result == Err(boom)

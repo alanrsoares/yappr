@@ -1,4 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { isErr, unwrapOk } from "@onrails/result";
 
 import {
@@ -29,6 +32,9 @@ function fakeSpawn() {
   };
   return { spawn, calls };
 }
+
+const tmpRoot = mkdtempSync(path.join(tmpdir(), "yappr-audio-test-"));
+afterAll(() => rmSync(tmpRoot, { recursive: true, force: true }));
 
 const aborted = () => {
   const c = new AbortController();
@@ -67,17 +73,17 @@ describe("createLocalAudio", () => {
     ["linux", "3", ["-f", "pulse", "-i", "alsa_input.usb-mic"]],
   ] as const)("%s --device %s → %o", async (platform, device, input) => {
     const { spawn, calls } = fakeSpawn();
-    const audio = createLocalAudio({ platform, spawn });
-    unwrapOk(await audio.record("/x.wav", device, aborted()));
+    const audio = createLocalAudio({ platform, spawn, tmpRoot });
+    const wav = unwrapOk(await audio.record(device, aborted()));
     const ffmpeg = calls.find((c) => c[0] === "ffmpeg") ?? [];
     expect(ffmpeg.join(" ")).toContain(input.join(" "));
-    expect(ffmpeg.at(-1)).toBe("/x.wav");
+    expect((wav as { name?: string }).name).toBe(ffmpeg.at(-1));
+    expect(ffmpeg.at(-1)).toStartWith(tmpRoot);
   });
 
   it("fails on an unknown Linux device id instead of picking another", async () => {
     const { spawn, calls } = fakeSpawn();
     const r = await createLocalAudio({ platform: "linux", spawn }).record(
-      "/x.wav",
       "2",
       aborted(),
     );
@@ -88,7 +94,6 @@ describe("createLocalAudio", () => {
   it("rejects a non-numeric macOS device", async () => {
     const { spawn } = fakeSpawn();
     const r = await createLocalAudio({ platform: "darwin", spawn }).record(
-      "/x.wav",
       "mic",
       aborted(),
     );
@@ -98,16 +103,21 @@ describe("createLocalAudio", () => {
   it.each([
     ["darwin", "afplay"],
     ["linux", "aplay"],
-  ] as const)("plays with the %s player", async (platform, player) => {
+  ] as const)("plays bytes with the %s player", async (platform, player) => {
     const { spawn, calls } = fakeSpawn();
-    unwrapOk(await createLocalAudio({ platform, spawn }).play("/o.wav"));
-    expect(calls).toEqual([[player, "/o.wav"]]);
+    const bytes = new Uint8Array([1, 2, 3]);
+    unwrapOk(await createLocalAudio({ platform, spawn, tmpRoot }).play(bytes));
+    const [cmd, file] = calls[0] ?? [];
+    expect(cmd).toBe(player);
+    expect(new Uint8Array(await Bun.file(file ?? "").arrayBuffer())).toEqual(
+      bytes,
+    );
   });
 
   it("fails clearly on an unsupported platform without spawning", async () => {
     const { spawn, calls } = fakeSpawn();
     const r = await createLocalAudio({ platform: "win32", spawn }).play(
-      "/o.wav",
+      new Uint8Array(),
     );
     expect(isErr(r) && r.error.message).toContain("not supported on win32");
     expect(calls).toEqual([]);

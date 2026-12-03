@@ -10,10 +10,10 @@
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
 - **`apps/cli/`** — headless CLI (`speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
-- **`packages/sdk/`** — Speech client (HTTP to the server), MCP manager, MCP path cascade, OpenAPI types. Private workspace package `@yappr/sdk`.
+- **`packages/sdk/`** — Speech client (HTTP to the server, zod wire contract), MCP tools, MCP path cascade. Private workspace package `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text). Private workspace package `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
-- **OpenAPI client types**: `bun run openapi:export` regenerates `packages/sdk/src/schema.d.ts` from the Python app.
+- **Wire contract**: `bun run openapi:export` regenerates `openapi.json` from the Python app; `packages/sdk/src/schemas.test.ts` checks the Speech client's zod schemas against it.
 
 ## 2. Tech stack
 
@@ -28,13 +28,13 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 
 ## 3. Repository layout
 
-| Path                | Role                                                                                                                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, session). |
-| `packages/sdk/src/` | Speech client (`speech.ts`), MCP manager + path cascade, OpenAPI types (`schema.d.ts`).                              |
-| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                 |
-| `python/`           | FastAPI server, engine ports/adapters, ElevenLabs-compatible routes, pytest suite.                                   |
-| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                       |
+| Path                | Role                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, chat turn). |
+| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`).                                                    |
+| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                               |
+| `python/`           | FastAPI server, Speech module, Codec, engine ports/adapters, ElevenLabs-compatible routes, pytest suite.                                           |
+| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                     |
 
 **Imports in TS**:
 

@@ -19,19 +19,21 @@ Adding a new engine = new adapter file + branch in composition. No route change.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from result import Result
 
 
 @dataclass(frozen=True, slots=True)
 class Audio:
-    """WAV-encoded audio produced by a :class:`TtsEngine`."""
+    """Mono float32 samples produced by a :class:`TtsEngine`. The route layer
+    encodes them once, through :mod:`codec`."""
 
-    data: bytes
+    samples: np.ndarray[Any, np.dtype[np.float32]]
     sample_rate: int
-    media_type: str = "audio/wav"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,8 +58,8 @@ class Voice:
 class VoiceReference:
     """Reference-audio voice conditioning for engines whose
     :attr:`TtsFeatures.cloning` is true. The transcript pairs the audio with
-    its content so the model can disentangle voice from text. Engines that
-    don't advertise ``cloning`` ignore it silently."""
+    its content so the model can disentangle voice from text. :mod:`speech`
+    drops it for engines that don't advertise ``cloning``."""
 
     audio_path: str
     transcript: str
@@ -113,9 +115,10 @@ class TtsEngine(Protocol):
     ) -> Result[Audio, Exception]:
         """Render ``text`` as :class:`Audio`.
 
-        ``voice`` is always an id from :meth:`voices`: the server resolves it
-        first (see ``server.resolve_voice``). ``reference`` is honoured only by
-        engines whose :attr:`features.cloning` is true; others ignore it.
+        :mod:`speech` calls this with resolved arguments only: ``voice`` is
+        always an id from :meth:`voices`, ``speed`` is 1.0 unless
+        :attr:`features.speed` is true, and ``reference`` is ``None`` unless
+        :attr:`features.cloning` is true.
         """
 
 

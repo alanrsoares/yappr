@@ -23,7 +23,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 Bun workspaces:
 
 - `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
-- `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP manager, MCP path cascade, OpenAPI types.
+- `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP tools, MCP path cascade.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
 - `python/` — FastAPI inference server.
 
