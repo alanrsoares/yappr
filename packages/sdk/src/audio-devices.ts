@@ -1,20 +1,18 @@
+import { okAsync, type ResultAsync, tryAsync } from "@onrails/result";
+import { type TaggedError, tagError } from "@yappr/lib/result";
 import { spawn } from "bun";
-import { Data, Effect } from "effect";
 
 import type { AudioDevice } from "./types.js";
 
 /** Failure enumerating audio input devices (ffmpeg/avfoundation). */
-export class AudioDeviceError extends Data.TaggedError("AudioDeviceError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+export type AudioDeviceError = TaggedError<"AudioDeviceError">;
 
-export const listInputDevices = (): Effect.Effect<
+export const listInputDevices = (): ResultAsync<
   AudioDevice[],
   AudioDeviceError
 > =>
-  Effect.tryPromise({
-    try: () =>
+  tryAsync(
+    () =>
       new Promise<AudioDevice[]>((resolve, reject) => {
         const proc = spawn(
           ["ffmpeg", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
@@ -44,12 +42,8 @@ export const listInputDevices = (): Effect.Effect<
           })
           .catch(reject);
       }),
-    catch: (cause) =>
-      new AudioDeviceError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-      }),
-  });
+    tagError("AudioDeviceError"),
+  );
 
 function parseAvFoundationDevices(output: string): AudioDevice[] {
   const lines = output.split("\n");
@@ -82,7 +76,7 @@ const OUTPUT_SYSTEM_DEFAULT: AudioDevice[] = [
   { index: 0, name: "System default" },
 ];
 
-export const listOutputDevices = (): Effect.Effect<AudioDevice[], never> =>
-  Effect.succeed(OUTPUT_SYSTEM_DEFAULT);
+export const listOutputDevices = (): ResultAsync<AudioDevice[], never> =>
+  okAsync(OUTPUT_SYSTEM_DEFAULT);
 
 export type { AudioDevice } from "./types.js";

@@ -19,7 +19,7 @@ export function resolveAudioPaths(projectRoot: string): AudioPaths {
   };
 }
 
-/** The sdk's Effect voice client, used directly now the cli runs on Effect. */
+/** The sdk voice client, used directly. */
 type TtsPort = VoiceClient;
 
 /** The recorder surface the audio runtime needs (Effect-native). */

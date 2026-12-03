@@ -43,6 +43,7 @@
     "@biomejs/biome": "^2.6.9",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@onrails/biome-plugin": "^0.2.1",
     "@types/bun": "latest",
     "husky": "^9.1.7",
     "jiti": "^2.7.0",

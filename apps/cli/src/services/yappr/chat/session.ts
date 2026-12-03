@@ -1,7 +1,7 @@
-import { toError } from "@yappr/lib/result";
+import { match } from "@onrails/pattern";
+import { type ResultAsync, tryAsync } from "@onrails/result";
+import { type TaggedError, toError } from "@yappr/lib/result";
 import type { TurnTelemetry } from "@yappr/lib/telemetry";
-import { Effect } from "effect";
-import { match } from "ts-pattern";
 
 import { MCP_CONFIG_PATH } from "../../../constants.js";
 import type { ChatOptions } from "../../../types.js";
@@ -30,7 +30,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 export function chat(
   prompt: string,
   options: ChatOptions = {},
-): Effect.Effect<string | null, Error> {
+): ResultAsync<string | null, TaggedError<"McpError"> | Error> {
   const {
     provider = "ollama",
     model = "qwen2.5:14b",
@@ -57,26 +57,26 @@ export function chat(
     openrouterApiKey,
   });
 
-  return mcp.loadConfigAndGetStatuses(mcpConfigPath ?? MCP_CONFIG_PATH).pipe(
-    Effect.flatMap(() => {
+  return mcp
+    .loadConfigAndGetStatuses(mcpConfigPath ?? MCP_CONFIG_PATH)
+    .flatMap(() => {
       const req: ChatStreamRequest = {
         messages,
         systemPrompts,
         tools: useTools ? mcp.getTanStackTools() : [],
         ...(abortController && { signal: abortController.signal }),
       };
-      return Effect.tryPromise({
-        try: () =>
+      return tryAsync(
+        () =>
           drainStream(
             transport,
             req,
             { onUpdate, onToolCall, onTelemetry },
             mcp,
           ),
-        catch: toError,
-      });
-    }),
-  );
+        toError,
+      );
+    });
 }
 
 interface ChatCallbacks {

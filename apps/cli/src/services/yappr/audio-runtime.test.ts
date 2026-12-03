@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { Effect } from "effect";
+import { errAsync, okAsync, unwrapOk } from "@onrails/result";
 
 import {
   createAudioRuntime,
@@ -34,12 +34,14 @@ describe("createPlaybackPort", () => {
   });
 });
 
+const SHOULD_NOT_RUN = { kind: "TtsError", message: "should not run" } as const;
+
 describe("createAudioRuntime", () => {
   test("injected TTS port is used (no real HTTP)", async () => {
     const tts = {
-      listVoices: () => Effect.succeed(["af_test"]),
-      synthesize: () => Effect.die(new Error("should not run")),
-      transcribe: () => Effect.die(new Error("should not run")),
+      listVoices: () => okAsync(["af_test"]),
+      synthesize: () => errAsync(SHOULD_NOT_RUN),
+      transcribe: () => errAsync(SHOULD_NOT_RUN),
     };
     const rt = createAudioRuntime({
       projectRoot: "/tmp/yappr-fp-test",
@@ -50,7 +52,7 @@ describe("createAudioRuntime", () => {
       writeArrayBuffer: async () => {},
     });
     rt.ensureTmp();
-    const voices = await Effect.runPromise(rt.tts.listVoices());
+    const voices = unwrapOk(await rt.tts.listVoices());
     expect(voices).toEqual(["af_test"]);
   });
 });

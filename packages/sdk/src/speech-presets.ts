@@ -13,7 +13,7 @@
  *   - Desktop voice store (`setSpeechKindPersist`)
  */
 
-import { match } from "ts-pattern";
+import { match } from "@onrails/pattern";
 
 import {
   DEFAULT_SERVER_URL,
@@ -111,6 +111,7 @@ export const detectSpeechPreset = (
   speech: YapprSpeechEndpointInput | OpenAiCompatibleSpeechEndpointInput,
 ): SpeechPresetKind =>
   match(speech)
+    .returnType<SpeechPresetKind>()
     .with({ kind: "yappr" }, () => "yappr" as const)
     .with(
       { kind: "openai-compatible", model: VOXTRAL_MODEL_ID },

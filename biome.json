@@ -1,6 +1,10 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "ignoreUnknown": false,
     "includes": [
@@ -39,17 +43,23 @@
   },
   "linter": {
     "enabled": true,
-    "domains": { "react": "recommended" },
+    "domains": {
+      "react": "recommended"
+    },
     "rules": {
       "preset": "recommended",
       "a11y": "off",
-      "correctness": { "useExhaustiveDependencies": "off" },
+      "correctness": {
+        "useExhaustiveDependencies": "off"
+      },
       "suspicious": {
         "noArrayIndexKey": "off",
         "noUnknownAtRules": "off",
         "noConfusingVoidType": "off"
       },
-      "style": { "noNonNullAssertion": "off" }
+      "style": {
+        "noNonNullAssertion": "off"
+      }
     }
   },
   "javascript": {
@@ -78,6 +88,24 @@
   },
   "assist": {
     "enabled": true,
-    "actions": { "source": { "organizeImports": "on" } }
-  }
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "plugins": [
+    "./node_modules/@onrails/biome-plugin/rules/no-promise-result.grit",
+    "./node_modules/@onrails/biome-plugin/rules/no-deprecated-synonyms.grit",
+    "./node_modules/@onrails/biome-plugin/rules/fluent-stays-local.grit",
+    "./node_modules/@onrails/biome-plugin/rules/carrier-sinks-need-from.grit"
+  ],
+  "overrides": [
+    {
+      "includes": ["**", "!**/*.test.ts"],
+      "plugins": [
+        "./node_modules/@onrails/biome-plugin/rules/no-unsafe-unwrap.grit"
+      ]
+    }
+  ]
 }

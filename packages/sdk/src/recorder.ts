@@ -1,28 +1,22 @@
+import { type ResultAsync, tryAsync } from "@onrails/result";
+import { type TaggedError, tagError } from "@yappr/lib/result";
 import { spawn } from "bun";
-import { Data, Effect } from "effect";
 
 import type { RecordOptions } from "./types.js";
 
 /** Failure capturing audio via ffmpeg. */
-export class RecorderError extends Data.TaggedError("RecorderError")<{
-  readonly message: string;
-  readonly cause?: unknown;
-}> {}
+export type RecorderError = TaggedError<"RecorderError">;
 
 export class AudioRecorder {
   record(
     outputPath: string,
     deviceIndex: number = 0,
     options: RecordOptions = {},
-  ): Effect.Effect<void, RecorderError> {
-    return Effect.tryPromise({
-      try: () => this.recordAsync(outputPath, deviceIndex, options),
-      catch: (cause) =>
-        new RecorderError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
-    });
+  ): ResultAsync<void, RecorderError> {
+    return tryAsync(
+      () => this.recordAsync(outputPath, deviceIndex, options),
+      tagError("RecorderError"),
+    );
   }
 
   private async recordAsync(

@@ -1,6 +1,6 @@
+import { match } from "@onrails/pattern";
 import type { ModelMessage, SchemaInput, Tool } from "@tanstack/ai";
 import type { TurnTelemetry } from "@yappr/lib/telemetry";
-import { match } from "ts-pattern";
 
 import type { ChatProvider } from "../../../types.js";
 import { createOllamaChatTransport } from "./adapters/ollama-transport.js";
