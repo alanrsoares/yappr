@@ -60,8 +60,10 @@ class Qwen3TtsEngine(TtsEngine):
     ) -> Result[Audio, Exception]:
         kwargs: dict[str, Any] = {}
         if self._speakers:
-            # Clients default to Kokoro ids (af_sky); map unknown ids to the first speaker.
-            kwargs["voice"] = voice if voice in self._speakers else self._speakers[0]
+            # Checkpoints list lowercase ids; clients default to Kokoro ids (af_sky),
+            # so match case-insensitively and map unknown ids to the first speaker.
+            by_name = {s.lower(): s for s in self._speakers}
+            kwargs["voice"] = by_name.get((voice or "").lower(), self._speakers[0])
         elif reference is not None:
             kwargs["ref_audio"] = reference.audio_path
             kwargs["ref_text"] = reference.transcript
