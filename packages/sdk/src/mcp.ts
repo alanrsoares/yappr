@@ -162,7 +162,7 @@ async function connectAll(
     const timeoutMs = config.timeoutMs ?? defaultTimeoutMs;
     for (const tool of listed) {
       const owner = owners.get(tool.name);
-      if (owner) {
+      if (owner !== undefined) {
         failures.push({
           server,
           message: `Tool ${tool.name} skipped: ${owner} already provides it`,

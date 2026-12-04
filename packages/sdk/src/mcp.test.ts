@@ -133,6 +133,29 @@ describe("openMcpTools", () => {
     await mcp.close();
   });
 
+  test("an empty server key still owns its tool on a name clash", async () => {
+    const t = transports({
+      "stdio:a": await server({ search: async () => "from a" }),
+      "stdio:b": await server({ search: async () => "from b" }),
+    });
+    const mcp = unwrapOk(
+      await openMcpTools(
+        await configFile({
+          mcpServers: { "": { command: "a" }, b: { command: "b" } },
+        }),
+        { transports: t },
+      ),
+    );
+    expect(mcp.tools).toHaveLength(1);
+    expect(await call(mcp.tools[0])).toEqual([
+      { type: "text", text: "from a" },
+    ]);
+    expect(mcp.failures).toEqual([
+      { server: "b", message: "Tool search skipped:  already provides it" },
+    ]);
+    await mcp.close();
+  });
+
   test("a server that fails to connect is a failure, not an error", async () => {
     const enoent = Object.assign(new Error("spawn x ENOENT"), {
       code: "ENOENT",

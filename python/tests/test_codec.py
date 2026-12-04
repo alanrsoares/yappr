@@ -91,5 +91,13 @@ def test_decode_downsampling_does_not_alias() -> None:
     assert _rms(result.value) < 0.01  # unfiltered: ~0.35
 
 
+def test_decode_short_upload_keeps_duration() -> None:
+    """Inputs shorter than the low-pass filter must not grow: 48 frames at
+    48 kHz are 1 ms, so 16 frames at 16 kHz."""
+    result = decode(_wav(_tone(440, 48_000, seconds=0.001), 48_000, "FLOAT"), 16_000)
+    assert isinstance(result, Ok)
+    assert result.value.shape == (16,)
+
+
 def test_decode_unreadable_bytes_is_err() -> None:
     assert isinstance(decode(b"not audio", 16_000), Err)
