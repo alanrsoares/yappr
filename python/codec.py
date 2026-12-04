@@ -106,7 +106,10 @@ def _lowpass(samples: FloatArray, cutoff: float) -> FloatArray:
     n = np.arange(_LOWPASS_TAPS) - (_LOWPASS_TAPS - 1) / 2
     taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.hamming(_LOWPASS_TAPS)
     taps /= taps.sum()
-    return np.convolve(samples, taps, mode="same").astype(np.float32)
+    # mode="same" returns max(len) frames, so short inputs would grow: crop "full".
+    start = (_LOWPASS_TAPS - 1) // 2
+    full = np.convolve(samples, taps)
+    return full[start : start + samples.size].astype(np.float32)
 
 
 def _resample(samples: FloatArray, src_rate: int, dst_rate: int) -> FloatArray:
