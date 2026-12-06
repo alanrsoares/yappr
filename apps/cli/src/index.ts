@@ -125,6 +125,7 @@ async function ask(
       onUpdate: (content) => {
         process.stdout.write(content.slice(printed));
         printed = content.length;
+        options.onUpdate?.(content);
       },
     }),
   );
@@ -162,7 +163,8 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
       voiceSession({
         waitForEnter,
         listen,
-        speak,
+        synthesize: (t) => run(speech.synthesize(t, speakOptions)),
+        play: (wav) => run(audio.play(wav)),
         ask: (prompt, options) => ask(p, prompt, { ...options, tools }),
       }),
     );

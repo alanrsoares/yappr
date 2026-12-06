@@ -75,3 +75,22 @@ def test_base_default_voice_is_sentinel() -> None:
 def test_no_audio_is_err() -> None:
     result = Qwen3TtsEngine(FakeQwen3Model(chunks=0)).synthesize("", voice=DEFAULT_VOICE_ID)
     assert isinstance(result, Err)
+
+
+def test_base_clones_anchor_without_reference() -> None:
+    model = FakeQwen3Model()
+    anchor = np.ones(10, dtype=np.float32)
+    engine = Qwen3TtsEngine(model, anchor=(anchor, "anchor text"))
+    engine.synthesize("one", voice=DEFAULT_VOICE_ID)
+    engine.synthesize("two", voice=DEFAULT_VOICE_ID)
+    assert [(c["ref_audio"] is anchor, c["ref_text"]) for c in model.calls] == [
+        (True, "anchor text"),
+        (True, "anchor text"),
+    ]
+
+
+def test_explicit_reference_wins_over_anchor() -> None:
+    model = FakeQwen3Model()
+    engine = Qwen3TtsEngine(model, anchor=(np.ones(10, dtype=np.float32), "anchor text"))
+    engine.synthesize("hi", voice=DEFAULT_VOICE_ID, reference=VoiceReference("/r.wav", "ref"))
+    assert model.calls[0]["ref_audio"] == "/r.wav"

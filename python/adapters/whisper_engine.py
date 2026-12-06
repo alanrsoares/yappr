@@ -8,6 +8,7 @@ Defaults match the historical sidecar tuning: ``small.en`` model on CPU
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from typing import TYPE_CHECKING, Any
@@ -90,6 +91,12 @@ class WhisperEngine(SttEngine):
         audio: bytes,
         *,
         filename: str | None = None,
+    ) -> Result[Transcription, Exception]:
+        # CTranslate2 is thread-safe; a worker thread keeps the event loop free meanwhile.
+        return await asyncio.to_thread(self._transcribe_sync, audio, filename)
+
+    def _transcribe_sync(
+        self, audio: bytes, filename: str | None
     ) -> Result[Transcription, Exception]:
         return decode(audio, _WHISPER_SAMPLE_RATE).match(
             ok=self._transcribe_source,

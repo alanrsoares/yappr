@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import type { ChatOptions } from "./services/yappr/chat/session.js";
-import { voiceSession } from "./voice.js";
+import { sentenceSplitter, speechQueue, voiceSession } from "./voice.js";
 
-/** Scripted session: one Enter per utterance, then EOF. */
+/** Scripted session: one Enter per utterance, then EOF. Replies stream in two halves. */
 function script(utterances: string[], replies: string[]) {
   const asked: { prompt: string; options: ChatOptions }[] = [];
   const spoken: string[] = [];
@@ -14,9 +14,13 @@ function script(utterances: string[], replies: string[]) {
       listen: async () => utterances[turn++] ?? "",
       ask: async (prompt, options) => {
         asked.push({ prompt, options });
-        return replies[asked.length - 1] ?? "";
+        const reply = replies[asked.length - 1] ?? "";
+        options.onUpdate?.(reply.slice(0, Math.ceil(reply.length / 2)));
+        options.onUpdate?.(reply);
+        return reply;
       },
-      speak: async (text) => {
+      synthesize: async (text) => text,
+      play: async (text) => {
         spoken.push(text);
       },
       log: () => {},
@@ -44,10 +48,10 @@ describe("voiceSession", () => {
     expect(s.asked.map((a) => a.prompt)).toEqual(["hi"]);
   });
 
-  it("speaks the reply as plain prose and stays quiet on an empty reply", async () => {
-    const s = script(["a", "b"], ["**Bold** reply", ""]);
+  it("speaks the reply sentence by sentence as plain prose, quiet on an empty reply", async () => {
+    const s = script(["a", "b"], ["**Bold** reply. Second one!", ""]);
     await s.run();
-    expect(s.spoken).toEqual(["Bold reply"]);
+    expect(s.spoken).toEqual(["Bold reply.", "Second one!"]);
   });
 
   it("ends the session when a step fails", async () => {
@@ -57,9 +61,73 @@ describe("voiceSession", () => {
         throw new Error("mic gone");
       },
       ask: async () => "",
-      speak: async () => {},
+      synthesize: async () => "",
+      play: async () => {},
       log: () => {},
     });
     await expect(r).rejects.toThrow("mic gone");
+  });
+});
+
+describe("sentenceSplitter", () => {
+  it("emits each sentence once it ends, and the rest on flush", () => {
+    const out: string[] = [];
+    const split = sentenceSplitter((s) => out.push(s));
+    split.update("Hi there. It costs 3.5");
+    expect(out).toEqual(["Hi there."]);
+    split.update('Hi there. It costs 3.5 dollars! "Really?" ');
+    expect(out).toEqual(["Hi there.", "It costs 3.5 dollars!", '"Really?"']);
+    split.flush('Hi there. It costs 3.5 dollars! "Really?" Yes');
+    expect(out).toEqual([
+      "Hi there.",
+      "It costs 3.5 dollars!",
+      '"Really?"',
+      "Yes",
+    ]);
+  });
+});
+
+describe("speechQueue", () => {
+  it("synthesizes ahead but plays in order", async () => {
+    const events: string[] = [];
+    let release = () => {};
+    const firstPlayback = new Promise<void>((r) => {
+      release = r;
+    });
+    const q = speechQueue(
+      async (t: string) => {
+        events.push(`synth ${t}`);
+        return t;
+      },
+      async (t) => {
+        events.push(`play ${t}`);
+        if (t === "one") await firstPlayback;
+      },
+    );
+    q.push("one");
+    q.push("two");
+    await Bun.sleep(0);
+    expect(events).toEqual(["synth one", "synth two", "play one"]);
+    release();
+    await q.drain();
+    expect(events.at(-1)).toBe("play two");
+  });
+
+  it("drain rejects with a synthesis failure and plays nothing after it", async () => {
+    const played: string[] = [];
+    const q = speechQueue(
+      async (t: string) => {
+        if (t === "bad") throw new Error("synth failed");
+        return t;
+      },
+      async (t) => {
+        played.push(t);
+      },
+    );
+    q.push("ok");
+    q.push("bad");
+    q.push("after");
+    await expect(q.drain()).rejects.toThrow("synth failed");
+    expect(played).toEqual(["ok"]);
   });
 });
