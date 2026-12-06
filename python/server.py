@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 import warnings
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Annotated, NoReturn
@@ -54,9 +55,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if app.state.tts is not None:
         # Warm-up on the loop thread (see /synthesize): the first real request skips
         # one-time compile/shader setup. A failure only logs; the routes report it.
+        _log.info("Warming up TTS…")
+        start = time.perf_counter()
         warm_up = speech.synthesize(app.state.tts, "Ready.")
         if isinstance(warm_up, Err):
             _log.warning("TTS warm-up failed: %s", warm_up.error)
+        else:
+            _log.info("TTS warm (%.1fs).", time.perf_counter() - start)
     yield
 
 
@@ -415,4 +420,7 @@ def _raise_internal_server_error(exc: Exception) -> NoReturn:
 
 if __name__ == "__main__":
     # Loopback by default; use `uvicorn server:app --host 0.0.0.0` for LAN access.
+    # Without this, the INFO startup progress (model loads, warm-up) is never shown.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # HF hub revision checks
     uvicorn.run(app, host="127.0.0.1", port=8000)

@@ -15,6 +15,7 @@ Install with ``uv sync --extra mlx``. ``mlx-audio`` only runs on Apple Silicon.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
@@ -24,6 +25,8 @@ from result import Err, Ok, Result
 
 # Sentinel voice id for Base checkpoints, which have no speaker catalog.
 DEFAULT_VOICE_ID = "default"
+
+_log = logging.getLogger(__name__)
 
 _ANCHOR_TEXT = "Hello! This is the voice I use when you give me no reference clip."
 _ANCHOR_SEED = 0
@@ -55,6 +58,7 @@ class Qwen3TtsEngine(TtsEngine):
         model = load_model(model_id)
         if model.get_supported_speakers():
             return cls(model)
+        _log.info("Generating the default voice anchor…")
         mx.random.seed(_ANCHOR_SEED)  # same anchor voice on every start
         clips = [r.audio for r in model.generate(text=_ANCHOR_TEXT)]
         return cls(model, anchor=(mx.concatenate(clips), _ANCHOR_TEXT))
