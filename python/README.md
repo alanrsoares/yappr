@@ -45,6 +45,17 @@ On first launch the server downloads two model bundles into the Hugging Face cac
 
 On Apple Silicon, `YAPPR_STT_DEVICE=mps` runs Whisper on CTranslate2's experimental Metal backend (about 3x faster than CPU `int8` for `small.en`). `YAPPR_STT_COMPUTE_TYPE` overrides precision (default `int8`).
 
+## Global config
+
+Every `YAPPR_*` setting can also go in `~/.config/yappr/config.toml` (or `$XDG_CONFIG_HOME/yappr/config.toml`), lowercase and without the prefix:
+
+```toml
+tts_backend = "qwen3"
+stt_device = "mps"
+```
+
+Priority, highest first: `YAPPR_*` env vars, then `.env` in the start folder, then `config.toml`, then the defaults. The server ignores the `[cli]` table. After you add a setting to `Settings`, run `bun run config:schema`.
+
 ## Qwen3-TTS (Apple Silicon, voice cloning)
 
 `YAPPR_TTS_BACKEND=qwen3` swaps Kokoro for [Qwen3-TTS](https://huggingface.co/Qwen) via `mlx-audio`. It needs the `mlx` extra:

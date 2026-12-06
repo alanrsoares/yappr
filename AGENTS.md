@@ -31,7 +31,7 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 | Path                | Role                                                                                                                                               |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, chat turn). |
-| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`).                                                    |
+| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), CLI config (`config.ts`).                          |
 | `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                               |
 | `python/`           | FastAPI server, Speech module, Codec, engine ports/adapters, ElevenLabs-compatible routes, pytest suite.                                           |
 | `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                     |
@@ -57,9 +57,10 @@ bun run voices           # List TTS voices
 bun run devices          # List mic indexes for --device
 bun run scribe           # Meeting notes: chunked transcript + summary (--out)
 bun run openapi:export   # Regenerate TS types from Python OpenAPI
+bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
 
 ## 5. Conventions
 

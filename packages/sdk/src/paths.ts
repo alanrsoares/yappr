@@ -9,12 +9,19 @@ export function userHomeDir(): string {
   return os.homedir();
 }
 
+/** `$XDG_CONFIG_HOME/yappr` (default `~/.config/yappr`); python/config.py resolves the same dir. */
+export const configDir = (): string =>
+  path.join(
+    process.env.XDG_CONFIG_HOME?.trim() || path.join(userHomeDir(), ".config"),
+    "yappr",
+  );
+
 /**
  * Known MCP config locations. `yappr` is the neutral default;
  * `cursor` is auto-discovered for users coming from Cursor.
  */
 export const MCP_CONFIG_PRESETS = {
-  yappr: (): string => path.join(userHomeDir(), ".config", "yappr", "mcp.json"),
+  yappr: (): string => path.join(configDir(), "mcp.json"),
   cursor: (): string => path.join(userHomeDir(), ".cursor", "mcp.json"),
 } as const;
 
