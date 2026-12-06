@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "exports": {
+    "./config": "./src/config.ts",
     "./paths": "./src/paths.ts",
     "./mcp": "./src/mcp.ts",
     "./speech": "./src/speech.ts"

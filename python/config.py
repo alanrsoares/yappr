@@ -9,11 +9,25 @@ call sites get validated values instead of raw strings. Construct once at the bo
 
 from __future__ import annotations
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
+from pathlib import Path
+
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    TomlConfigSettingsSource,
+)
+
+
+def config_path() -> Path:
+    """Global config file: ``$XDG_CONFIG_HOME/yappr/config.toml`` (default ``~/.config``)."""
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "yappr" / "config.toml"
 
 
 class Settings(BaseSettings):
-    """Process configuration sourced from ``YAPPR_*`` env vars (then ``.env``)."""
+    """Process configuration: ``YAPPR_*`` env vars, then ``.env``, then ``config.toml``."""
 
     model_config = SettingsConfigDict(
         env_prefix="YAPPR_",
@@ -42,9 +56,22 @@ class Settings(BaseSettings):
     stt_beam_size: int = 1
     stt_vad: bool = True
 
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # Path resolved per call so tests (and XDG_CONFIG_HOME) take effect; missing file = {}.
+        toml = TomlConfigSettingsSource(settings_cls, toml_file=config_path())
+        return (init_settings, env_settings, dotenv_settings, toml, file_secret_settings)
+
 
 def load_settings() -> Settings:
-    """Read settings from the process environment (then ``.env``).
+    """Read settings from env, then ``.env``, then the global ``config.toml``.
 
     Call at the boundary (server lifespan, adapter ``load``) — not at import time —
     so tests that set env vars before startup are honoured.

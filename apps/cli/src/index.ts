@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
 import { isErr, type ResultAsync } from "@onrails/result";
+import { loadCliConfig } from "@yappr/sdk/config";
 import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
 import { createSpeechClient } from "@yappr/sdk/speech";
 
@@ -30,10 +31,23 @@ const { values, positionals } = parseArgs({
 const [command = "help", ...rest] = positionals;
 const text = rest.join(" ");
 
-const speakOptions = {
-  voice: values.voice,
-  speed: values.speed ? Number.parseFloat(values.speed) : undefined,
+const loaded = await loadCliConfig();
+if (isErr(loaded)) {
+  console.error("Error:", loaded.error.message);
+  process.exit(1);
+}
+const config = loaded.value;
+
+/** Flags win over the `[cli]` table of ~/.config/yappr/config.toml. */
+const opts = {
+  voice: values.voice ?? config.voice,
+  speed: values.speed ? Number.parseFloat(values.speed) : config.speed,
+  provider: values.provider ?? config.provider,
+  model: values.model ?? config.model,
+  device: values.device ?? config.device,
 };
+
+const speakOptions = { voice: opts.voice, speed: opts.speed };
 
 const speech = createSpeechClient();
 const audio = createLocalAudio();
@@ -52,7 +66,8 @@ Usage:
   yappr devices          List audio input devices (ids for --device)
   yappr scribe           Transcribe a meeting in 30 s chunks, then summarise [--device] [--out notes.md] [--model]
 
-Env: OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG`;
+Env: OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG
+Defaults: [cli] table in ~/.config/yappr/config.toml (voice, speed, provider, model, device)`;
 
 /** CLI edge: resolve the value or throw the error's message for the top-level handler. */
 async function run<T>(ra: ResultAsync<T, { message: string }>): Promise<T> {
@@ -72,7 +87,7 @@ const transcribe = (wav: Blob) => speech.transcribe(wav).map((t) => t.trim());
 async function listen(): Promise<string> {
   const stop = new AbortController();
   const transcript = run(
-    audio.record(values.device, stop.signal).flatMap(transcribe),
+    audio.record(opts.device, stop.signal).flatMap(transcribe),
   );
   console.log("🎤 Recording... press Enter to stop.");
   // Race the recording so a mic failure surfaces before Enter.
@@ -125,8 +140,8 @@ function requireText(usage: string): string {
 /** Resolve the chat provider up front, so a bad flag or missing key fails before any mic or network work. */
 function provider(): ChatProvider {
   const r = resolveChatProvider({
-    provider: values.provider,
-    model: values.model,
+    provider: opts.provider,
+    model: opts.model,
     env: Bun.env,
   });
   if (isErr(r)) throw new Error(r.error.message);
@@ -167,7 +182,7 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
     return scribe({
       audio,
       transcribe: (file) => transcribe(Bun.file(file)),
-      device: values.device,
+      device: opts.device,
       outPath:
         values.out ??
         `notes-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.md`,

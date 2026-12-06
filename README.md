@@ -117,10 +117,24 @@ ElevenLabs clients can use the server as a drop-in replacement. Set their base U
 
 ## Configuration
 
+`~/.config/yappr/config.toml` (or `$XDG_CONFIG_HOME/yappr/config.toml`) holds defaults. Top-level keys configure the server (see `python/README.md`). The `[cli]` table sets CLI defaults, and flags override them:
+
+```toml
+#:schema /path/to/yappr/config.schema.json
+tts_backend = "qwen3"
+
+[cli]
+voice = "af_sky"
+provider = "ollama"
+model = "qwen2.5:14b"
+```
+
+The `#:schema` line gives autocomplete in editors that use Taplo (Even Better TOML). `bun run config:schema` regenerates `config.schema.json` after a setting changes.
+
 Yappr reads MCP servers from the first match:
 
 1. `$YAPPR_MCP_CONFIG` env var (explicit override)
-2. `~/.config/yappr/mcp.json` (neutral default)
+2. `~/.config/yappr/mcp.json` (neutral default; honours `$XDG_CONFIG_HOME`)
 3. `~/.cursor/mcp.json` (Cursor preset — zero-config for Cursor users)
 
 Use a model that supports tool calling (such as `qwen2.5`) to call those tools.

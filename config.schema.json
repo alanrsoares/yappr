@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "yappr config.toml",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "tts_backend": {
+      "default": "kokoro",
+      "title": "Tts Backend",
+      "type": "string"
+    },
+    "stt_backend": {
+      "default": "whisper",
+      "title": "Stt Backend",
+      "type": "string"
+    },
+    "qwen3_model": {
+      "default": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
+      "title": "Qwen3 Model",
+      "type": "string"
+    },
+    "whisper_model": {
+      "default": "small.en",
+      "title": "Whisper Model",
+      "type": "string"
+    },
+    "stt_device": {
+      "default": "cpu",
+      "title": "Stt Device",
+      "type": "string"
+    },
+    "stt_compute_type": {
+      "default": "int8",
+      "title": "Stt Compute Type",
+      "type": "string"
+    },
+    "stt_beam_size": {
+      "default": 1,
+      "title": "Stt Beam Size",
+      "type": "integer"
+    },
+    "stt_vad": {
+      "default": true,
+      "title": "Stt Vad",
+      "type": "boolean"
+    },
+    "cli": {
+      "type": "object",
+      "properties": {
+        "voice": {
+          "type": "string",
+          "description": "Default TTS voice id (--voice)."
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Default TTS speed (--speed)."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["ollama", "openrouter"],
+          "description": "Default chat provider (--provider)."
+        },
+        "model": {
+          "type": "string",
+          "description": "Default chat model (--model)."
+        },
+        "device": {
+          "type": "string",
+          "description": "Default mic id (--device)."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
