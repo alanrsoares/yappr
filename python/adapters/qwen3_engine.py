@@ -16,12 +16,15 @@ Install with ``uv sync --extra mlx``. ``mlx-audio`` only runs on Apple Silicon.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference
+from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference, collect
 from result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # Sentinel voice id for Base checkpoints, which have no speaker catalog.
 DEFAULT_VOICE_ID = "default"
@@ -30,6 +33,7 @@ _log = logging.getLogger(__name__)
 
 _ANCHOR_TEXT = "Hello! This is the voice I use when you give me no reference clip."
 _ANCHOR_SEED = 0
+_STREAM_INTERVAL_S = 0.5
 
 
 class Qwen3TtsEngine(TtsEngine):
@@ -75,6 +79,21 @@ class Qwen3TtsEngine(TtsEngine):
         speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
         reference: VoiceReference | None = None,
     ) -> Result[Audio, Exception]:
+        return collect(self._generate(text, voice, reference, stream=False))
+
+    def stream(
+        self,
+        text: str,
+        *,
+        voice: str,
+        speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
+        reference: VoiceReference | None = None,
+    ) -> Iterator[Result[Audio, Exception]]:
+        return self._generate(text, voice, reference, stream=True)
+
+    def _generate(
+        self, text: str, voice: str, reference: VoiceReference | None, *, stream: bool
+    ) -> Iterator[Result[Audio, Exception]]:
         kwargs: dict[str, Any] = {}
         if self._speakers:
             kwargs["voice"] = voice
@@ -83,12 +102,12 @@ class Qwen3TtsEngine(TtsEngine):
             kwargs["ref_text"] = reference.transcript
         elif self._anchor is not None:
             kwargs["ref_audio"], kwargs["ref_text"] = self._anchor
+        if stream:
+            # About 0.5 s of audio per piece (12.5 codec frames/s) instead of the 2 s default.
+            kwargs.update(stream=True, streaming_interval=_STREAM_INTERVAL_S)
         try:
-            results = list(self._model.generate(text=text, **kwargs))
-            if not results:
-                return Err(ValueError("No audio generated (empty text?)"))
-            sample_rate = int(results[0].sample_rate)
-            samples = np.concatenate([np.asarray(r.audio, dtype=np.float32) for r in results])
-            return Ok(Audio(samples=samples, sample_rate=sample_rate))
+            for r in self._model.generate(text=text, **kwargs):
+                samples = np.asarray(r.audio, dtype=np.float32)
+                yield Ok(Audio(samples=samples, sample_rate=int(r.sample_rate)))
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
-            return Err(exc)
+            yield Err(exc)

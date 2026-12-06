@@ -78,4 +78,5 @@ ElevenLabs clients work against yappr by swapping the base URL to `http://127.0.
 
 - `POST /v1/text-to-speech/{voice_id}?output_format=pcm_24000` with `{"text": "...", "model_id": "..."}`. `voice_id` is an engine voice (`af_sky`, see `GET /v1/voices`); `model_id` and `xi-api-key` are ignored; `voice_settings.speed` maps to the engine speed.
 - `output_format`: `pcm_<rate>` (raw s16le mono, no header) or `wav_<rate>` for 8000/16000/22050/24000/44100/48000, or `mp3_22050_32`, `mp3_24000_48`, `mp3_44100_{32,64,96,128,192}`. Default `mp3_44100_128`, as on ElevenLabs. Anything else is a 422.
+- `POST /v1/text-to-speech/{voice_id}/stream` takes the same body and formats, and sends audio as the engine renders it (Qwen3: about 0.5 s pieces, first byte in about 0.5 s; Kokoro: one piece per text segment). Errors before the first piece are 4xx/5xx as above; a failure after that ends the stream early.
 - `GET /v1/voices` returns `{"voices": [{"voice_id", "name"}]}`.

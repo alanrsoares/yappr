@@ -11,6 +11,7 @@ downsampling so nothing aliases. Pure numpy + soundfile, no ffmpeg.
 from __future__ import annotations
 
 import io
+import struct
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -95,6 +96,69 @@ def encode(audio: Audio, fmt: OutputFormat) -> Result[bytes, Exception]:
         return Ok(buffer.getvalue())
     except Exception as exc:  # noqa: BLE001 — boundary, return Result
         return Err(exc)
+
+
+class StreamEncoder:
+    """Encode audio piece by piece for a streaming response, as :func:`encode` would.
+
+    :meth:`write` returns the bytes ready so far; :meth:`close` returns the rest.
+    PCM is plain s16le; WAV gets a header with unknown sizes up front; MP3 frames
+    come out of libsndfile's encoder as they fill. shortcut: each piece resamples
+    on its own, so pieces at a rate other than the engine's can click faintly at
+    their seams; carry filter state across pieces if that is ever audible.
+    """
+
+    def __init__(self, fmt: OutputFormat, src_rate: int) -> None:
+        self._fmt = fmt
+        self._src_rate = src_rate
+        self._buffer = io.BytesIO()
+        self._sent = 0
+        self._mp3 = (
+            sf.SoundFile(
+                self._buffer,
+                "w",
+                samplerate=fmt.sample_rate,
+                channels=1,
+                format="MP3",
+                bitrate_mode="CONSTANT",
+                compression_level=_mp3_compression_level(fmt),
+            )
+            if fmt.codec == "mp3"
+            else None
+        )
+        self._header = _streaming_wav_header(fmt.sample_rate) if fmt.codec == "wav" else b""
+
+    def write(self, samples: FloatArray) -> bytes:
+        mono = np.clip(_resample(samples, self._src_rate, self._fmt.sample_rate), -1.0, 1.0)
+        if self._mp3 is not None:
+            self._mp3.write(mono)
+            return self._drain()
+        header, self._header = self._header, b""
+        return header + np.rint(mono * 32_767).astype("<i2").tobytes()
+
+    def close(self) -> bytes:
+        if self._mp3 is not None:
+            # Closing rewrites the info tag in bytes already sent; players accept the stale one.
+            self._mp3.close()
+            return self._drain()
+        header, self._header = self._header, b""
+        return header
+
+    def _drain(self) -> bytes:
+        data = self._buffer.getvalue()[self._sent :]
+        self._sent += len(data)
+        return data
+
+
+def _streaming_wav_header(sample_rate: int) -> bytes:
+    """16-bit mono WAV header with the RIFF and data sizes set to the maximum
+    (unknown length), the usual convention for streamed WAV."""
+    unknown = 0xFFFFFFFF
+    return (
+        struct.pack("<4sI4s", b"RIFF", unknown, b"WAVE")
+        + struct.pack("<4sIHHIIHH", b"fmt ", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16)
+        + struct.pack("<4sI", b"data", unknown)
+    )
 
 
 _LOWPASS_TAPS = 101

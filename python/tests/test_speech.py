@@ -23,6 +23,8 @@ from tests.conftest import FakeKokoroPipeline
 from tests.test_qwen3 import FakeQwen3Model
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastapi.testclient import TestClient
 
 
@@ -116,6 +118,16 @@ class FakeEngine:
         _ = text
         self.calls.append({"voice": voice, "speed": speed, "reference": reference})
         return Ok(Audio(samples=np.zeros(2_400, dtype=np.float32), sample_rate=24_000))
+
+    def stream(
+        self,
+        text: str,
+        *,
+        voice: str,
+        speed: float = 1.0,
+        reference: VoiceReference | None = None,
+    ) -> Iterator[Result[Audio, Exception]]:
+        yield self.synthesize(text, voice=voice, speed=speed, reference=reference)
 
 
 _REF = VoiceReference(audio_path="/tmp/ref.wav", transcript="hi")
