@@ -12,7 +12,7 @@ export function userHomeDir(): string {
 /** `$XDG_CONFIG_HOME/yappr` (default `~/.config/yappr`); python/config.py resolves the same dir. */
 export const configDir = (): string =>
   path.join(
-    process.env.XDG_CONFIG_HOME?.trim() || path.join(userHomeDir(), ".config"),
+    process.env.XDG_CONFIG_HOME || path.join(userHomeDir(), ".config"),
     "yappr",
   );
 
