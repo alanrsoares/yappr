@@ -96,7 +96,7 @@ no_implicit_optional = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*"]
+module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
