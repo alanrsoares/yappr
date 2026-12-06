@@ -12,6 +12,7 @@ Kokoro failure doesn't kill STT (or vice versa) on shared instances.
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -31,8 +32,9 @@ def build_tts(settings: Settings) -> TtsEngine | None:
         return None
     try:
         _log.info("Loading TTS backend %r…", backend)
+        start = time.perf_counter()
         engine = loader(settings)
-        _log.info("TTS backend %r ready.", backend)
+        _log.info("TTS backend %r ready (%.1fs).", backend, time.perf_counter() - start)
     except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception("Failed to load TTS backend %r", backend)
         return None
@@ -67,9 +69,10 @@ def build_stt(settings: Settings) -> SttEngine | None:
     from adapters.whisper_engine import WhisperEngine
 
     try:
-        _log.info("Loading Whisper STT (faster-whisper)…")
+        _log.info("Loading Whisper STT (%s)…", settings.whisper_model)
+        start = time.perf_counter()
         engine = WhisperEngine.load(settings)
-        _log.info("Whisper ready.")
+        _log.info("Whisper ready (%.1fs).", time.perf_counter() - start)
     except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception(
             "Whisper load failed (model=%s device=%s compute_type=%s); STT disabled.",
