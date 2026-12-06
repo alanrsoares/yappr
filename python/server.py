@@ -30,6 +30,7 @@ import speech
 from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS
 from config import load_settings
 from ports import SttEngine, TtsEngine, VoiceReference
+from result import Err
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -50,6 +51,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         return
     app.state.tts = composition.build_tts(settings)
     app.state.stt = composition.build_stt(settings)
+    if app.state.tts is not None:
+        # Warm-up on the loop thread (see /synthesize): the first real request skips
+        # one-time compile/shader setup. A failure only logs; the routes report it.
+        warm_up = speech.synthesize(app.state.tts, "Ready.")
+        if isinstance(warm_up, Err):
+            _log.warning("TTS warm-up failed: %s", warm_up.error)
     yield
 
 
