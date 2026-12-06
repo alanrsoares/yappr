@@ -12,11 +12,13 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from codec import OutputFormat, encode
-from result import Ok, Result
+from codec import OutputFormat, StreamEncoder, encode
+from result import Err, Ok, Result
 
 if TYPE_CHECKING:
-    from ports import TtsEngine, VoiceReference
+    from collections.abc import Iterator
+
+    from ports import Audio, TtsEngine, VoiceReference
 
 _log = logging.getLogger(__name__)
 
@@ -71,3 +73,44 @@ def synthesize(
         )
         .and_then(lambda audio: encode(audio, fmt or OutputFormat("wav", audio.sample_rate)))
     )
+
+
+def synthesize_stream(
+    engine: TtsEngine,
+    text: str,
+    *,
+    voice: str | None = None,
+    speed: float | None = None,
+    fmt: OutputFormat,
+) -> Result[Iterator[bytes], Exception]:
+    """Render ``text`` as a stream of ``fmt`` bytes, piece by piece.
+
+    Same voice and speed policy as :func:`synthesize`. The first piece renders
+    before this returns, so an up-front failure is an ``Err`` (a 500), not a
+    broken stream. A later failure is logged and ends the stream early.
+    """
+
+    def start(resolved: str) -> Result[Iterator[bytes], Exception]:
+        pieces = engine.stream(
+            text,
+            voice=resolved,
+            speed=speed if engine.features.speed and speed is not None else 1.0,
+        )
+        empty: Result[Audio, Exception] = Err(ValueError("No audio generated (empty text?)"))
+        first = next(pieces, empty)
+        return first.map(lambda audio: _encode_pieces(audio, pieces, fmt))
+
+    return resolve_voice(engine, voice).and_then(start)
+
+
+def _encode_pieces(
+    first: Audio, rest: Iterator[Result[Audio, Exception]], fmt: OutputFormat
+) -> Iterator[bytes]:
+    encoder = StreamEncoder(fmt, first.sample_rate)
+    yield encoder.write(first.samples)
+    for piece in rest:
+        if isinstance(piece, Err):
+            _log.error("TTS stream failed part-way; ending it early: %s", piece.error)
+            break
+        yield encoder.write(piece.value.samples)
+    yield encoder.close()

@@ -21,10 +21,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-if TYPE_CHECKING:
-    import numpy as np
+import numpy as np
 
-    from result import Result
+from result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +122,33 @@ class TtsEngine(Protocol):
         :attr:`features.speed` is true, and ``reference`` is ``None`` unless
         :attr:`features.cloning` is true.
         """
+
+    def stream(
+        self,
+        text: str,
+        *,
+        voice: str,
+        speed: float = 1.0,
+        reference: VoiceReference | None = None,
+    ) -> Iterator[Result[Audio, Exception]]:
+        """Render ``text`` piece by piece, as the engine produces it.
+
+        Same arguments as :meth:`synthesize`, which is :func:`collect` over this.
+        Yields ``Ok`` pieces at one sample rate; an ``Err`` is always the last item.
+        """
+
+
+def collect(pieces: Iterable[Result[Audio, Exception]]) -> Result[Audio, Exception]:
+    """Join :meth:`TtsEngine.stream` pieces into one :class:`Audio`, or the first ``Err``."""
+    audio: list[Audio] = []
+    for piece in pieces:
+        if isinstance(piece, Err):
+            return piece
+        audio.append(piece.value)
+    if not audio:
+        return Err(ValueError("No audio generated (empty text?)"))
+    samples = np.concatenate([a.samples for a in audio]).astype(np.float32)
+    return Ok(Audio(samples=samples, sample_rate=audio[0].sample_rate))
 
 
 @runtime_checkable

@@ -94,3 +94,21 @@ def test_explicit_reference_wins_over_anchor() -> None:
     engine = Qwen3TtsEngine(model, anchor=(np.ones(10, dtype=np.float32), "anchor text"))
     engine.synthesize("hi", voice=DEFAULT_VOICE_ID, reference=VoiceReference("/r.wav", "ref"))
     assert model.calls[0]["ref_audio"] == "/r.wav"
+
+
+def test_stream_asks_model_for_streamed_pieces() -> None:
+    model = FakeQwen3Model(chunks=3)
+    pieces = list(Qwen3TtsEngine(model).stream("hi", voice=DEFAULT_VOICE_ID))
+    assert len(pieces) == 3
+    assert all(isinstance(p, Ok) for p in pieces)
+    assert model.calls[0]["stream"] is True
+
+
+def test_stream_error_is_last_item() -> None:
+    class Raising(FakeQwen3Model):
+        def generate(self, text: str, **kwargs: Any) -> list[_Chunk]:  # noqa: ARG002
+            raise RuntimeError("boom")
+
+    pieces = list(Qwen3TtsEngine(Raising()).stream("hi", voice=DEFAULT_VOICE_ID))
+    assert len(pieces) == 1
+    assert isinstance(pieces[0], Err)

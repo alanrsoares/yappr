@@ -129,3 +129,62 @@ def test_v1_voices_shape(client: TestClient) -> None:
     voices = response.json()["voices"]
     assert len(voices) == 20
     assert {"voice_id": "af_sky", "name": "af_sky"} in voices
+
+
+class FailsAfterFirstPipeline:
+    """One good chunk, then the engine fails part-way."""
+
+    def __call__(self, text: str, voice: str = "af_aoede", speed: float = 1.0) -> Any:
+        _ = (text, voice, speed)
+        yield ("x", "y", np.full(1_200, 0.05, dtype=np.float32))
+        raise RuntimeError("boom")
+
+
+_STREAM = "/v1/text-to-speech/af_sky/stream"
+
+
+def test_stream_pcm_matches_non_stream_bytes(client: TestClient) -> None:
+    whole = _tts(client, "/v1/text-to-speech/af_sky?output_format=pcm_24000").content
+    response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/pcm"
+    assert response.content == whole
+
+
+def test_stream_wav_has_header_then_samples(client: TestClient) -> None:
+    body = _tts(client, f"{_STREAM}?output_format=wav_24000").content
+    assert body[:4] == b"RIFF"
+    assert len(body) == 44 + _FAKE_SAMPLES_24K * 2
+    samples, rate = sf.read(io.BytesIO(body), dtype="int16", frames=_FAKE_SAMPLES_24K)
+    assert (rate, len(samples)) == (24_000, _FAKE_SAMPLES_24K)
+
+
+def test_stream_default_mp3_decodes(client: TestClient) -> None:
+    response = _tts(client, _STREAM)
+    assert response.headers["content-type"] == "audio/mpeg"
+    samples, rate = sf.read(io.BytesIO(response.content))
+    assert rate == 44_100
+    assert len(samples) >= _FAKE_SAMPLES_24K * 44_100 // 24_000  # plus encoder padding
+
+
+def test_stream_unsupported_format_is_422(client: TestClient) -> None:
+    assert _tts(client, f"{_STREAM}?output_format=ogg_44100").status_code == 422
+
+
+def test_stream_failure_before_audio_is_500(client: TestClient) -> None:
+    app.state.tts = KokoroEngine(RaisingPipeline())
+    response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+
+
+def test_stream_failure_part_way_ends_stream_early(client: TestClient) -> None:
+    app.state.tts = KokoroEngine(FailsAfterFirstPipeline())
+    response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
+    assert response.status_code == 200
+    assert len(response.content) == 1_200 * 2
+
+
+def test_stream_503_when_engine_unloaded(client: TestClient) -> None:
+    app.state.tts = None
+    assert _tts(client, f"{_STREAM}?output_format=pcm_24000").status_code == 503

@@ -8,12 +8,15 @@ instead of duplicating the list client-side.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference
+from ports import Audio, TtsEngine, TtsFeatures, Voice, VoiceReference, collect
 from result import Err, Ok, Result
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 KOKORO_VOICES: list[str] = [
     "af_alloy",
@@ -68,14 +71,23 @@ class KokoroEngine(TtsEngine):
         *,
         voice: str,
         speed: float = 1.0,
-        reference: VoiceReference | None = None,  # noqa: ARG002 — features.cloning is False; speech passes None
+        reference: VoiceReference | None = None,
     ) -> Result[Audio, Exception]:
+        return collect(self.stream(text, voice=voice, speed=speed, reference=reference))
+
+    def stream(
+        self,
+        text: str,
+        *,
+        voice: str,
+        speed: float = 1.0,
+        reference: VoiceReference | None = None,  # noqa: ARG002 — features.cloning is False; speech passes None
+    ) -> Iterator[Result[Audio, Exception]]:
         try:
-            generator = self._pipeline(text, voice=voice, speed=speed)
-            chunks: list[np.ndarray] = [audio for _, _, audio in generator]
-            if not chunks:
-                return Err(ValueError("No audio generated (empty text?)"))
-            samples = np.concatenate(chunks).astype(np.float32)
-            return Ok(Audio(samples=samples, sample_rate=_SAMPLE_RATE))
+            # KPipeline yields one chunk per text segment as it renders it.
+            for _, _, audio in self._pipeline(text, voice=voice, speed=speed):
+                yield Ok(
+                    Audio(samples=np.asarray(audio, dtype=np.float32), sample_rate=_SAMPLE_RATE)
+                )
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
-            return Err(exc)
+            yield Err(exc)

@@ -23,18 +23,18 @@ from typing import TYPE_CHECKING, Annotated, NoReturn
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 import composition
 import speech
-from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS
+from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
 from config import load_settings
 from ports import SttEngine, TtsEngine, VoiceReference
 from result import Err
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -297,39 +297,11 @@ _ELEVENLABS_AUDIO_CONTENT: dict[str, dict[str, object]] = {
 }
 
 
-@app.post(
-    "/v1/text-to-speech/{voice_id}",
-    # Plain ``Response`` so FastAPI does not also advertise an application/json 200.
-    response_class=Response,
-    responses={200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio."}},
-)
-async def elevenlabs_text_to_speech(
-    request: Request,
-    voice_id: str,
-    body: ElevenLabsTtsRequest,
-    output_format: Annotated[
-        str,
-        Query(
-            description=(
-                "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or "
-                "``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or "
-                "``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
-            ),
-        ),
-    ] = DEFAULT_OUTPUT_FORMAT,
-) -> Response:
-    """ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
-    server by swapping its base URL.
-
-    ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
-    foreign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted
-    and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
-    422 for an unsupported format, 503 when TTS isn't loaded, 500 when
-    synthesis fails. ``async`` for the same reason as ``/synthesize``.
-    """
+def _output_format(output_format: str) -> OutputFormat:
+    """Look up an ElevenLabs ``output_format``, or raise a 422 shaped like
+    FastAPI's own validation errors (HTTPValidationError)."""
     fmt = OUTPUT_FORMATS.get(output_format)
     if fmt is None:
-        # Same shape as FastAPI's own validation errors (HTTPValidationError).
         raise HTTPException(
             status_code=422,
             detail=[
@@ -343,6 +315,40 @@ async def elevenlabs_text_to_speech(
                 }
             ],
         )
+    return fmt
+
+
+_OUTPUT_FORMAT_QUERY = Query(
+    description=(
+        "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or "
+        "``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or "
+        "``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+    ),
+)
+
+
+@app.post(
+    "/v1/text-to-speech/{voice_id}",
+    # Plain ``Response`` so FastAPI does not also advertise an application/json 200.
+    response_class=Response,
+    responses={200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio."}},
+)
+async def elevenlabs_text_to_speech(
+    request: Request,
+    voice_id: str,
+    body: ElevenLabsTtsRequest,
+    output_format: Annotated[str, _OUTPUT_FORMAT_QUERY] = DEFAULT_OUTPUT_FORMAT,
+) -> Response:
+    """ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
+    server by swapping its base URL.
+
+    ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
+    foreign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted
+    and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
+    422 for an unsupported format, 503 when TTS isn't loaded, 500 when
+    synthesis fails. ``async`` for the same reason as ``/synthesize``.
+    """
+    fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
     result = speech.synthesize(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
@@ -350,6 +356,43 @@ async def elevenlabs_text_to_speech(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
     )
+
+
+@app.post(
+    "/v1/text-to-speech/{voice_id}/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio, streamed."}
+    },
+)
+async def elevenlabs_text_to_speech_stream(
+    request: Request,
+    voice_id: str,
+    body: ElevenLabsTtsRequest,
+    output_format: Annotated[str, _OUTPUT_FORMAT_QUERY] = DEFAULT_OUTPUT_FORMAT,
+) -> StreamingResponse:
+    """Streaming variant of ``POST /v1/text-to-speech/{voice_id}``: same body,
+    voices and formats, but audio is sent as the engine renders it.
+
+    Errors before the first audio piece are 422/503/500 as on the non-stream
+    route; a failure after that ends the stream early (logged).
+    """
+    fmt = _output_format(output_format)
+    engine = _tts(request)
+    speed = body.voice_settings.speed if body.voice_settings else None
+    result = speech.synthesize_stream(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
+    return result.match(
+        ok=lambda chunks: StreamingResponse(_on_loop_thread(chunks), media_type=fmt.media_type),
+        err=_raise_internal_server_error,
+    )
+
+
+async def _on_loop_thread(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
+    """Pull each piece on the loop thread. Starlette would iterate a sync
+    iterator on a worker thread, which MLX engines cannot use (see ``/synthesize``)."""
+    for chunk in chunks:
+        if chunk:
+            yield chunk
 
 
 @app.get("/v1/voices")

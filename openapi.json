@@ -140,6 +140,66 @@
         }
       }
     },
+    "/v1/text-to-speech/{voice_id}/stream": {
+      "post": {
+        "summary": "Elevenlabs Text To Speech Stream",
+        "description": "Streaming variant of ``POST /v1/text-to-speech/{voice_id}``: same body,\nvoices and formats, but audio is sent as the engine renders it.\n\nErrors before the first audio piece are 422/503/500 as on the non-stream\nroute; a failure after that ends the stream early (logged).",
+        "operationId": "elevenlabs_text_to_speech_stream_v1_text_to_speech__voice_id__stream_post",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Voice Id"
+            }
+          },
+          {
+            "name": "output_format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192).",
+              "default": "mp3_44100_128",
+              "title": "Output Format"
+            },
+            "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevenLabsTtsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encoded audio, streamed.",
+            "content": {
+              "audio/pcm": {},
+              "audio/wav": {},
+              "audio/mpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/voices": {
       "get": {
         "summary": "Get Elevenlabs Voices",
