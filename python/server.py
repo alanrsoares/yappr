@@ -12,6 +12,7 @@ checks).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
@@ -34,7 +35,9 @@ from ports import SttEngine, TtsEngine, VoiceReference
 from result import Err
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Callable, Iterator
+
+    from result import Result
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -380,19 +383,35 @@ async def elevenlabs_text_to_speech_stream(
     fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    result = speech.synthesize_stream(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
-    return result.match(
-        ok=lambda chunks: StreamingResponse(_on_loop_thread(chunks), media_type=fmt.media_type),
-        err=_raise_internal_server_error,
+    stream = _serialized_stream(
+        lambda: speech.synthesize_stream(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
     )
+    await anext(stream)  # waits its turn, renders the first piece; a failure is a 500 here
+    return StreamingResponse(stream, media_type=fmt.media_type)
 
 
-async def _on_loop_thread(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:
-    """Pull each piece on the loop thread. Starlette would iterate a sync
-    iterator on a worker thread, which MLX engines cannot use (see ``/synthesize``)."""
-    for chunk in chunks:
-        if chunk:
-            yield chunk
+# One stream at a time: Qwen3's streaming decoder keeps state on the shared model,
+# so two interleaved streams would corrupt each other.
+_STREAM_LOCK = asyncio.Lock()
+
+
+async def _serialized_stream(
+    start: Callable[[], Result[Iterator[bytes], Exception]],
+) -> AsyncIterator[bytes]:
+    """Hold :data:`_STREAM_LOCK` from the first piece to the end of the stream.
+
+    Yields ``b""`` once the first piece is ready, so the route can turn an
+    up-front failure into a 500 before the response starts. Pieces are pulled
+    on the loop thread: Starlette would iterate a sync iterator on a worker
+    thread, which MLX engines cannot use (see ``/synthesize``). If the client
+    disconnects, closing this generator releases the lock.
+    """
+    async with _STREAM_LOCK:
+        chunks = start().match(ok=lambda c: c, err=_raise_internal_server_error)
+        yield b""
+        for chunk in chunks:
+            if chunk:
+                yield chunk
 
 
 @app.get("/v1/voices")

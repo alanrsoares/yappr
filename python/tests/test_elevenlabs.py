@@ -18,7 +18,7 @@ from server import app
 from tests.conftest import FakeKokoroPipeline, RaisingPipeline
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Iterator
 
     from fastapi.testclient import TestClient
 
@@ -188,3 +188,28 @@ def test_stream_failure_part_way_ends_stream_early(client: TestClient) -> None:
 def test_stream_503_when_engine_unloaded(client: TestClient) -> None:
     app.state.tts = None
     assert _tts(client, f"{_STREAM}?output_format=pcm_24000").status_code == 503
+
+
+def test_streams_run_one_at_a_time() -> None:
+    """A second stream waits until the first one has sent its last piece."""
+    import asyncio
+
+    from result import Ok
+    from server import _serialized_stream
+
+    events: list[str] = []
+
+    def pieces(name: str) -> Iterator[bytes]:
+        for i in range(2):
+            events.append(f"{name}{i}")
+            yield b"x"
+
+    async def consume(name: str) -> None:
+        async for _ in _serialized_stream(lambda: Ok(pieces(name))):
+            await asyncio.sleep(0)  # give the other stream a chance to interleave
+
+    async def both() -> None:
+        await asyncio.gather(consume("a"), consume("b"))
+
+    asyncio.run(both())
+    assert events == ["a0", "a1", "b0", "b1"]
