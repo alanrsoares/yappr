@@ -3,41 +3,41 @@
   <rect x="12" y="14" width="376" height="54" rx="4" />
   <text class="m" x="24" y="31">server.py · routes</text>
   <g class="b">
-    <rect x="24" y="40" width="78" height="20" rx="3" />
-    <rect x="108" y="40" width="78" height="20" rx="3" />
-    <rect x="192" y="40" width="128" height="20" rx="3" />
+    <rect x="24" y="40" width="84" height="20" rx="3" />
+    <rect x="114" y="40" width="132" height="20" rx="3" />
+    <rect x="298" y="40" width="84" height="20" rx="3" />
   </g>
-  <text x="63" y="54" text-anchor="middle">/synthesize</text>
-  <text x="147" y="54" text-anchor="middle">/transcribe</text>
-  <text x="256" y="54" text-anchor="middle">/v1/text-to-speech</text>
+  <text x="66" y="54" text-anchor="middle">/synthesize</text>
+  <text x="180" y="54" text-anchor="middle">/v1/text-to-speech</text>
+  <text x="340" y="54" text-anchor="middle">/transcribe</text>
 
   <!-- ports -->
   <rect x="12" y="98" width="376" height="54" rx="4" />
   <text class="m" x="24" y="115">ports.py</text>
   <g class="b">
-    <rect x="24" y="124" width="80" height="20" rx="3" />
-    <rect x="148" y="124" width="80" height="20" rx="3" />
+    <rect x="83" y="124" width="80" height="20" rx="3" />
+    <rect x="300" y="124" width="80" height="20" rx="3" />
   </g>
-  <text x="64" y="138" text-anchor="middle">TtsEngine</text>
-  <text x="188" y="138" text-anchor="middle">SttEngine</text>
+  <text x="123" y="138" text-anchor="middle">TtsEngine</text>
+  <text x="340" y="138" text-anchor="middle">SttEngine</text>
 
   <!-- adapters -->
   <rect x="12" y="182" width="376" height="54" rx="4" />
   <text class="m" x="24" y="199">adapters/</text>
-  <rect class="a" x="24" y="208" width="60" height="20" rx="3" />
-  <rect class="b" x="90" y="208" width="80" height="20" rx="3" />
-  <rect class="b" x="176" y="208" width="64" height="20" rx="3" />
-  <text x="54" y="222" text-anchor="middle">kokoro</text>
-  <text x="130" y="222" text-anchor="middle">qwen3 · mlx</text>
-  <text x="208" y="222" text-anchor="middle">whisper</text>
-  <text class="a" x="256" y="222">← tts_backend</text>
+  <text class="a" x="216" y="222">← tts_backend</text>
+  <rect class="a" x="60" y="208" width="60" height="20" rx="3" />
+  <rect class="b" x="126" y="208" width="84" height="20" rx="3" />
+  <rect class="b" x="308" y="208" width="64" height="20" rx="3" />
+  <text x="90" y="222" text-anchor="middle">kokoro</text>
+  <text x="168" y="222" text-anchor="middle">qwen3 · mlx</text>
+  <text x="340" y="222" text-anchor="middle">whisper</text>
 
   <g class="m" stroke-dasharray="2 4">
-    <path d="M63 60V124" />
-    <path d="M256 60C256 94 64 90 64 124" />
-    <path d="M147 60C147 94 188 90 188 124" />
-    <path d="M64 144V208" />
-    <path d="M64 144C64 176 130 176 130 208" />
-    <path d="M188 144C188 176 208 176 208 208" />
+    <path d="M66 60C66 92 123 92 123 124" />
+    <path d="M180 60C180 92 123 92 123 124" />
+    <path d="M340 60V124" />
+    <path d="M123 144C123 176 90 176 90 208" />
+    <path d="M123 144C123 176 168 176 168 208" />
+    <path d="M340 144V208" />
   </g>
 </svg>
