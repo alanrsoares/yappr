@@ -29,7 +29,7 @@ OPENROUTER_API_KEY=… bun run chat -- "Summarise RFC 9110" \
 
 | Provider     | Needs                                              | Data leaves the machine? |
 | :----------- | :------------------------------------------------- | :----------------------- |
-| `ollama`     | A running Ollama server (`OLLAMA_HOST` to point elsewhere) and a pulled model. | No |
+| `ollama`     | A running Ollama server (`OLLAMA_HOST` to point elsewhere) and a pulled model. | No, if Ollama runs locally. With `OLLAMA_HOST` set to another machine, chat messages go to that host. |
 | `openrouter` | `OPENROUTER_API_KEY` and `--model`.                | Yes, the chat messages.  |
 
 A bad provider, a missing model or a missing key fails before any network

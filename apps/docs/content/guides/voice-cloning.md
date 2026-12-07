@@ -36,7 +36,7 @@ YAPPR_TTS_BACKEND=qwen3 uv run python server.py
 or make it permanent:
 
 ```toml
-# ~/.config/yappr/config.toml
+# $XDG_CONFIG_HOME/yappr/config.toml (default ~/.config/yappr/config.toml)
 tts_backend = "qwen3"
 ```
 
@@ -69,4 +69,6 @@ server's machine. Without a `reference`, the Base model picks a voice itself.
 - A warm request on an M-series Mac generates audio in about half its playback
   time. Kokoro is faster.
 - Streaming through the [ElevenLabs `/stream` route](@/server/elevenlabs.md#streaming)
-  yields about 0.5 s pieces, with the first byte in about 0.5 s.
+  yields about 0.5 s pieces, with the first byte in about 0.5 s. That route
+  takes no `reference`, so on the Base checkpoint it streams the default voice,
+  not your clone.

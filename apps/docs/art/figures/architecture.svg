@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="How yappr fits together. The CLI records the mic and sends audio to the server's Whisper STT, gets text back, sends it to the LLM (Ollama or OpenRouter, which can call MCP tools), sends the reply to the server's Kokoro or Qwen3 TTS, and plays the audio on the speakers. Any ElevenLabs client can call the server directly.">
+  <style>
+    .arch-dot { filter: drop-shadow(0 0 3px currentColor); }
+    @media (prefers-reduced-motion: reduce) { .arch-dot { display: none; } }
+  </style>
+
+  <!-- server -->
+  <rect class="m" x="176" y="14" width="298" height="90" rx="6" stroke-dasharray="3 3" />
+  <text class="m" x="190" y="32">yappr server · fastapi :8000</text>
+  <rect x="190" y="44" width="134" height="44" rx="4" />
+  <rect x="330" y="44" width="130" height="44" rx="4" />
+  <text x="257" y="62" text-anchor="middle">whisper</text>
+  <text class="m" x="257" y="78" text-anchor="middle">STT · /transcribe</text>
+  <text x="395" y="62" text-anchor="middle">kokoro · qwen3</text>
+  <text class="m" x="395" y="78" text-anchor="middle">TTS · /synthesize</text>
+
+  <!-- cli -->
+  <rect class="a" x="176" y="190" width="298" height="48" rx="4" />
+  <text x="325" y="210" text-anchor="middle">yappr cli</text>
+  <text class="m" x="325" y="226" text-anchor="middle">speak · chat · voice · scribe</text>
+
+  <!-- cli ⇄ server -->
+  <path d="M246 190V90M243 93l3-3 3 3" />
+  <path d="M268 88V188M265 185l3 3 3-3" />
+  <path d="M384 190V90M381 93l3-3 3 3" />
+  <path d="M406 88V188M403 185l3 3 3-3" />
+  <text x="240" y="150" text-anchor="end"><tspan class="a">1</tspan> wav</text>
+  <text x="274" y="150"><tspan class="a">2</tspan> text</text>
+  <text x="378" y="150" text-anchor="end"><tspan class="a">4</tspan> reply</text>
+  <text x="412" y="150"><tspan class="a">5</tspan> audio</text>
+
+  <!-- mic / speakers -->
+  <rect x="24" y="182" width="100" height="28" rx="4" />
+  <circle class="a fill" cx="38" cy="196" r="3" />
+  <text x="78" y="200" text-anchor="middle">mic</text>
+  <rect x="24" y="218" width="100" height="28" rx="4" />
+  <text x="74" y="236" text-anchor="middle">speakers</text>
+  <path d="M124 196H174M171 193l3 3-3 3" />
+  <path d="M176 232H126M129 229l-3 3 3 3" />
+
+  <!-- elevenlabs client -->
+  <rect class="b" x="24" y="44" width="120" height="44" rx="4" />
+  <text x="84" y="62" text-anchor="middle">elevenlabs</text>
+  <text class="m" x="84" y="78" text-anchor="middle">any client</text>
+  <path class="m" d="M144 66H174M171 63l3 3-3 3" stroke-dasharray="2 4" />
+  <text class="m" x="84" y="104" text-anchor="middle">same api, no cli</text>
+
+  <!-- llm + mcp -->
+  <rect x="492" y="190" width="142" height="48" rx="4" />
+  <text x="563" y="210" text-anchor="middle">llm</text>
+  <text class="m" x="563" y="226" text-anchor="middle">ollama · openrouter</text>
+  <path d="M474 206H490M487 203l3 3-3 3" />
+  <path d="M492 222H476M479 219l-3 3 3 3" />
+  <text x="483" y="182" text-anchor="middle"><tspan class="a">3</tspan> chat</text>
+
+  <rect class="b" x="492" y="44" width="142" height="44" rx="4" />
+  <text x="563" y="62" text-anchor="middle">mcp tools</text>
+  <text class="m" x="563" y="78" text-anchor="middle">files · web · …</text>
+  <path class="m" d="M563 190V88" stroke-dasharray="2 4" />
+  <text class="m" x="569" y="142">tool calls</text>
+
+  <!-- one voice turn -->
+  <circle class="a fill arch-dot" r="3.5">
+    <animateMotion id="arch-a1" path="M124 196H174" dur="0.5s" begin="0s; arch-a9.end+0.8s" fill="freeze" />
+    <animateMotion id="arch-a2" path="M246 190V90" dur="0.7s" begin="arch-a1.end+0.1s" fill="freeze" />
+    <animateMotion id="arch-a3" path="M268 88V188" dur="0.7s" begin="arch-a2.end+0.3s" fill="freeze" />
+    <animateMotion id="arch-a4" path="M474 206H490" dur="0.4s" begin="arch-a3.end+0.1s" fill="freeze" />
+    <animateMotion id="arch-a5" path="M563 190V88V190" dur="1.2s" begin="arch-a4.end+0.1s" fill="freeze" />
+    <animateMotion id="arch-a6" path="M492 222H476" dur="0.4s" begin="arch-a5.end+0.1s" fill="freeze" />
+    <animateMotion id="arch-a7" path="M384 190V90" dur="0.7s" begin="arch-a6.end+0.1s" fill="freeze" />
+    <animateMotion id="arch-a8" path="M406 88V188" dur="0.7s" begin="arch-a7.end+0.3s" fill="freeze" />
+    <animateMotion id="arch-a9" path="M176 232H126" dur="0.5s" begin="arch-a8.end+0.1s" fill="freeze" />
+  </circle>
+</svg>

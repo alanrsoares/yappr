@@ -20,11 +20,12 @@
       <h2>How it fits together</h2>
       <p>A Python server does the speech work. A Bun CLI records, plays and chats. Any ElevenLabs client can stand in for the CLI.</p>
     </div>
-    <pre class="no-copy"><code>mic ──▶ Whisper STT ──▶ LLM (Ollama / OpenRouter + MCP tools) ──▶ Kokoro TTS ──▶ speakers
-          └──────────── yappr server (FastAPI, :8000) ────────────┘</code></pre>
+    {{ <figure name="architecture" caption="One voice turn: the CLI records, the server transcribes, the LLM replies (calling MCP tools if needed), and the server speaks." /> }}
     <p class="install-links">
-      Audio and transcripts stay on your machine. Chat leaves it only when you pick
-      <code>--provider openrouter</code>. Yappr collects no usage data.
+      Speech processing stays on your machine. Transcripts from <code>voice</code> and
+      <code>scribe</code> go to your chat provider, so text leaves the machine only when
+      that provider is remote (OpenRouter, or a remote <code>OLLAMA_HOST</code>) or a
+      configured MCP server is remote. Yappr collects no usage data.
     </p>
   </section>
 

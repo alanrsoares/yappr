@@ -89,7 +89,8 @@ async function listen(): Promise<string> {
   const transcript = run(
     audio.record(opts.device, stop.signal).flatMap(transcribe),
   );
-  console.log("🎤 Recording... press Enter to stop.");
+  // stderr, so `transcribe | pbcopy` copies only the transcript.
+  console.error("🎤 Recording... press Enter to stop.");
   // Race the recording so a mic failure surfaces before Enter.
   await Promise.race([waitForEnter(), transcript]);
   stop.abort();

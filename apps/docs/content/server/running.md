@@ -20,10 +20,14 @@ bun run serve                       # from the repo root
 uv run python server.py
 ```
 
-It binds to loopback only. To expose it on your LAN:
+It binds to loopback only. The server has no authentication: `xi-api-key` is
+ignored, and anyone who can reach it can synthesize, transcribe or
+`POST /shutdown`. To expose it on your LAN, bind to one trusted interface
+only, or put it behind a reverse proxy that enforces authentication:
 
 ```sh
-cd python && uv run uvicorn server:app --host 0.0.0.0 --port 8000
+# bind to a trusted interface (not 0.0.0.0)
+cd python && uv run uvicorn server:app --host 192.168.1.20 --port 8000
 ```
 
 ## Stopping it

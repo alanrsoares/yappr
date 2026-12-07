@@ -11,7 +11,7 @@ command-line flags override them.
 
 ```toml
 #:schema /path/to/yappr/config.schema.json
-tts_backend = "qwen3"
+tts_backend = "qwen3"   # Apple Silicon + the mlx extra, see Voice cloning
 stt_device = "mps"
 
 [cli]
@@ -36,7 +36,7 @@ setting changes.
 | `speed`    | `--speed`, `-s`  | `1.0`         | Speaking-rate multiplier.                     |
 | `provider` | `--provider`, `-p` | `ollama`    | `ollama` or `openrouter`.                     |
 | `model`    | `--model`, `-m`  | `qwen2.5:14b` (Ollama) | Chat model id. Required for OpenRouter. |
-| `device`   | `--device`, `-d` | system default | Mic id from `yappr devices`.                 |
+| `device`   | `--device`, `-d` | macOS: index `0`; Linux: system default | Mic id from `yappr devices`. |
 
 ## Server settings
 

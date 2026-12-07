@@ -11,11 +11,12 @@ usage = "bun run scribe [-- --device <id>] [--out <file>] [--provider <p>] [--mo
 
 `scribe` records in gapless 30-second chunks and appends each chunk's
 transcript to a markdown file as soon as it is ready, so the notes grow while
-the meeting runs. Press **Enter** to stop. Scribe then asks the chat model for
-a summary with three sections (key points, decisions, action items) and
-appends it under `## Summary`.
+the meeting runs. Press **Enter** to stop. If anything was transcribed, Scribe
+then asks the chat model for a summary with three sections (key points,
+decisions, action items) and appends it under `## Summary`. A silent recording
+gets no summary.
 
-{{ <figure name="scribe-timeline" caption="Chunks land in the notes as they finish; Enter adds the summary." /> }}
+{{ <figure name="scribe-timeline" caption="Chunks land in the notes as they finish; Enter adds the summary if there is a transcript." /> }}
 
 ```sh
 bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b

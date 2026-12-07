@@ -19,8 +19,11 @@ server can answer it.
 Yappr reads the first file that exists:
 
 1. `$YAPPR_MCP_CONFIG`
-2. `~/.config/yappr/mcp.json`
+2. `$XDG_CONFIG_HOME/yappr/mcp.json` (default `~/.config/yappr/mcp.json`)
 3. `~/.cursor/mcp.json`
+
+A non-empty `$YAPPR_MCP_CONFIG` always wins, even when its file doesn't
+exist. In that case no tools load and no error is shown, so check the path.
 
 The format is the common `mcpServers` map. Each entry has either a `command`
 (stdio) or a `url` (Streamable HTTP, falling back to SSE):
