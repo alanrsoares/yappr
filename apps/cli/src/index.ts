@@ -2,9 +2,9 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { isErr, type ResultAsync } from "@onrails/result";
-import { loadCliConfig } from "@yappr/sdk/config";
+import { loadCliConfig, resolveServerUrl } from "@yappr/sdk/config";
 import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
-import { createSpeechClient } from "@yappr/sdk/speech";
+import { createSpeechClient, ServerUnreachableError } from "@yappr/sdk/speech";
 
 import { createLocalAudio } from "./local-audio.js";
 import { scribe } from "./scribe.js";
@@ -13,6 +13,7 @@ import {
   resolveChatProvider,
 } from "./services/yappr/chat/provider.js";
 import { type ChatOptions, chat } from "./services/yappr/chat/session.js";
+import { promptAndStdin, readStdin, textOrStdin } from "./text-input.js";
 import { voiceSession } from "./voice.js";
 
 const { values, positionals } = parseArgs({
@@ -32,12 +33,43 @@ const { values, positionals } = parseArgs({
 const [command = "help", ...rest] = positionals;
 const text = rest.join(" ");
 
-const loaded = await loadCliConfig();
-if (isErr(loaded)) {
-  console.error("Error:", loaded.error.message);
+/**
+ * Run the Python server from the repo this file lives in. The server gets its own
+ * process group, so a terminal signal reaches it once (forwarded here) and it shuts down gracefully.
+ */
+async function serve() {
+  const server = Bun.spawn(
+    ["uv", "--project", "python", "run", "python", "python/server.py"],
+    {
+      cwd: path.resolve(import.meta.dir, "../../.."),
+      stdio: ["inherit", "inherit", "inherit"],
+      detached: true,
+    },
+  );
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(sig, () => server.kill(sig));
+  process.exitCode = await server.exited;
+}
+
+// `serve` needs no CLI config or clients, so a bad [cli] table cannot stop it.
+if (command === "serve" && !values.help) {
+  await serve();
+  process.exit();
+}
+
+/** Print a setup error and exit; only before any command runs. */
+function fail(message: string): never {
+  console.error("Error:", message);
   process.exit(1);
 }
+
+const loaded = await loadCliConfig();
+if (isErr(loaded)) fail(loaded.error.message);
 const config = loaded.value;
+
+const server = resolveServerUrl(Bun.env.YAPPR_SERVER_URL, config);
+if (isErr(server)) fail(server.error.message);
+const serverUrl = server.value;
 
 /** Flags win over the `[cli]` table of ~/.config/yappr/config.toml. */
 const opts = {
@@ -50,7 +82,7 @@ const opts = {
 
 const speakOptions = { voice: opts.voice, speed: opts.speed };
 
-const speech = createSpeechClient(Bun.env.YAPPR_SERVER_URL ?? config.server);
+const speech = createSpeechClient(serverUrl);
 const audio = createLocalAudio();
 
 const SUMMARY_SYSTEM_PROMPT =
@@ -68,15 +100,30 @@ Usage:
   yappr devices          List audio input devices (ids for --device)
   yappr scribe           Transcribe a meeting in 30 s chunks, then summarise [--device] [--out notes.md] [--model]
 
-speak and chat also read piped stdin: git diff | yappr chat "review this" | yappr speak
+Piped stdin: speak reads it when no text is given; chat adds it after the prompt.
+  git diff | yappr chat "review this" | yappr speak
 
 Env: YAPPR_SERVER_URL, OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG
 Defaults: [cli] table in ~/.config/yappr/config.toml (voice, speed, provider, model, device, server)`;
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** What to do when no server answers: start one here, or fix the remote address. */
+const serverHint = LOCAL_HOSTS.has(new URL(serverUrl).hostname)
+  ? "Start it with `yappr serve`."
+  : "Check that it runs there, or change YAPPR_SERVER_URL / [cli] server.";
+
 /** CLI edge: resolve the value or throw the error's message for the top-level handler. */
-async function run<T>(ra: ResultAsync<T, { message: string }>): Promise<T> {
+async function run<T>(
+  ra: ResultAsync<T, { message: string; cause?: unknown }>,
+): Promise<T> {
   const r = await ra;
-  if (isErr(r)) throw new Error(r.error.message);
+  if (isErr(r))
+    throw new Error(
+      r.error.cause instanceof ServerUnreachableError
+        ? `${r.error.message} ${serverHint}`
+        : r.error.message,
+    );
   return r.value;
 }
 
@@ -138,30 +185,9 @@ async function ask(
   return reply ?? "";
 }
 
-/** The positional text, then piped stdin (if any), joined; an error when both are empty. */
-async function input(usage: string): Promise<string> {
-  const piped = process.stdin.isTTY ? "" : (await Bun.stdin.text()).trim();
-  const all = [text, piped].filter(Boolean).join("\n\n");
-  if (!all) throw new Error(`Usage: ${usage}`);
-  return all;
-}
-
-/**
- * Run the Python server from the repo this file lives in. The server gets its own
- * process group, so Ctrl+C reaches it once (forwarded here) and shuts it down gracefully.
- */
-async function serve() {
-  const server = Bun.spawn(
-    ["uv", "--project", "python", "run", "python", "python/server.py"],
-    {
-      cwd: path.resolve(import.meta.dir, "../../.."),
-      stdio: ["inherit", "inherit", "inherit"],
-      detached: true,
-    },
-  );
-  for (const sig of ["SIGINT", "SIGTERM"] as const)
-    process.on(sig, () => server.kill(sig));
-  process.exitCode = await server.exited;
+function required(value: string, usage: string): string {
+  if (!value) throw new Error(`Usage: ${usage}`);
+  return value;
 }
 
 /** Resolve the chat provider up front, so a bad flag or missing key fails before any mic or network work. */
@@ -176,12 +202,17 @@ function provider(): ChatProvider {
 }
 
 const COMMANDS: Record<string, () => Promise<unknown>> = {
-  serve,
-  speak: () => input('yappr speak "text"').then(speak),
+  speak: () =>
+    textOrStdin(text, readStdin)
+      .then((t) => required(t, 'yappr speak "text"'))
+      .then(speak),
   transcribe: () => listen().then((t) => console.log(t)),
   chat: async () => {
     const p = provider();
-    const prompt = await input('yappr chat "prompt"');
+    const prompt = required(
+      await promptAndStdin(text, readStdin),
+      'yappr chat "prompt"',
+    );
     return withTools((tools) => ask(p, prompt, { tools }));
   },
   voice: () => {

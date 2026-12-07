@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
 
-import { cliJsonSchema, loadCliConfig } from "./config.js";
+import { cliJsonSchema, loadCliConfig, resolveServerUrl } from "./config.js";
+import { DEFAULT_SERVER_URL } from "./speech.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "yappr-config-"));
 
@@ -50,4 +51,26 @@ it("config.schema.json matches CliConfigSchema (bun run config:schema)", async (
     path.join(import.meta.dir, "../../../config.schema.json"),
   ).json();
   expect(committed.properties.cli).toEqual(cliJsonSchema());
+});
+
+describe("resolveServerUrl", () => {
+  const config = { server: "http://gpu-box:8000" };
+
+  it.each([
+    ["env over config", "http://lan:9000", config, "http://lan:9000"],
+    ["config when env is unset", undefined, config, config.server],
+    ["config when env is blank", "  ", config, config.server],
+    ["the default with neither", undefined, {}, DEFAULT_SERVER_URL],
+  ])("picks %s", (_, env, cfg, expected) => {
+    const r = resolveServerUrl(env, cfg);
+    expect(isOk(r) && r.value).toBe(expected);
+  });
+
+  it.each([["mac-mini:8000"], ["ftp://box"], ["not a url"]])(
+    "rejects YAPPR_SERVER_URL=%s",
+    (env) => {
+      const r = resolveServerUrl(env, config);
+      expect(isErr(r) && r.error.kind).toBe("ServerUrlError");
+    },
+  );
 });

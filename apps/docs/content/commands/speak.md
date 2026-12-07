@@ -14,7 +14,7 @@ It needs the [server](@/server/running.md) running.
 
 ```sh
 bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
-yappr chat "Tell me a joke" | yappr speak    # reads piped stdin too
+yappr chat "Tell me a joke" | yappr speak    # reads piped stdin when no text is given
 ```
 
 ## Flags

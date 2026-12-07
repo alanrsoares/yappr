@@ -107,7 +107,7 @@ bun run voices                     # * marks the default voice
 bun run devices                    # list mic ids for --device
 ```
 
-`speak` and `chat` also read piped stdin: `git diff | yappr chat "review this" | yappr speak`.
+Piped stdin works too: `speak` reads it when no text is given, and `chat` adds it after the prompt: `git diff | yappr chat "review this" | yappr speak`.
 
 Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 

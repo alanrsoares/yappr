@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { isErr, unwrapOk } from "@onrails/result";
 
-import { createSpeechClient, filenameFor } from "./speech.js";
+import {
+  createSpeechClient,
+  filenameFor,
+  ServerUnreachableError,
+} from "./speech.js";
 
 const seen: { synth?: unknown; filename?: string } = {};
 const server = Bun.serve({
@@ -36,6 +40,11 @@ const server = Bun.serve({
 afterAll(() => server.stop(true));
 
 const client = createSpeechClient(`${server.url}`);
+
+/** A URL nothing listens on: a server bound to a free port, then stopped. */
+const closed = Bun.serve({ port: 0, fetch: () => new Response() });
+const closedUrl = `${closed.url}`.replace(/\/$/, "");
+await closed.stop(true);
 
 describe("createSpeechClient", () => {
   it("reads health", async () => {
@@ -76,14 +85,14 @@ describe("createSpeechClient", () => {
     expect(isErr(r) && r.error.kind).toBe("SpeechError");
   });
 
-  it("names the server URL when nothing listens there", async () => {
-    const closed = Bun.serve({ port: 0, fetch: () => new Response() });
-    const url = `${closed.url}`;
-    await closed.stop(true);
+  it.each([
+    ["nothing listens", closedUrl, "ECONNREFUSED"],
+    ["the host is unknown", "http://yappr.invalid:8000", "ENOTFOUND"],
+  ])("reports an unreachable server when %s", async (_, url, code) => {
     const r = await createSpeechClient(url).health();
-    expect(isErr(r) && r.error.message).toStartWith(
-      `No Yappr server at ${url.replace(/\/$/, "")}.`,
-    );
+    if (!isErr(r)) throw new Error("expected an error");
+    expect(r.error.message).toBe(`No Yappr server at ${url} (${code}).`);
+    expect(r.error.cause).toBeInstanceOf(ServerUnreachableError);
   });
 
   it.each([
