@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="{{ get_url(path='main.css') }}" />
   <script>
     (function () {
-      var saved = localStorage.getItem('yappr-theme');
+      var saved = null;
+      try { saved = localStorage.getItem('yappr-theme'); } catch (e) {}
       var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     })();
@@ -68,7 +69,7 @@
         toggle.addEventListener('click', function () {
           var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
           document.documentElement.dataset.theme = next;
-          localStorage.setItem('yappr-theme', next);
+          try { localStorage.setItem('yappr-theme', next); } catch (e) {}
         });
       }
 
@@ -80,10 +81,21 @@
         btn.textContent = 'Copy';
         btn.addEventListener('click', function () {
           var code = pre.querySelector('code');
-          navigator.clipboard.writeText((code || pre).innerText).then(function () {
-            btn.textContent = 'Copied';
+          var target = code || pre;
+          function flash(label) {
+            btn.textContent = label;
             setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
-          });
+          }
+          function selectManually() {
+            var range = document.createRange();
+            range.selectNodeContents(target);
+            var sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            flash('Press ⌘/Ctrl+C');
+          }
+          if (!navigator.clipboard) return selectManually();
+          navigator.clipboard.writeText(target.innerText).then(function () { flash('Copied'); }, selectManually);
         });
         pre.appendChild(btn);
       });
@@ -145,7 +157,12 @@
           var li = document.createElement('li');
           var a = document.createElement('a');
           a.href = hit.ref;
-          a.innerHTML = '<strong>' + (doc.title || hit.ref) + '</strong><span>' + (doc.description || '') + '</span>';
+          var title = document.createElement('strong');
+          title.textContent = doc.title || hit.ref;
+          var desc = document.createElement('span');
+          desc.textContent = doc.description || '';
+          a.appendChild(title);
+          a.appendChild(desc);
           li.appendChild(a);
           resultsEl.appendChild(li);
         });

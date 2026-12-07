@@ -10,6 +10,8 @@ usage = "base URL: http://127.0.0.1:8000"
 
 Yappr has no UI of its own: any ElevenLabs client can be the front end. Set
 the client's base URL to `http://127.0.0.1:8000` and keep everything else.
+ElevenLabs voice IDs the server doesn't know fall back to the engine's default
+voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 
 | Method | Path                                    | Purpose                              |
 | :----- | :-------------------------------------- | :----------------------------------- |
@@ -28,7 +30,8 @@ curl -s 'http://127.0.0.1:8000/v1/text-to-speech/af_sky?output_format=mp3_44100_
 
 - `voice_id` is an engine voice such as `af_sky` (see `GET /v1/voices`).
 - `model_id` and the `xi-api-key` header are accepted and ignored.
-- `voice_settings.speed` maps to the engine speed.
+- `voice_settings.speed` maps to the engine speed. Engines without speed
+  control (Qwen3) ignore it and render at 1.0.
 
 ## Output formats
 

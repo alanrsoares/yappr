@@ -76,8 +76,21 @@ native generation has wedged `Ctrl+C`.
 curl -XPOST http://127.0.0.1:8000/shutdown
 ```
 
+`/shutdown` has no authentication: anyone who can reach the server can stop
+it. Keep the server on loopback, or see
+[exposing it on your LAN](@/server/running.md).
+
+Synthesis runs on the server's event loop, so a wedged generation can also
+stop it from accepting the request, and `curl` hangs. Kill the process
+instead:
+
+```sh
+lsof -ti :8000 | xargs -r kill -9
+```
+
 ## TypeScript client
 
-`@yappr/sdk/speech` wraps these endpoints with zod-validated responses and
-`ResultAsync` errors. It is a private workspace package; the CLI is its
+`@yappr/sdk/speech` wraps `/health`, `/voices`, `/synthesize` and
+`/transcribe` with zod-validated responses and `ResultAsync` errors. It has
+no shutdown method; call `/shutdown` over plain HTTP. It is a private workspace package; the CLI is its
 reference user.

@@ -56,7 +56,7 @@ appended under `## Summary`.
 Save the device so you can drop the flag next time:
 
 ```toml
-# ~/.config/yappr/config.toml
+# $XDG_CONFIG_HOME/yappr/config.toml (default ~/.config/yappr/config.toml)
 [cli]
 device = "2"
 ```

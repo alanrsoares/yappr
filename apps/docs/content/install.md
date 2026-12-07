@@ -58,7 +58,8 @@ choices and Apple Silicon tuning.
 pulled model. Skip this if you use `--provider openrouter`.
 
 ```sh
-ollama serve                # or the Ollama app
+ollama serve                # keep running, or start the Ollama app instead
+# in a second terminal:
 ollama pull qwen2.5:14b
 ```
 

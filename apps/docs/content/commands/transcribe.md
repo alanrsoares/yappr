@@ -10,8 +10,8 @@ usage = "bun run transcribe [-- --device <id>]"
 +++
 
 `transcribe` records from the mic, stops when you press Enter, sends the
-audio to `POST /transcribe` and prints the text to stdout. That makes it easy
-to pipe:
+audio to `POST /transcribe` and prints the text to stdout. The recording
+prompt goes to stderr, so only the transcript is piped:
 
 ```sh
 bun run transcribe | pbcopy
@@ -21,7 +21,7 @@ bun run transcribe | pbcopy
 
 | Flag           | Meaning                                                          |
 | :------------- | :--------------------------------------------------------------- |
-| `-d, --device` | Mic id from [`devices`](@/commands/voices-devices.md). Defaults to the system input. |
+| `-d, --device` | Mic id from [`devices`](@/commands/voices-devices.md). Defaults to index `0` on macOS (which may not be the system input) and the system default on Linux. |
 
 A mic failure is reported straight away instead of after you press Enter.
 

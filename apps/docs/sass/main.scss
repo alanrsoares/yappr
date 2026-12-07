@@ -10,6 +10,7 @@
   --text-muted: #94a3b8;
   --text-strong: #f8fafc;
   --accent: #a78bfa;
+  --on-accent: #1c1304;
   --accent-soft: rgba(167, 139, 250, 0.14);
   --link: #93c5fd;
   --link-hover: #bfdbfe;
@@ -27,6 +28,7 @@
   --text-muted: #475569;
   --text-strong: #0f172a;
   --accent: #6d28d9;
+  --on-accent: #ffffff;
   --accent-soft: rgba(109, 40, 217, 0.12);
   --link: #1d4ed8;
   --link-hover: #1e40af;
@@ -265,11 +267,11 @@ kbd {
 
 .btn-primary {
   background: var(--accent);
-  color: #1c1304;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
-  color: #1c1304;
+  color: var(--on-accent);
   filter: brightness(1.06);
 }
 
@@ -887,4 +889,8 @@ pre code {
   text-align: center;
   font-size: 0.82rem;
   color: var(--text-muted);
+}
+
+.landing .fig svg {
+  max-width: 760px;
 }
