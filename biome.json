@@ -15,7 +15,8 @@
       "!**/bun.lock",
       "!**/.cursor",
       "!**/.claude",
-      "!**/.git"
+      "!**/.git",
+      "!**/apps/docs"
     ]
   },
   "formatter": {
@@ -38,7 +39,8 @@
       "!**/bun.lock",
       "!**/.cursor",
       "!**/.claude",
-      "!**/.git"
+      "!**/.git",
+      "!**/apps/docs"
     ]
   },
   "linter": {

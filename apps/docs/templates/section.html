@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}{{ section.title }} — {{ config.title }}{% endblock %}
+{% block description %}{{ section.description | default(value=config.description) }}{% endblock %}
+
+{% block body %}
+<main class="landing">
+  <section class="landing-section">
+    <div class="section-head">
+      <h1>{{ section.title }}</h1>
+      {% if section.description %}<p>{{ section.description }}</p>{% endif %}
+    </div>
+    <div class="tool-grid">
+      {% for item in section.pages %}
+      <a class="tool-card" href="{{ item.permalink }}">
+        <div class="tool-card-head"><h3>{{ item.title }}</h3></div>
+        <p class="tool-card-desc">{{ item.description }}</p>
+        {% if item.extra.example %}
+        <code class="tool-card-cmd">{{ item.extra.example }}</code>
+        {% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,22 @@
+base_url = "https://alanrsoares.github.io/yappr"
+title = "yappr"
+description = "Local voice server and headless CLI: Kokoro TTS, Whisper STT, an ElevenLabs-compatible API, and LLM chat with MCP tools."
+compile_sass = true
+build_search_index = true
+generate_feeds = false
+
+[markdown]
+smart_punctuation = false
+external_links_target_blank = false
+
+[markdown.highlighting]
+theme = "ayu-dark"
+
+[search]
+include_title = true
+include_description = true
+include_path = true
+include_content = true
+
+[extra]
+repo = "https://github.com/alanrsoares/yappr"
