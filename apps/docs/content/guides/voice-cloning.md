@@ -1,0 +1,67 @@
++++
+title = "Voice cloning with Qwen3-TTS"
+description = "Swap Kokoro for Qwen3-TTS on Apple Silicon and clone a voice from a 5–10 second clip."
+weight = 2
++++
+
+Kokoro is fast but has a fixed set of voices. On Apple Silicon, Qwen3-TTS
+(through `mlx-audio`) can clone a voice from a short reference clip, or speak
+with preset speakers.
+
+## 1. Install the mlx extra
+
+```sh
+cd python
+uv sync --extra dev --extra mlx
+```
+
+## 2. Pick a checkpoint
+
+| `qwen3_model`                                            | Size    | Voices                                         |
+| :------------------------------------------------------- | :------ | :--------------------------------------------- |
+| `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16` (default)  | ~2.4GB  | Clones the `reference` voice. No presets; `GET /voices` returns `default`. |
+| `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16`     |         | Preset speakers (`Ryan`, `Aiden`, …). No cloning. |
+
+## 3. Start the server on Qwen3
+
+```sh
+YAPPR_TTS_BACKEND=qwen3 uv run python server.py
+```
+
+or make it permanent:
+
+```toml
+# ~/.config/yappr/config.toml
+tts_backend = "qwen3"
+```
+
+`GET /health` should now show `"tts_backend": "qwen3"` and
+`"cloning": true` (Base checkpoint).
+
+## 4. Clone a voice
+
+Record 5–10 seconds of clean speech and write down exactly what was said.
+Then pass both as `reference`:
+
+```sh
+curl -s http://127.0.0.1:8000/synthesize \
+  -H 'content-type: application/json' \
+  -d '{
+    "text": "This is my cloned voice reading new text.",
+    "reference": {
+      "audio_path": "/Users/me/voice/ref.wav",
+      "transcript": "The exact words spoken in the reference clip."
+    }
+  }' -o cloned.wav
+```
+
+`audio_path` is read by the server, so it must be an absolute path on the
+server's machine. Without a `reference`, the Base model picks a voice itself.
+
+## Trade-offs
+
+- `speed` is ignored.
+- A warm request on an M-series Mac generates audio in about half its playback
+  time. Kokoro is faster.
+- Streaming through the [ElevenLabs `/stream` route](@/server/elevenlabs.md#streaming)
+  yields about 0.5 s pieces, with the first byte in about 0.5 s.

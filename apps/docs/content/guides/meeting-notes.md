@@ -1,0 +1,60 @@
++++
+title = "Meeting notes with call audio"
+description = "Capture both your mic and a call's audio on macOS with BlackHole, and let scribe write the notes."
+weight = 1
++++
+
+[`scribe`](@/commands/scribe.md) records whatever input device you give it.
+To get both sides of a video call, route the call's output into a virtual
+device and record it together with your mic.
+
+## 1. Install BlackHole
+
+[BlackHole](https://github.com/ExistentialAudio/BlackHole) is a free virtual
+audio driver.
+
+```sh
+brew install blackhole-2ch
+```
+
+## 2. Build the two devices
+
+Open **Audio MIDI Setup** and add:
+
+- a **Multi-Output Device** with your speakers (or headphones) and BlackHole.
+  Use it as the call app's output, so you still hear the call.
+- an **Aggregate Device** with your mic and BlackHole. This is what scribe
+  records.
+
+## 3. Find the aggregate device id
+
+```sh
+bun run devices
+```
+
+```text
+0  MacBook Pro Microphone
+1  BlackHole 2ch
+2  Aggregate Device
+```
+
+## 4. Record
+
+```sh
+bun run scribe -- --device 2 --out standup.md --model qwen2.5:14b
+```
+
+Transcript lines appear in `standup.md` every 30 seconds. Press **Enter** when
+the meeting ends; the summary (key points, decisions, action items) is
+appended under `## Summary`.
+
+Save the device so you can drop the flag next time:
+
+```toml
+# ~/.config/yappr/config.toml
+[cli]
+device = "2"
+```
+
+Device ids can change when you plug hardware in or out, so check
+`bun run devices` if the recording is silent.

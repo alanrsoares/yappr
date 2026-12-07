@@ -1,0 +1,80 @@
++++
+title = "HTTP API"
+description = "Native endpoints: /health, /voices, /synthesize, /transcribe and /shutdown."
+weight = 2
++++
+
+These are the endpoints the yappr CLI uses. The full schema is in
+[`openapi.json`](https://github.com/alanrsoares/yappr/blob/main/openapi.json),
+and a running server serves interactive docs at `/docs`.
+
+| Method | Path          | Purpose                                         |
+| :----- | :------------ | :---------------------------------------------- |
+| `GET`  | `/health`     | Engine status, bound backends, TTS features.    |
+| `GET`  | `/voices`     | Voice ids of the active TTS engine and its default. |
+| `POST` | `/synthesize` | Text to WAV.                                    |
+| `POST` | `/transcribe` | Audio upload to text.                           |
+| `POST` | `/shutdown`   | Hard-exit the process.                          |
+
+## GET /voices
+
+```sh
+curl -s http://127.0.0.1:8000/voices
+```
+
+```json
+{ "voices": ["af_aoede", "af_heart", "af_sky", "…"], "default": "af_aoede" }
+```
+
+Engines without a named catalog (`tts_features.named_voices` false) return a
+single sentinel id.
+
+## POST /synthesize
+
+Returns `audio/wav`.
+
+```sh
+curl -s http://127.0.0.1:8000/synthesize \
+  -H 'content-type: application/json' \
+  -d '{"text": "Hello there.", "voice": "af_sky", "speed": 1.1}' \
+  -o hello.wav
+```
+
+| Field       | Type   | Meaning                                                                 |
+| :---------- | :----- | :---------------------------------------------------------------------- |
+| `text`      | string | Required. Plain text to speak.                                          |
+| `voice`     | string | Voice id, matched case-insensitively. Missing or unknown ids use the default. |
+| `speed`     | number | Rate multiplier, default `1.0`. Ignored when `tts_features.speed` is false. |
+| `reference` | object | `{ "audio_path", "transcript" }` for voice cloning. Ignored unless `tts_features.cloning` is true. |
+
+`reference.audio_path` is a path on the server's filesystem, so the client
+and server must share a machine.
+
+## POST /transcribe
+
+Multipart upload with a `file` field. Returns JSON.
+
+```sh
+curl -s http://127.0.0.1:8000/transcribe -F file=@hello.wav
+```
+
+```json
+{ "text": "Hello there.", "language": "en", "probability": 0.99 }
+```
+
+Returns `503` when STT is unavailable.
+
+## POST /shutdown
+
+Schedules an immediate `os._exit(0)` after the response flushes. Use it when a
+native generation has wedged `Ctrl+C`.
+
+```sh
+curl -XPOST http://127.0.0.1:8000/shutdown
+```
+
+## TypeScript client
+
+`@yappr/sdk/speech` wraps these endpoints with zod-validated responses and
+`ResultAsync` errors. It is a private workspace package; the CLI is its
+reference user.
