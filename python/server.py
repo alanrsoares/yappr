@@ -408,7 +408,10 @@ async def _serialized_stream(
     """
     async with _STREAM_LOCK:
         chunks = start().match(ok=lambda c: c, err=_raise_internal_server_error)
+        first = next(chunks, b"")  # opens the encoder, so its failure is a 500 too
         yield b""
+        if first:
+            yield first
         for chunk in chunks:
             if chunk:
                 yield chunk

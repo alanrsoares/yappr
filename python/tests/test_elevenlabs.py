@@ -213,3 +213,21 @@ def test_streams_run_one_at_a_time() -> None:
 
     asyncio.run(both())
     assert events == ["a0", "a1", "b0", "b1"]
+
+
+def test_stream_encoder_failure_raises_before_response_starts() -> None:
+    """The first piece (and the encoder it opens) is pulled before the readiness sentinel."""
+    import asyncio
+
+    from result import Ok
+    from server import _serialized_stream
+
+    def pieces() -> Iterator[bytes]:
+        raise RuntimeError("no MP3 support")
+        yield b""
+
+    async def first() -> bytes:
+        return await anext(_serialized_stream(lambda: Ok(pieces())))
+
+    with pytest.raises(RuntimeError, match="no MP3 support"):
+        asyncio.run(first())
