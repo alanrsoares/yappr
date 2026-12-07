@@ -4,6 +4,7 @@ description = "Meeting notes: transcribe in 30 s chunks to a markdown file, then
 weight = 5
 
 [extra]
+icon = "scribe"
 example = "bun run scribe -- --device 0 --out notes.md"
 usage = "bun run scribe [-- --device <id>] [--out <file>] [--provider <p>] [--model <id>]"
 +++
@@ -13,6 +14,8 @@ transcript to a markdown file as soon as it is ready, so the notes grow while
 the meeting runs. Press **Enter** to stop. Scribe then asks the chat model for
 a summary with three sections (key points, decisions, action items) and
 appends it under `## Summary`.
+
+{{ <figure name="scribe-timeline" caption="Chunks land in the notes as they finish; Enter adds the summary." /> }}
 
 ```sh
 bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b

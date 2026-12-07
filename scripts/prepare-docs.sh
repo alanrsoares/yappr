@@ -17,6 +17,7 @@ strip_frontmatter() {
   awk -v base="$BASE_URL" '
     NR == 1 && $0 == "+++" { in_fm = 1; next }
     in_fm && $0 == "+++" { in_fm = 0; next }
+    !in_fm && /^\{\{ <figure / { getline; next }
     !in_fm {
       if ($0 ~ /^[ \t]*(```|~~~)/) in_code = !in_code
       if (!in_code) {

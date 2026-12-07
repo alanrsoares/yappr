@@ -2,6 +2,9 @@
 title = "HTTP API"
 description = "Native endpoints: /health, /voices, /synthesize, /transcribe and /shutdown."
 weight = 2
+
+[extra]
+icon = "http-api"
 +++
 
 These are the endpoints the yappr CLI uses. The full schema is in

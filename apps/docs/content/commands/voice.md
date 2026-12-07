@@ -4,6 +4,7 @@ description = "Push-to-talk loop: mic → Whisper → LLM with MCP tools → Kok
 weight = 4
 
 [extra]
+icon = "voice"
 example = "bun run voice -- --model qwen2.5:14b --voice af_sky"
 usage = "bun run voice [-- --voice <id>] [--speed <n>] [--provider <p>] [--model <id>] [--device <id>]"
 +++
@@ -17,6 +18,8 @@ usage = "bun run voice [-- --voice <id>] [--speed <n>] [--provider <p>] [--model
 4. The reply is synthesized and played.
 
 The conversation keeps its context until you quit with **Ctrl+D**.
+
+{{ <figure name="voice-loop" caption="One turn of the voice loop." /> }}
 
 ```sh
 bun run voice -- --model qwen2.5:14b --voice af_sky

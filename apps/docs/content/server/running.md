@@ -4,12 +4,15 @@ description = "Start and stop the inference server, pick models, and tune Whispe
 weight = 1
 
 [extra]
+icon = "running"
 usage = "bun run serve"
 +++
 
 The server listens on `http://127.0.0.1:8000` and loads its engines at
 startup, logging progress with timings. Every CLI command except `chat` and
 `devices` needs it.
+
+{{ <figure name="server-layers" caption="Routes call ports; settings pick the adapters." /> }}
 
 ```sh
 bun run serve                       # from the repo root

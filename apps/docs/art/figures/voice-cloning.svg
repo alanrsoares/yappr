@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Voice cloning: a reference clip, its transcript and new text go into Qwen3-TTS Base, which speaks the new text in the cloned voice.">
+  <!-- inputs -->
+  <rect x="12" y="24" width="132" height="54" rx="4" />
+  <text class="m" x="24" y="41">ref.wav · 5–10 s</text>
+  <path d="M28 58v8M36 52v20M44 56v12M52 49v26M60 55v14M68 51v22M76 57v10M84 53v18M92 58v8M100 55v14M108 59v6" />
+
+  <rect x="12" y="98" width="132" height="54" rx="4" />
+  <text class="m" x="24" y="115">transcript</text>
+  <g class="m"><path d="M24 128H130M24 140H104" /></g>
+
+  <rect x="12" y="172" width="132" height="54" rx="4" />
+  <text class="m" x="24" y="189">text</text>
+  <g class="m"><path d="M24 202H126M24 214H92" /></g>
+
+  <g class="m" stroke-dasharray="2 4">
+    <path d="M144 51C166 51 160 112 176 112" />
+    <path d="M144 125H176" />
+    <path d="M144 199C166 199 160 138 176 138" />
+  </g>
+
+  <!-- engine -->
+  <rect x="176" y="100" width="96" height="50" rx="4" />
+  <text x="224" y="121" text-anchor="middle">qwen3-tts</text>
+  <text class="m" x="224" y="137" text-anchor="middle">Base · mlx</text>
+
+  <!-- output -->
+  <path class="a" d="M272 125H300M297 122l3 3-3 3" />
+  <rect class="a" x="300" y="98" width="88" height="54" rx="4" />
+  <text class="a" x="312" y="115">cloned.wav</text>
+  <g class="a"><path d="M314 133v6M321 128v16M328 131v10M335 125v22M342 130v12M349 127v18M356 132v8M363 129v14M370 133v6" /></g>
+</svg>

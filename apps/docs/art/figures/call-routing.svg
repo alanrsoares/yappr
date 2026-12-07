@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Call audio routing: the call plays to a Multi-Output Device feeding speakers and BlackHole; an Aggregate Device of mic and BlackHole feeds scribe.">
+  <!-- sources -->
+  <rect x="12" y="38" width="84" height="30" rx="4" />
+  <text x="54" y="57" text-anchor="middle">call app</text>
+  <rect x="12" y="176" width="84" height="30" rx="4" />
+  <text x="54" y="195" text-anchor="middle">mic</text>
+
+  <!-- virtual devices -->
+  <rect x="124" y="30" width="104" height="46" rx="4" />
+  <text x="136" y="49">Multi-Output</text>
+  <text class="m" x="136" y="65">call output</text>
+  <rect x="124" y="168" width="104" height="46" rx="4" />
+  <text x="136" y="187">Aggregate</text>
+  <text class="m" x="136" y="203">scribe input</text>
+
+  <!-- sinks -->
+  <rect class="b" x="296" y="22" width="92" height="28" rx="4" />
+  <text x="342" y="40" text-anchor="middle">speakers</text>
+  <rect x="296" y="100" width="92" height="28" rx="4" />
+  <text x="342" y="118" text-anchor="middle">BlackHole</text>
+  <rect class="a" x="296" y="176" width="92" height="30" rx="4" />
+  <text class="a" x="342" y="195" text-anchor="middle">scribe</text>
+  <text class="a" x="342" y="226" text-anchor="middle">--device &lt;id&gt;</text>
+
+  <g class="m">
+    <path d="M96 53H124" />
+    <path d="M228 44C262 44 262 36 296 36" />
+    <path d="M228 62C262 62 262 108 296 108" />
+    <path d="M296 120C262 120 262 182 228 182" />
+    <path d="M96 191H124" />
+  </g>
+  <path class="a" d="M228 191H296" />
+  <text class="m" x="12" y="240">you still hear the call · scribe hears both sides</text>
+</svg>

@@ -2,11 +2,16 @@
 title = "Voice cloning with Qwen3-TTS"
 description = "Swap Kokoro for Qwen3-TTS on Apple Silicon and clone a voice from a 5–10 second clip."
 weight = 2
+
+[extra]
+icon = "voice-cloning"
 +++
 
 Kokoro is fast but has a fixed set of voices. On Apple Silicon, Qwen3-TTS
 (through `mlx-audio`) can clone a voice from a short reference clip, or speak
 with preset speakers.
+
+{{ <figure name="voice-cloning" caption="Clip + transcript set the voice; text sets the words." /> }}
 
 ## 1. Install the mlx extra
 

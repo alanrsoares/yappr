@@ -4,6 +4,7 @@ description = "List the TTS voices the server offers and the mic ids the CLI can
 weight = 6
 
 [extra]
+icon = "voices-devices"
 example = "bun run voices"
 usage = "bun run voices\nbun run devices"
 +++

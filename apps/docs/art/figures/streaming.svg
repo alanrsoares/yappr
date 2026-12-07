@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Without streaming, the client waits for the whole render. With the stream route, audio arrives in pieces, the first after about half a second.">
+  <text class="m" x="12" y="24">/v1/text-to-speech/{voice_id}</text>
+  <text x="12" y="82">full</text>
+  <rect class="b" x="70" y="66" width="250" height="24" rx="3" stroke-dasharray="2 4" />
+  <text class="m" x="195" y="82" text-anchor="middle">rendering…</text>
+  <rect x="322" y="66" width="66" height="24" rx="3" />
+  <text x="355" y="82" text-anchor="middle">audio</text>
+
+  <path class="b" d="M12 112H388" />
+
+  <text class="m" x="12" y="134">…/stream</text>
+  <text x="12" y="166">stream</text>
+  <rect class="a" x="110" y="150" width="38" height="24" rx="3" />
+  <rect x="152" y="150" width="38" height="24" rx="3" />
+  <rect x="194" y="150" width="38" height="24" rx="3" />
+  <rect x="236" y="150" width="38" height="24" rx="3" />
+  <rect x="278" y="150" width="38" height="24" rx="3" />
+  <rect x="320" y="150" width="38" height="24" rx="3" />
+  <path class="a" d="M110 142V150" />
+  <text class="a" x="110" y="138">first byte ≈ 0.5 s</text>
+
+  <g class="b">
+    <path d="M70 200H388" />
+    <path d="M70 195V205M110 195V205M190 195V205M270 195V205M350 195V205" />
+  </g>
+  <text class="m" x="70" y="222" text-anchor="middle">0 s</text>
+  <text class="m" x="110" y="222" text-anchor="middle">0.5</text>
+  <text class="m" x="190" y="222" text-anchor="middle">1.5</text>
+  <text class="m" x="270" y="222" text-anchor="middle">2.5</text>
+  <text class="m" x="350" y="222" text-anchor="middle">3.5</text>
+  <text class="m" x="388" y="240" text-anchor="end">Qwen3: ~0.5 s pieces · Kokoro: one per segment</text>
+</svg>
