@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="hv" viewBox="0 0 880 280" width="880" height="280" fill="none" role="img" aria-labelledby="yappr-title yappr-desc">
+  <title id="yappr-title">yappr — local voice server and CLI</title>
+  <desc id="yappr-desc">Vector illustration of the yappr pipeline: a studio microphone sends a waveform into a violet speech bubble labelled whisper, llm + mcp and kokoro, which sends a waveform out to a speaker cabinet.</desc>
+
+  <defs>
+    <linearGradient id="hv-violet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DDD6FE" />
+      <stop offset="30%" stop-color="#A78BFA" />
+      <stop offset="75%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+    <linearGradient id="hv-steel-v" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F1F5F9" />
+      <stop offset="35%" stop-color="#CBD5E1" />
+      <stop offset="75%" stop-color="#64748B" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+    <linearGradient id="hv-steel-h" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#94A3B8" />
+      <stop offset="30%" stop-color="#F1F5F9" />
+      <stop offset="65%" stop-color="#94A3B8" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="hv-gunmetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#475569" />
+      <stop offset="50%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="hv-wave" x1="200" y1="0" x2="680" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="50%" stop-color="#A78BFA" />
+      <stop offset="100%" stop-color="#F472B6" />
+    </linearGradient>
+    <radialGradient id="hv-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="hv-cone" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#A78BFA" />
+      <stop offset="45%" stop-color="#6D28D9" />
+      <stop offset="100%" stop-color="#1E1037" />
+    </radialGradient>
+    <clipPath id="hv-grille-clip">
+      <rect x="104" y="50" width="52" height="70" rx="26" />
+    </clipPath>
+  </defs>
+
+  <style>
+    .hv-wave rect, .hv-talk path, .hv-cone, .hv-spark path { transform-box: fill-box; transform-origin: center; }
+    .hv-wave rect { animation: bounce 1.1s ease-in-out infinite; }
+    .hv-wave rect:nth-child(2n) { animation-duration: .9s; animation-delay: -.3s; }
+    .hv-wave rect:nth-child(3n) { animation-duration: 1.3s; animation-delay: -.6s; }
+    .hv-wave rect:nth-child(5n) { animation-delay: -.15s; }
+    .hv-talk path { animation: bounce .8s ease-in-out infinite; }
+    .hv-talk path:nth-child(2) { animation-delay: -.2s; }
+    .hv-talk path:nth-child(3) { animation-delay: -.4s; }
+    .hv-talk path:nth-child(4) { animation-delay: -.1s; }
+    .hv-talk path:nth-child(5) { animation-delay: -.5s; }
+    .hv-arc path { animation: pulse 1.6s ease-in-out infinite; }
+    .hv-arc path:nth-child(2) { animation-delay: .25s; }
+    .hv-arc path:nth-child(3) { animation-delay: .5s; }
+    .hv-cone { animation: thump .45s ease-in-out infinite alternate; }
+    .hv-spark path { animation: twinkle 2.4s ease-in-out infinite; }
+    .hv-spark path:nth-child(2) { animation-delay: -.8s; }
+    .hv-spark path:nth-child(3) { animation-delay: -1.6s; }
+    .hv-bubble { animation: float 3s ease-in-out infinite; }
+    @keyframes bounce { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.45); } }
+    @keyframes pulse { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
+    @keyframes thump { from { transform: scale(1); } to { transform: scale(1.08); } }
+    @keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.5) rotate(45deg); opacity: .5; } }
+    @keyframes sway { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
+    @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+    .hv:not(:hover) * { animation-play-state: paused; }
+    @media (prefers-reduced-motion: reduce) { .hv * { animation: none !important; } }
+  </style>
+
+  <!-- Ambient glow behind the bubble -->
+  <ellipse cx="440" cy="140" rx="200" ry="125" fill="url(#hv-glow)" />
+
+  <!-- Incoming voice arcs -->
+  <g class="hv-arc" stroke-linecap="round" stroke-width="4">
+    <path d="M66 104 Q52 130 66 156" stroke="#22D3EE" />
+    <path d="M50 92 Q30 130 50 168" stroke="#22D3EE" stroke-opacity="0.6" />
+    <path d="M34 80 Q8 130 34 180" stroke="#22D3EE" stroke-opacity="0.3" />
+  </g>
+
+  <!-- Studio microphone -->
+  <ellipse cx="130" cy="248" rx="54" ry="10" fill="url(#hv-gunmetal)" stroke="#0F172A" stroke-width="2.4" />
+  <rect x="125" y="188" width="10" height="60" rx="3" fill="url(#hv-steel-h)" stroke="#0F172A" stroke-width="2" />
+  <path d="M88 112 v40 a42 42 0 0 0 84 0 v-40" stroke="#0F172A" stroke-width="12" stroke-linecap="round" />
+  <path d="M88 112 v40 a42 42 0 0 0 84 0 v-40" stroke="url(#hv-steel-v)" stroke-width="7" stroke-linecap="round" />
+  <rect x="96" y="40" width="68" height="132" rx="34" fill="url(#hv-violet)" stroke="#0F172A" stroke-width="3" />
+  <rect x="104" y="50" width="52" height="70" rx="26" fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="2" />
+  <g clip-path="url(#hv-grille-clip)" stroke="#334155" stroke-width="1.6">
+    <path d="M104 60H156M104 68H156M104 76H156M104 84H156M104 92H156M104 100H156M104 108H156M104 116H156" />
+    <path d="M118 50V120M130 50V120M142 50V120" stroke-opacity="0.6" />
+  </g>
+  <rect x="96" y="124" width="68" height="10" fill="url(#hv-steel-h)" stroke="#0F172A" stroke-width="2" />
+  <circle cx="88" cy="112" r="7" fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="2" />
+  <circle cx="172" cy="112" r="7" fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="2" />
+  <circle cx="130" cy="152" r="6" fill="#0F172A" />
+  <circle cx="130" cy="152" r="3.6" fill="#34D399" />
+  <rect x="104" y="138" width="5" height="24" rx="2.5" fill="#FFFFFF" fill-opacity="0.3" />
+
+  <!-- Waveform: mic to bubble -->
+  <g class="hv-wave" fill="url(#hv-wave)">
+    <rect x="206" y="125" width="6" height="10" rx="3" />
+    <rect x="218" y="119" width="6" height="22" rx="3" />
+    <rect x="230" y="111" width="6" height="38" rx="3" />
+    <rect x="242" y="102" width="6" height="56" rx="3" />
+    <rect x="254" y="115" width="6" height="30" rx="3" />
+    <rect x="266" y="98" width="6" height="64" rx="3" />
+    <rect x="278" y="108" width="6" height="44" rx="3" />
+    <rect x="290" y="118" width="6" height="24" rx="3" />
+    <rect x="302" y="105" width="6" height="50" rx="3" />
+    <rect x="314" y="121" width="6" height="18" rx="3" />
+    <rect x="326" y="126" width="6" height="8" rx="3" />
+  </g>
+
+  <!-- Speech bubble -->
+  <g class="hv-bubble">
+  <path d="M384 48H496A34 34 0 0 1 530 82V144A34 34 0 0 1 496 178H418L380 212L386 178H384A34 34 0 0 1 350 144V82A34 34 0 0 1 384 48Z" fill="url(#hv-violet)" stroke="#0F172A" stroke-width="3" stroke-linejoin="round" />
+  <ellipse cx="420" cy="66" rx="48" ry="8" fill="#FFFFFF" fill-opacity="0.28" />
+  <g class="hv-talk" stroke="#1A1230" stroke-width="11" stroke-linecap="round">
+    <path d="M404 101V125" />
+    <path d="M422 87V139" />
+    <path d="M440 75V151" />
+    <path d="M458 91V135" />
+    <path d="M476 103V123" />
+  </g>
+  </g>
+
+  <!-- Pipeline rail -->
+  <path d="M382 247H392M488 247H498" stroke="#64748B" stroke-width="2.4" stroke-dasharray="4 4" />
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" text-anchor="middle">
+    <rect x="298" y="234" width="84" height="26" rx="13" fill="url(#hv-gunmetal)" stroke="#0F172A" stroke-width="2" />
+    <circle cx="312" cy="247" r="3.6" fill="#22D3EE" />
+    <text x="346" y="251.5" fill="#E2E8F0">whisper</text>
+    <rect x="392" y="234" width="96" height="26" rx="13" fill="url(#hv-gunmetal)" stroke="#0F172A" stroke-width="2" />
+    <circle cx="404" cy="247" r="3.6" fill="#A78BFA" />
+    <text x="447" y="251.5" fill="#E2E8F0">llm + mcp</text>
+    <rect x="498" y="234" width="84" height="26" rx="13" fill="url(#hv-gunmetal)" stroke="#0F172A" stroke-width="2" />
+    <circle cx="512" cy="247" r="3.6" fill="#F472B6" />
+    <text x="546" y="251.5" fill="#E2E8F0">kokoro</text>
+  </g>
+
+  <!-- Waveform: bubble to speaker -->
+  <g class="hv-wave" fill="url(#hv-wave)">
+    <rect x="552" y="124" width="6" height="12" rx="3" />
+    <rect x="564" y="112" width="6" height="36" rx="3" />
+    <rect x="576" y="100" width="6" height="60" rx="3" />
+    <rect x="588" y="114" width="6" height="32" rx="3" />
+    <rect x="600" y="104" width="6" height="52" rx="3" />
+    <rect x="612" y="96" width="6" height="68" rx="3" />
+    <rect x="624" y="110" width="6" height="40" rx="3" />
+    <rect x="636" y="119" width="6" height="22" rx="3" />
+    <rect x="648" y="125" width="6" height="10" rx="3" />
+  </g>
+
+  <!-- Speaker cabinet -->
+  <rect x="700" y="44" width="120" height="196" rx="18" fill="url(#hv-gunmetal)" stroke="#0F172A" stroke-width="3" />
+  <rect x="708" y="52" width="104" height="180" rx="13" stroke="#334155" stroke-width="1.5" />
+  <circle cx="760" cy="86" r="18" fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="2.4" />
+  <circle cx="760" cy="86" r="10" fill="#0F172A" />
+  <circle cx="760" cy="86" r="5" fill="#A78BFA" />
+  <circle cx="760" cy="168" r="46" fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="3" />
+  <circle cx="760" cy="168" r="38" fill="#111827" />
+  <circle cx="760" cy="168" r="34" fill="url(#hv-cone)" class="hv-cone" />
+  <circle cx="760" cy="168" r="12" class="hv-cone" fill="url(#hv-violet)" stroke="#0F172A" stroke-width="2" />
+  <g fill="url(#hv-steel-v)" stroke="#0F172A" stroke-width="1.4">
+    <circle cx="718" cy="62" r="3.4" />
+    <circle cx="802" cy="62" r="3.4" />
+    <circle cx="718" cy="222" r="3.4" />
+    <circle cx="802" cy="222" r="3.4" />
+  </g>
+
+  <!-- Outgoing sound arcs -->
+  <g class="hv-arc" stroke-linecap="round" stroke-width="4">
+    <path d="M832 142 Q846 168 832 194" stroke="#F472B6" />
+    <path d="M846 128 Q866 168 846 208" stroke="#F472B6" stroke-opacity="0.6" />
+    <path d="M860 114 Q886 168 860 222" stroke="#F472B6" stroke-opacity="0.3" />
+  </g>
+
+  <!-- Sparkles -->
+  <g class="hv-spark">
+    <path d="M300 56l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#22D3EE" />
+    <path d="M600 44l2.4 5.6 5.6 2.4-5.6 2.4-2.4 5.6-2.4-5.6-5.6-2.4 5.6-2.4z" fill="#F472B6" />
+    <path d="M606 200l2 4.6 4.6 2-4.6 2-2 4.6-2-4.6-4.6-2 4.6-2z" fill="#A78BFA" />
+  </g>
+</svg>

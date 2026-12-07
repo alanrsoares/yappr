@@ -1,10 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#1a1230"/>
-  <path d="M14 18a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H30l-9 8v-8h-1a6 6 0 0 1-6-6z" fill="#a78bfa"/>
-  <g stroke="#1a1230" stroke-width="3.2" stroke-linecap="round">
-    <path d="M23 24v6"/>
-    <path d="M29 20v14"/>
-    <path d="M35 22v10"/>
-    <path d="M41 25v4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">yappr</title>
+  <defs>
+    <linearGradient id="lg-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2E1A57" />
+      <stop offset="100%" stop-color="#140C26" />
+    </linearGradient>
+    <linearGradient id="lg-violet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DDD6FE" />
+      <stop offset="30%" stop-color="#A78BFA" />
+      <stop offset="75%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#5B21B6" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#lg-bg)" />
+  <path d="M20 12H44A6 6 0 0 1 50 18V36A6 6 0 0 1 44 42H30L21 50V42H20A6 6 0 0 1 14 36V18A6 6 0 0 1 20 12Z" fill="url(#lg-violet)" stroke="#0F172A" stroke-width="1.6" stroke-linejoin="round" />
+  <ellipse cx="25" cy="16" rx="8" ry="1.6" fill="#FFFFFF" fill-opacity="0.3" />
+  <g stroke="#1A1230" stroke-width="3.2" stroke-linecap="round">
+    <path d="M23 24v6" />
+    <path d="M29 20v14" />
+    <path d="M35 22v10" />
+    <path d="M41 25v4" />
   </g>
 </svg>

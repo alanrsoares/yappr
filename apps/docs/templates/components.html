@@ -1,0 +1,4 @@
+{# Monoline art, inlined so it follows the theme colours. #}
+{% component icon(name) %}{{ load_data(path="art/icons/" ~ name ~ ".svg", format="plain") | safe }}{% endcomponent icon %}
+
+{% component figure(name, caption="") %}<figure class="fig">{{ load_data(path="art/figures/" ~ name ~ ".svg", format="plain") | replace(from="\n", to=" ") | safe }}{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>{% endcomponent figure %}

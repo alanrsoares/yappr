@@ -2,11 +2,16 @@
 title = "Meeting notes with call audio"
 description = "Capture both your mic and a call's audio on macOS with BlackHole, and let scribe write the notes."
 weight = 1
+
+[extra]
+icon = "meeting-notes"
 +++
 
 [`scribe`](@/commands/scribe.md) records whatever input device you give it.
 To get both sides of a video call, route the call's output into a virtual
 device and record it together with your mic.
+
+{{ <figure name="call-routing" caption="Two virtual devices: one so you hear the call, one so scribe does." /> }}
 
 ## 1. Install BlackHole
 

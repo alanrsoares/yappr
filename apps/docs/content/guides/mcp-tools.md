@@ -2,12 +2,17 @@
 title = "MCP tools in chat"
 description = "Give chat and the voice loop tools from any MCP server, over stdio or HTTP."
 weight = 3
+
+[extra]
+icon = "mcp-tools"
 +++
 
 [`chat`](@/commands/chat.md) and [`voice`](@/commands/voice.md) connect to
 every MCP server in your config when the command starts and offer their tools
 to the model. Ask "what's on my calendar today?" out loud and a calendar MCP
 server can answer it.
+
+{{ <figure name="mcp-cascade" caption="The first config file found wins." /> }}
 
 ## 1. Write the config
 

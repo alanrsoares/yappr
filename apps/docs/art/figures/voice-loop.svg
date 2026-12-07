@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="The voice loop: mic to Whisper to the LLM with MCP tools to Kokoro to the speakers, then back to the mic for the next turn.">
+  <!-- stages -->
+  <g>
+    <rect class="a" x="8" y="70" width="64" height="34" rx="4" />
+    <rect x="88" y="70" width="64" height="34" rx="4" />
+    <rect x="168" y="70" width="64" height="34" rx="4" />
+    <rect x="248" y="70" width="64" height="34" rx="4" />
+    <rect x="328" y="70" width="64" height="34" rx="4" />
+  </g>
+  <circle class="a fill" cx="22" cy="87" r="3.5" />
+  <text x="46" y="91" text-anchor="middle">mic</text>
+  <text x="120" y="91" text-anchor="middle">whisper</text>
+  <text x="200" y="91" text-anchor="middle">llm</text>
+  <text x="280" y="91" text-anchor="middle">kokoro</text>
+  <text x="360" y="91" text-anchor="middle">speakers</text>
+
+  <text class="a" x="40" y="58" text-anchor="middle">Enter · Enter</text>
+  <text class="m" x="120" y="58" text-anchor="middle">STT</text>
+  <text class="m" x="200" y="58" text-anchor="middle">stream reply</text>
+  <text class="m" x="280" y="58" text-anchor="middle">TTS</text>
+  <text class="m" x="360" y="58" text-anchor="middle">play</text>
+
+  <!-- forward arrows -->
+  <g>
+    <path d="M72 87H86M83 84l3 3-3 3" />
+    <path d="M152 87H166M163 84l3 3-3 3" />
+    <path d="M232 87H246M243 84l3 3-3 3" />
+    <path d="M312 87H326M323 84l3 3-3 3" />
+  </g>
+
+  <!-- MCP tools -->
+  <g class="m" stroke-dasharray="2 4">
+    <path d="M200 104C200 128 150 128 150 150" />
+    <path d="M200 104V150" />
+    <path d="M200 104C200 128 252 128 252 150" />
+  </g>
+  <g class="b">
+    <rect x="124" y="150" width="52" height="22" rx="4" />
+    <rect x="180" y="150" width="40" height="22" rx="4" />
+    <rect x="224" y="150" width="56" height="22" rx="4" />
+  </g>
+  <text x="150" y="165" text-anchor="middle">files</text>
+  <text x="200" y="165" text-anchor="middle">web</text>
+  <text x="252" y="165" text-anchor="middle">calendar</text>
+  <text class="m" x="292" y="165">mcp tools</text>
+
+  <!-- next turn -->
+  <path class="m" d="M360 104V210H40V108M37 111l3-3 3 3" stroke-dasharray="2 4" />
+  <text class="m" x="200" y="230" text-anchor="middle">next turn · context kept until Ctrl+D</text>
+</svg>

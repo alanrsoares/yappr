@@ -4,6 +4,7 @@ description = "Record from the mic until you press Enter, then print the transcr
 weight = 2
 
 [extra]
+icon = "transcribe"
 example = "bun run transcribe -- --device 0"
 usage = "bun run transcribe [-- --device <id>]"
 +++

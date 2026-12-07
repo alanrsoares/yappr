@@ -4,6 +4,7 @@ description = "One-shot chat with Ollama or OpenRouter, streamed to stdout, with
 weight = 3
 
 [extra]
+icon = "chat"
 example = "bun run chat -- \"What is the capital of France?\""
 usage = "bun run chat -- \"prompt\" [--provider ollama|openrouter] [--model <id>]"
 +++

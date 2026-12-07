@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Scribe records 30-second chunks along a timeline, appends each transcript to notes.md, and appends a summary when you press Enter.">
+  <!-- notes.md -->
+  <rect x="12" y="16" width="236" height="120" rx="4" />
+  <text class="m" x="24" y="34">notes.md</text>
+  <path class="b" d="M12 44H248" />
+  <g class="m">
+    <path d="M24 60H196" />
+    <path d="M24 78H210" />
+    <path d="M24 96H184" />
+    <path d="M24 114H150" />
+  </g>
+
+  <!-- chunk to line connectors -->
+  <g class="m" stroke-dasharray="2 4">
+    <path d="M60 168V136" />
+    <path d="M124 168V136" />
+    <path d="M188 168V136" />
+    <path d="M244 168C244 150 236 140 236 136" />
+  </g>
+
+  <!-- chunks -->
+  <g class="b">
+    <rect x="30" y="168" width="60" height="22" rx="3" />
+    <rect x="94" y="168" width="60" height="22" rx="3" />
+    <rect x="158" y="168" width="60" height="22" rx="3" />
+    <rect x="222" y="168" width="44" height="22" rx="3" />
+  </g>
+  <text x="60" y="183" text-anchor="middle">chunk 1</text>
+  <text x="124" y="183" text-anchor="middle">chunk 2</text>
+  <text x="188" y="183" text-anchor="middle">chunk 3</text>
+  <text x="244" y="183" text-anchor="middle">4</text>
+
+  <!-- axis -->
+  <g class="b">
+    <path d="M12 204H388" />
+    <path d="M28 199V209M92 199V209M156 199V209M220 199V209" />
+  </g>
+  <text class="m" x="28" y="226" text-anchor="middle">0 s</text>
+  <text class="m" x="92" y="226" text-anchor="middle">30 s</text>
+  <text class="m" x="156" y="226" text-anchor="middle">60 s</text>
+  <text class="m" x="220" y="226" text-anchor="middle">90 s</text>
+
+  <!-- Enter cut -->
+  <path class="a" d="M268 44V204" />
+  <circle class="a fill" cx="268" cy="204" r="4" />
+  <text class="a" x="276" y="56">Enter</text>
+
+  <!-- summary -->
+  <path class="m" d="M268 100H290" stroke-dasharray="2 4" />
+  <rect x="290" y="72" width="98" height="76" rx="4" />
+  <text x="300" y="90">## Summary</text>
+  <g class="m">
+    <path d="M300 106H374" />
+    <path d="M300 120H362" />
+    <path d="M300 134H352" />
+  </g>
+  <text class="m" x="290" y="166">appended to notes</text>
+</svg>

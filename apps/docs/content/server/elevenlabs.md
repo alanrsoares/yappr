@@ -4,6 +4,7 @@ description = "Point any ElevenLabs client at the local server: same routes, out
 weight = 3
 
 [extra]
+icon = "elevenlabs"
 usage = "base URL: http://127.0.0.1:8000"
 +++
 
@@ -47,6 +48,8 @@ renders it:
 
 - **Qwen3-TTS:** pieces of about 0.5 s, first byte in about 0.5 s.
 - **Kokoro:** one piece per text segment.
+
+{{ <figure name="streaming" caption="Full render vs. streaming, Qwen3-TTS timings." /> }}
 
 Streams render one at a time. An error before the first piece returns a
 normal 4xx/5xx; a failure after that ends the stream early.

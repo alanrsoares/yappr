@@ -4,6 +4,7 @@ description = "Synthesize text with the server's TTS engine and play it."
 weight = 1
 
 [extra]
+icon = "speak"
 example = "bun run speak -- \"Hello\" --voice af_sky"
 usage = "bun run speak -- \"text\" [--voice <id>] [--speed <n>]"
 +++

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Configuration priority. CLI: flags, then the [cli] table, then defaults. Server: YAPPR_ env vars, then .env, then config.toml, then defaults.">
+  <text class="m" x="12" y="24">cli</text>
+  <text class="m" x="212" y="24">server</text>
+
+  <!-- cli ladder -->
+  <path class="m" d="M14 156V46M11 50l3-4 3 4" />
+  <rect class="a" x="26" y="38" width="162" height="30" rx="4" />
+  <rect x="26" y="78" width="162" height="30" rx="4" />
+  <rect class="b" x="26" y="118" width="162" height="30" rx="4" />
+  <text x="38" y="57">--voice --model …</text>
+  <text x="38" y="97">[cli] in config.toml</text>
+  <text class="m" x="38" y="137">built-in defaults</text>
+
+  <!-- server ladder -->
+  <path class="m" d="M214 196V46M211 50l3-4 3 4" />
+  <rect class="a" x="226" y="38" width="162" height="30" rx="4" />
+  <rect x="226" y="78" width="162" height="30" rx="4" />
+  <rect x="226" y="118" width="162" height="30" rx="4" />
+  <rect class="b" x="226" y="158" width="162" height="30" rx="4" />
+  <text x="238" y="57">YAPPR_* env vars</text>
+  <text x="238" y="97">.env in start folder</text>
+  <text x="238" y="137">config.toml (top level)</text>
+  <text class="m" x="238" y="177">Settings defaults</text>
+
+  <path class="b" d="M12 212H388" stroke-dasharray="2 4" />
+  <text class="m" x="200" y="232" text-anchor="middle">higher wins · one file, ~/.config/yappr/config.toml</text>
+</svg>

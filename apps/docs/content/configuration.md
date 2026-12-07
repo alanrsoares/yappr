@@ -26,6 +26,8 @@ The `#:schema` line gives autocomplete in editors that use Taplo (Even Better
 TOML). `bun run config:schema` regenerates `config.schema.json` after a
 setting changes.
 
+{{ <figure name="config-cascade" caption="Where each setting comes from, highest priority first." /> }}
+
 ## CLI defaults (`[cli]`)
 
 | Key        | Flag             | Default       | Meaning                                       |

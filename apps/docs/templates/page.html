@@ -23,7 +23,7 @@
       <ul>
         {% for item in group.pages %}
         <li>
-          <a href="{{ item.permalink }}"{% if current_path == item.path %} aria-current="page"{% endif %}>{{ item.title }}</a>
+          <a href="{{ item.permalink }}"{% if current_path == item.path %} aria-current="page"{% endif %}>{% if item.extra.icon %}<span class="sidebar-icon">{{ <icon name={item.extra.icon} /> }}</span>{% endif %}<span>{{ item.title }}</span></a>
         </li>
         {% endfor %}
       </ul>
@@ -34,6 +34,7 @@
   <article class="docs-content">
     <header class="page-header">
       <div class="page-title-row">
+        {% if page.extra.icon %}<span class="icon-frame icon-frame-lg">{{ <icon name={page.extra.icon} /> }}</span>{% endif %}
         <div>
           <h1>{{ page.title }}</h1>
           {% if page.description %}
