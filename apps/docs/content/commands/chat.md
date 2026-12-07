@@ -18,6 +18,12 @@ OPENROUTER_API_KEY=… bun run chat -- "Summarise RFC 9110" \
   --provider openrouter --model <openrouter-model-id>
 ```
 
+Piped stdin is added after the prompt, so you can ask about a file or a diff:
+
+```sh
+git diff | yappr chat "Review this change"
+```
+
 ## Flags
 
 | Flag              | Meaning                                                            |

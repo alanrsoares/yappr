@@ -68,6 +68,11 @@
         "device": {
           "type": "string",
           "description": "Default mic id (--device)."
+        },
+        "server": {
+          "type": "string",
+          "format": "uri",
+          "description": "Yappr server URL (default http://localhost:8000). YAPPR_SERVER_URL overrides it."
         }
       },
       "additionalProperties": false

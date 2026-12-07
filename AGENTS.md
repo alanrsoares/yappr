@@ -9,7 +9,7 @@
 
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
-- **`apps/cli/`** — headless CLI (`speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
+- **`apps/cli/`** — headless CLI (`serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
 - **`packages/sdk/`** — Speech client (HTTP to the server, zod wire contract), MCP tools, MCP path cascade. Private workspace package `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text). Private workspace package `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
@@ -60,7 +60,7 @@ bun run openapi:export   # Regenerate TS types from Python OpenAPI
 bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` and `chat` also read piped stdin. `yappr serve` runs the server; `cd apps/cli && bun link` puts `yappr` on PATH. Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
 
 ## 5. Conventions
 

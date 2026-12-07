@@ -39,19 +39,27 @@ async function ok(res: Response, what: string): Promise<Response> {
 
 /** HTTP client for the Yappr server: health, voices, synthesize, transcribe. */
 export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
-  const url = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
+  const base = baseUrl.replace(/\/+$/, "");
+  /** fetch a server path, with a refused connection reported as a missing server rather than Bun's generic message. */
+  const send = (path: string, init?: RequestInit) =>
+    fetch(`${base}${path}`, init).catch((e: unknown) => {
+      if ((e as { code?: string }).code !== "ECONNREFUSED") throw e;
+      throw new Error(
+        `No Yappr server at ${base}. Start it with \`yappr serve\`, or set YAPPR_SERVER_URL.`,
+      );
+    });
   return {
     /** Engine status and the loaded backends. */
     health: (): ResultAsync<HealthResponse, SpeechError> =>
       tryAsync(async () => {
-        const res = await ok(await fetch(url("/health")), "Health");
+        const res = await ok(await send("/health"), "Health");
         return HealthResponseSchema.parse(await res.json());
       }, toSpeechError),
 
     /** Voice ids the active engine accepts, plus its default voice. */
     listVoices: (): ResultAsync<VoicesResponse, SpeechError> =>
       tryAsync(async () => {
-        const res = await ok(await fetch(url("/voices")), "List voices");
+        const res = await ok(await send("/voices"), "List voices");
         return VoicesResponseSchema.parse(await res.json());
       }, toSpeechError),
 
@@ -63,7 +71,7 @@ export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
       tryAsync(async () => {
         const body = SynthesizeRequestSchema.parse({ text, ...options });
         const res = await ok(
-          await fetch(url("/synthesize"), {
+          await send("/synthesize", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
@@ -78,7 +86,7 @@ export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
         const form = new FormData();
         form.append("file", blob, filenameFor(blob));
         const res = await ok(
-          await fetch(url("/transcribe"), { method: "POST", body: form }),
+          await send("/transcribe", { method: "POST", body: form }),
           "Transcribe",
         );
         return TranscribeResponseSchema.parse(await res.json()).text;

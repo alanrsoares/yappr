@@ -15,6 +15,11 @@ export const CliConfigSchema = z
       .describe("Default chat provider (--provider)."),
     model: z.string().describe("Default chat model (--model)."),
     device: z.string().describe("Default mic id (--device)."),
+    server: z
+      .url({ protocol: /^https?$/ })
+      .describe(
+        "Yappr server URL (default http://localhost:8000). YAPPR_SERVER_URL overrides it.",
+      ),
   })
   .partial()
   .strict();

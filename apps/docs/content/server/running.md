@@ -5,7 +5,7 @@ weight = 1
 
 [extra]
 icon = "running"
-usage = "bun run serve"
+usage = "yappr serve"
 +++
 
 The server listens on `http://127.0.0.1:8000` and loads its engines at
@@ -15,6 +15,7 @@ startup, logging progress with timings. Every CLI command except `chat` and
 {{ <figure name="server-layers" caption="Routes call ports; settings pick the adapters." /> }}
 
 ```sh
+yappr serve                         # from any folder, once yappr is linked
 bun run serve                       # from the repo root
 # or, inside python/
 uv run python server.py
@@ -28,6 +29,13 @@ only, or put it behind a reverse proxy that enforces authentication:
 ```sh
 # bind to a trusted interface (not 0.0.0.0)
 cd python && uv run uvicorn server:app --host 192.168.1.20 --port 8000
+```
+
+On the other machines, point the CLI at it with `YAPPR_SERVER_URL` or
+`server` in the [`[cli]` table](@/configuration.md):
+
+```sh
+YAPPR_SERVER_URL=http://192.168.1.20:8000 yappr speak "hi"
 ```
 
 ## Stopping it
