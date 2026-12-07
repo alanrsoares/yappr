@@ -37,15 +37,31 @@ async function ok(res: Response, what: string): Promise<Response> {
   throw new Error(`${what} failed: ${res.status} ${body || res.statusText}`);
 }
 
+/** fetch error codes that mean nothing answers at the address: refused, unknown host, unreachable network. */
+const UNREACHABLE = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ETIMEDOUT",
+]);
+
+/** A SpeechError's cause when no server answers at the base URL, so callers can add their own hint. */
+export class ServerUnreachableError extends Error {}
+
 /** HTTP client for the Yappr server: health, voices, synthesize, transcribe. */
 export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
   const base = baseUrl.replace(/\/+$/, "");
-  /** fetch a server path, with a refused connection reported as a missing server rather than Bun's generic message. */
+  /** fetch a server path; an unreachable server becomes a ServerUnreachableError naming the URL. */
   const send = (path: string, init?: RequestInit) =>
     fetch(`${base}${path}`, init).catch((e: unknown) => {
-      if ((e as { code?: string }).code !== "ECONNREFUSED") throw e;
-      throw new Error(
-        `No Yappr server at ${base}. Start it with \`yappr serve\`, or set YAPPR_SERVER_URL.`,
+      const code = e instanceof Error && "code" in e ? String(e.code) : "";
+      if (!UNREACHABLE.has(code)) throw e;
+      throw new ServerUnreachableError(
+        `No Yappr server at ${base} (${code}).`,
+        {
+          cause: e,
+        },
       );
     });
   return {

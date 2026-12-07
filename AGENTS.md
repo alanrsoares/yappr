@@ -60,7 +60,7 @@ bun run openapi:export   # Regenerate TS types from Python OpenAPI
 bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` and `chat` also read piped stdin. `yappr serve` runs the server; `cd apps/cli && bun link` puts `yappr` on PATH. Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` reads piped stdin when no text is given; `chat` appends it to the prompt. `yappr serve` runs the server; `cd apps/cli && bun link` puts `yappr` on PATH. Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
 
 ## 5. Conventions
 

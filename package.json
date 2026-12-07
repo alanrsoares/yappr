@@ -15,7 +15,6 @@
     "qs": "^6.14.2"
   },
   "scripts": {
-    "start:py": "uv --project python run python python/server.py",
     "smoke:tts-stt": "bun run scripts/smoke-tts-stt.ts",
     "stop:py": "curl -fsS -m 3 -XPOST http://127.0.0.1:8000/shutdown || lsof -ti :8000 | xargs -r kill -9",
     "openapi:export": "PYTHONPATH=python uv --project python run python python/export_openapi.py && biome format --write openapi.json",
@@ -34,7 +33,7 @@
     "deadcode:strict": "knip",
     "format": "biome format --write .",
     "prepare": "husky",
-    "serve": "bun run start:py",
+    "serve": "bun apps/cli/src/index.ts serve",
     "speak": "bun apps/cli/src/index.ts speak",
     "transcribe": "bun apps/cli/src/index.ts transcribe",
     "devices": "bun apps/cli/src/index.ts devices",
