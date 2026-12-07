@@ -53,6 +53,14 @@ cd yappr
 
 The setup script installs JS deps with Bun and Python deps with `uv sync`.
 
+To put `yappr` on your PATH (links it into `~/.bun/bin`):
+
+```bash
+cd apps/cli && bun link
+```
+
+Then `yappr speak "hi"` works from any folder, the same as `bun run speak -- "hi"` from the repo root.
+
 ### Manual install
 
 ```bash
@@ -67,7 +75,7 @@ cd python && uv sync --extra dev
 The server must be running in a separate terminal to handle TTS and STT requests.
 
 ```bash
-bun run serve
+bun run serve    # or: yappr serve
 ```
 
 The first run downloads the Kokoro and Whisper models (about 810MB).
@@ -99,7 +107,9 @@ bun run voices                     # * marks the default voice
 bun run devices                    # list mic ids for --device
 ```
 
-Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+`speak` and `chat` also read piped stdin: `git diff | yappr chat "review this" | yappr speak`.
+
+Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
 ### 5. Meeting notes (scribe)
 

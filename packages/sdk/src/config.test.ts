@@ -37,6 +37,7 @@ describe("loadCliConfig", () => {
     ["bad TOML", "[cli\n"],
     ["bad provider", '[cli]\nprovider = "gpt"\n'],
     ["unknown key", '[cli]\nvoce = "Ryan"\n'],
+    ["bad server URL", '[cli]\nserver = "mac-mini:8000"\n'],
   ])("is an error for %s", async (_, toml) => {
     const file = await write(toml);
     const r = await loadCliConfig(file);

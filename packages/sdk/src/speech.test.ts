@@ -76,6 +76,16 @@ describe("createSpeechClient", () => {
     expect(isErr(r) && r.error.kind).toBe("SpeechError");
   });
 
+  it("names the server URL when nothing listens there", async () => {
+    const closed = Bun.serve({ port: 0, fetch: () => new Response() });
+    const url = `${closed.url}`;
+    await closed.stop(true);
+    const r = await createSpeechClient(url).health();
+    expect(isErr(r) && r.error.message).toStartWith(
+      `No Yappr server at ${url.replace(/\/$/, "")}.`,
+    );
+  });
+
   it.each([
     ["audio/wav", "recording.wav"],
     ["audio/webm;codecs=opus", "recording.webm"],

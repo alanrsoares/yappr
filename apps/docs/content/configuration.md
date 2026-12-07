@@ -20,6 +20,7 @@ speed = 1.1
 provider = "ollama"
 model = "qwen2.5:14b"
 device = "0"
+server = "http://127.0.0.1:8000"
 ```
 
 The `#:schema` line gives autocomplete in editors that use Taplo (Even Better
@@ -37,6 +38,7 @@ setting changes.
 | `provider` | `--provider`, `-p` | `ollama`    | `ollama` or `openrouter`.                     |
 | `model`    | `--model`, `-m`  | `qwen2.5:14b` (Ollama) | Chat model id. Required for OpenRouter. |
 | `device`   | `--device`, `-d` | macOS: index `0`; Linux: system default | Mic id from `yappr devices`. |
+| `server`   | `YAPPR_SERVER_URL` (env) | `http://localhost:8000` | Speech server URL, for a server on another machine. |
 
 ## Server settings
 
@@ -60,6 +62,7 @@ The server ignores the `[cli]` table.
 
 | Variable             | Purpose                                              |
 | :------------------- | :--------------------------------------------------- |
+| `YAPPR_SERVER_URL`   | Speech server URL. Overrides `[cli] server`.         |
 | `OLLAMA_HOST`        | Ollama server URL, if not the default.               |
 | `OPENROUTER_API_KEY` | Required for `--provider openrouter`.                |
 | `YAPPR_MCP_CONFIG`   | Path to an MCP config file (overrides the cascade).  |

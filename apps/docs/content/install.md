@@ -39,13 +39,23 @@ bun install
 cd python && uv sync --extra dev
 ```
 
+## Put `yappr` on your PATH
+
+```sh
+cd apps/cli && bun link
+```
+
+This links the `yappr` command into `~/.bun/bin`. Then `yappr speak "hi"`
+works from any folder, and it is the same as `bun run speak -- "hi"` from
+the repo root.
+
 ## Start the inference server
 
 The server handles all TTS and STT requests. Keep it running in its own
 terminal:
 
 ```sh
-bun run serve
+bun run serve    # or: yappr serve
 ```
 
 The first run downloads the Kokoro and Whisper models (about 810MB) into the
