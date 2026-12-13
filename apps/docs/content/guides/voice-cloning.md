@@ -63,6 +63,17 @@ curl -s http://127.0.0.1:8000/synthesize \
 `audio_path` is read by the server, so it must be an absolute path on the
 server's machine. Without a `reference`, the Base model picks a voice itself.
 
+## Tuning
+
+These settings go in `config.toml` (or `YAPPR_*` env vars):
+
+| Setting             | Default   | Meaning                                                    |
+| :------------------ | :-------- | :--------------------------------------------------------- |
+| `qwen3_lang`        | `english` | Language. mlx-audio's `auto` guesses it per clip and bends the intonation. |
+| `qwen3_temperature` | `0.6`     | Sampling temperature. Lower values vary less.              |
+| `qwen3_seed`        | `0`       | Reseeded before every generation, so a re-render repeats. Unset for random. |
+| `qwen3_instruct`    | unset     | Style instruction for CustomVoice checkpoints, e.g. `"Calm, clear narration at an even pace."`. Base ignores it. |
+
 ## Trade-offs
 
 - `speed` is ignored.
@@ -72,3 +83,10 @@ server's machine. Without a `reference`, the Base model picks a voice itself.
   yields about 0.5 s pieces, with the first byte in about 0.5 s. That route
   takes no `reference`, so on the Base checkpoint it streams the default voice,
   not your clone.
+
+## Cloning on the CPU
+
+Kyutai Pocket TTS (`tts_backend = "pocket"`) can also clone from a `reference`
+clip, but only when its gated cloning weights download: accept the terms on
+Hugging Face and set `HF_TOKEN`. See
+[Swapping the TTS engine](@/server/running.md#swapping-the-tts-engine).

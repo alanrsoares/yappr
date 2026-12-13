@@ -11,6 +11,10 @@ These are the endpoints the yappr CLI uses. The full schema is in
 [`openapi.json`](https://github.com/alanrsoares/yappr/blob/main/openapi.json),
 and a running server serves interactive docs at `/docs`.
 
+When the server sets `api_key`, every route except `/health` and the API docs
+needs it, as `xi-api-key: <key>` or `Authorization: Bearer <key>`. Without it
+the server returns `401`. See [API key](@/server/running.md#api-key).
+
 | Method | Path          | Purpose                                         |
 | :----- | :------------ | :---------------------------------------------- |
 | `GET`  | `/health`     | Engine status, bound backends, TTS features.    |
@@ -53,6 +57,9 @@ curl -s http://127.0.0.1:8000/synthesize \
 `reference.audio_path` is a path on the server's filesystem, so the client
 and server must share a machine.
 
+The server applies its [narration settings](@/server/running.md#narration)
+(respellings, trim, pace, loudness) before it encodes the WAV.
+
 ## POST /transcribe
 
 Multipart upload with a `file` field. Returns JSON.
@@ -76,9 +83,9 @@ native generation has wedged `Ctrl+C`.
 curl -XPOST http://127.0.0.1:8000/shutdown
 ```
 
-`/shutdown` has no authentication: anyone who can reach the server can stop
-it. Keep the server on loopback, or see
-[exposing it on your LAN](@/server/running.md).
+Without `api_key`, `/shutdown` has no authentication: anyone who can reach
+the server can stop it. Keep the server on loopback, or set an
+[API key](@/server/running.md#api-key).
 
 Synthesis runs on the server's event loop, so a wedged generation can also
 stop it from accepting the request, and `curl` hangs. Kill the process
@@ -91,6 +98,7 @@ lsof -ti :8000 | xargs -r kill -9
 ## TypeScript client
 
 `@yappr/sdk/speech` wraps `/health`, `/voices`, `/synthesize` and
-`/transcribe` with zod-validated responses and `ResultAsync` errors. It has
+`/transcribe` with zod-validated responses and `ResultAsync` errors. Its
+`apiKey` option sends the key as `xi-api-key`. It has
 no shutdown method; call `/shutdown` over plain HTTP. It is a private workspace package; the CLI is its
 reference user.
