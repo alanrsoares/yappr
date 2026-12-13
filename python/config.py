@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -87,6 +88,12 @@ class Settings(BaseSettings):
     stt_compute_type: str = "int8"
     stt_beam_size: int = 1
     stt_vad: bool = True
+
+    @field_validator("api_key")
+    @classmethod
+    def _blank_key_is_unset(cls, key: str | None) -> str | None:
+        """Trim like the CLI does, so both sides compare the same key."""
+        return (key or "").strip() or None
 
     @classmethod
     def settings_customise_sources(

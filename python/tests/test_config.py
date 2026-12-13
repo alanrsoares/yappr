@@ -30,6 +30,11 @@ def test_missing_config_toml_uses_defaults(tmp_path: Path, monkeypatch: pytest.M
     assert load_settings().tts_backend == "kokoro"
 
 
+@pytest.mark.parametrize(("raw", "expected"), [(" s3cret ", "s3cret"), ("   ", None), (None, None)])
+def test_api_key_is_trimmed_and_blank_means_unset(raw: str | None, expected: str | None) -> None:
+    assert Settings(api_key=raw).api_key == expected
+
+
 def test_config_schema_lists_every_setting() -> None:
     """config.schema.json is stale: run `bun run config:schema`."""
     schema = json.loads((Path(__file__).parents[2] / "config.schema.json").read_text())
