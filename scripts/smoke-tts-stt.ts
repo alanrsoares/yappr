@@ -25,6 +25,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isErr, type ResultAsync } from "@onrails/result";
 
+import { loadConfig, resolveApiKey } from "../packages/sdk/src/config.ts";
 import { createSpeechClient } from "../packages/sdk/src/speech.ts";
 
 const DEFAULT_TEXT =
@@ -97,8 +98,9 @@ const format = (n: number): string => n.toFixed(3);
 async function main(): Promise<void> {
   const args = parseCliArgs();
 
+  const config = await orExit(loadConfig(), "config unreadable");
   const speech = createSpeechClient(args.baseUrl, {
-    apiKey: Bun.env.YAPPR_API_KEY,
+    apiKey: resolveApiKey(Bun.env.YAPPR_API_KEY, config),
   });
 
   console.log(`▶ probing ${args.baseUrl}/health…`);
