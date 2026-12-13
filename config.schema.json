@@ -4,6 +4,60 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "host": {
+      "default": "127.0.0.1",
+      "title": "Host",
+      "type": "string"
+    },
+    "port": {
+      "default": 8000,
+      "title": "Port",
+      "type": "integer"
+    },
+    "api_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Api Key"
+    },
+    "pronunciations": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Pronunciations",
+      "type": "object"
+    },
+    "pace_wps": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pace Wps"
+    },
+    "loudness_lufs": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Loudness Lufs"
+    },
     "tts_backend": {
       "default": "kokoro",
       "title": "Tts Backend",
@@ -18,6 +72,40 @@
       "default": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
       "title": "Qwen3 Model",
       "type": "string"
+    },
+    "qwen3_lang": {
+      "default": "english",
+      "title": "Qwen3 Lang",
+      "type": "string"
+    },
+    "qwen3_temperature": {
+      "default": 0.6,
+      "title": "Qwen3 Temperature",
+      "type": "number"
+    },
+    "qwen3_seed": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": 0,
+      "title": "Qwen3 Seed"
+    },
+    "qwen3_instruct": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Qwen3 Instruct"
     },
     "whisper_model": {
       "default": "small.en",

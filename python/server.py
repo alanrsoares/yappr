@@ -13,6 +13,7 @@ checks).
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import threading
@@ -31,11 +32,12 @@ import composition
 import speech
 from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
 from config import load_settings
+from narration import Narration
 from ports import SttEngine, TtsEngine, VoiceReference
 from result import Err
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
     from result import Result
 
@@ -48,6 +50,8 @@ _log = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
+    app.state.api_key = settings.api_key
+    app.state.narration = composition.build_narration(settings)
     if settings.test:
         app.state.tts = None
         app.state.stt = None
@@ -60,7 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # one-time compile/shader setup. A failure only logs; the routes report it.
         _log.info("Warming up TTS…")
         start = time.perf_counter()
-        warm_up = speech.synthesize(app.state.tts, "Ready.")
+        warm_up = speech.synthesize(app.state.tts, "Ready.", narration=app.state.narration)
         if isinstance(warm_up, Err):
             _log.warning("TTS warm-up failed: %s", warm_up.error)
         else:
@@ -70,9 +74,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Yappr inference sidecar (TTS + STT)", lifespan=lifespan)
 
-# Server binds to 127.0.0.1 only (loopback) — see uvicorn.run at bottom of file.
-# Clients (the CLI, browser apps using the ElevenLabs-compatible routes) are
-# local, so a permissive CORS policy is safe here.
+# Liveness probes and the API docs stay open when an API key is set.
+_OPEN_PATHS = frozenset({"/health", "/docs", "/openapi.json", "/docs/oauth2-redirect"})
+
+
+def _presented_key(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    scheme, _, token = auth.partition(" ")
+    if scheme.lower() == "bearer" and token:
+        return token.strip()
+    return request.headers.get("xi-api-key", "")
+
+
+@app.middleware("http")
+async def require_api_key(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """With ``api_key`` set, reject requests that don't present it (401).
+
+    Registered before CORS, so CORS wraps it: preflights pass and a 401 still
+    carries the CORS headers a browser needs to read it.
+    """
+    key: str | None = getattr(request.app.state, "api_key", None)
+    if (
+        key
+        and request.method != "OPTIONS"
+        and request.url.path not in _OPEN_PATHS
+        and not hmac.compare_digest(_presented_key(request).encode(), key.encode())
+    ):
+        return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key."})
+    return await call_next(request)
+
+
+# Loopback by default (``host`` setting). Off loopback, set ``api_key``: the
+# permissive CORS policy below is safe only because a key or loopback gates access.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -87,6 +122,11 @@ def _tts(request: Request) -> TtsEngine:
     if engine is None:
         raise HTTPException(status_code=503, detail="TTS not loaded")
     return engine
+
+
+def _narration(request: Request) -> Narration:
+    narration: Narration = getattr(request.app.state, "narration", None) or Narration()
+    return narration
 
 
 def _stt(request: Request) -> SttEngine:
@@ -260,7 +300,12 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         else None
     )
     result = speech.synthesize(
-        engine, body.text, voice=body.voice, speed=body.speed, reference=reference
+        engine,
+        body.text,
+        voice=body.voice,
+        speed=body.speed,
+        reference=reference,
+        narration=_narration(request),
     )
     return result.match(
         ok=lambda data: Response(content=data, media_type="audio/wav"),
@@ -354,7 +399,9 @@ async def elevenlabs_text_to_speech(
     fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    result = speech.synthesize(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
+    result = speech.synthesize(
+        engine, body.text, voice=voice_id, speed=speed, fmt=fmt, narration=_narration(request)
+    )
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
@@ -383,8 +430,11 @@ async def elevenlabs_text_to_speech_stream(
     fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
+    narration = _narration(request)
     stream = _serialized_stream(
-        lambda: speech.synthesize_stream(engine, body.text, voice=voice_id, speed=speed, fmt=fmt)
+        lambda: speech.synthesize_stream(
+            engine, body.text, voice=voice_id, speed=speed, fmt=fmt, narration=narration
+        )
     )
     await anext(stream)  # waits its turn, renders the first piece; a failure is a 500 here
     return StreamingResponse(stream, media_type=fmt.media_type)
@@ -415,6 +465,59 @@ async def _serialized_stream(
         for chunk in chunks:
             if chunk:
                 yield chunk
+
+
+class DialogueInput(BaseModel):
+    """One turn of a dialogue: the text and the voice that speaks it."""
+
+    text: str = Field(..., min_length=1, description="Plain text for this turn.")
+    voice_id: str = Field(
+        ...,
+        description=(
+            "Voice id for this turn, resolved like ``/v1/text-to-speech/{voice_id}``: "
+            "unknown ids use the engine's default voice."
+        ),
+    )
+
+
+class ElevenLabsDialogueRequest(BaseModel):
+    """JSON body for ``POST /v1/text-to-dialogue`` (ElevenLabs wire format).
+    Unknown fields (``settings``, ``seed``, …) are ignored."""
+
+    inputs: list[DialogueInput] = Field(..., min_length=1, description="Turns in speaking order.")
+    model_id: str | None = Field(
+        default=None,
+        description="Accepted for compatibility and ignored; the active engine is used.",
+    )
+
+
+@app.post(
+    "/v1/text-to-dialogue",
+    response_class=Response,
+    responses={200: {"content": _ELEVENLABS_AUDIO_CONTENT, "description": "Encoded audio."}},
+)
+async def elevenlabs_text_to_dialogue(
+    request: Request,
+    body: ElevenLabsDialogueRequest,
+    output_format: Annotated[str, _OUTPUT_FORMAT_QUERY] = DEFAULT_OUTPUT_FORMAT,
+) -> Response:
+    """ElevenLabs-compatible dialogue: render each turn in its own voice and
+    return one clip, turns separated by a short pause.
+
+    Turns get the same narration policy as ``/v1/text-to-speech`` (respelling,
+    trim, pace); loudness is set once over the whole clip. **Response:** audio
+    bytes in ``output_format`` (HTTP 200); 422 for an unsupported format or no
+    turns, 503 when TTS isn't loaded, 500 when a turn fails. ``async`` for the
+    same reason as ``/synthesize``.
+    """
+    fmt = _output_format(output_format)
+    engine = _tts(request)
+    turns = [(turn.text, turn.voice_id) for turn in body.inputs]
+    result = speech.dialogue(engine, turns, fmt=fmt, narration=_narration(request))
+    return result.match(
+        ok=lambda data: Response(content=data, media_type=fmt.media_type),
+        err=_raise_internal_server_error,
+    )
 
 
 @app.get("/v1/voices")
@@ -483,9 +586,17 @@ def _raise_internal_server_error(exc: Exception) -> NoReturn:
     raise HTTPException(status_code=500, detail="Internal server error")
 
 
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+
 if __name__ == "__main__":
-    # Loopback by default; use `uvicorn server:app --host 0.0.0.0` for LAN access.
     # Without this, the INFO startup progress (model loads, warm-up) is never shown.
     logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # HF hub revision checks
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    settings = load_settings()
+    if settings.host not in _LOOPBACK and not settings.api_key:
+        _log.warning(
+            "Listening on %s with no api_key: anyone on the network can use every route, "
+            "including /shutdown. Set YAPPR_API_KEY.",
+            settings.host,
+        )
+    uvicorn.run(app, host=settings.host, port=settings.port)

@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from adapters.qwen3_engine import DEFAULT_VOICE_ID, Qwen3TtsEngine
+from adapters.qwen3_engine import DEFAULT_VOICE_ID, Qwen3Options, Qwen3TtsEngine
 from ports import Audio, VoiceReference
 from result import Err, Ok
 
@@ -112,3 +112,28 @@ def test_stream_error_is_last_item() -> None:
     pieces = list(Qwen3TtsEngine(Raising()).stream("hi", voice=DEFAULT_VOICE_ID))
     assert len(pieces) == 1
     assert isinstance(pieces[0], Err)
+
+
+def test_options_reach_the_model_and_reseed_each_generation() -> None:
+    model = FakeQwen3Model(speakers=["aiden"])
+    seeds: list[int] = []
+    options = Qwen3Options(lang="english", temperature=0.6, seed=7, instruct="Calm.")
+    engine = Qwen3TtsEngine(model, options=options, reseed=seeds.append)
+    engine.synthesize("a", voice="aiden")
+    engine.synthesize("b", voice="aiden")
+    assert seeds == [7, 7]
+    assert model.calls[0] == {
+        "text": "a",
+        "voice": "aiden",
+        "instruct": "Calm.",
+        "lang_code": "english",
+        "temperature": 0.6,
+    }
+
+
+def test_base_checkpoint_never_gets_instruct() -> None:
+    model = FakeQwen3Model()
+    Qwen3TtsEngine(model, options=Qwen3Options(instruct="Calm.")).synthesize(
+        "a", voice=DEFAULT_VOICE_ID
+    )
+    assert "instruct" not in model.calls[0]

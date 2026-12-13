@@ -200,6 +200,57 @@
         }
       }
     },
+    "/v1/text-to-dialogue": {
+      "post": {
+        "summary": "Elevenlabs Text To Dialogue",
+        "description": "ElevenLabs-compatible dialogue: render each turn in its own voice and\nreturn one clip, turns separated by a short pause.\n\nTurns get the same narration policy as ``/v1/text-to-speech`` (respelling,\ntrim, pace); loudness is set once over the whole clip. **Response:** audio\nbytes in ``output_format`` (HTTP 200); 422 for an unsupported format or no\nturns, 503 when TTS isn't loaded, 500 when a turn fails. ``async`` for the\nsame reason as ``/synthesize``.",
+        "operationId": "elevenlabs_text_to_dialogue_v1_text_to_dialogue_post",
+        "parameters": [
+          {
+            "name": "output_format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192).",
+              "default": "mp3_44100_128",
+              "title": "Output Format"
+            },
+            "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevenLabsDialogueRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encoded audio.",
+            "content": {
+              "audio/pcm": {},
+              "audio/wav": {},
+              "audio/mpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/voices": {
       "get": {
         "summary": "Get Elevenlabs Voices",
@@ -286,6 +337,54 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_transcribe_transcribe_post"
+      },
+      "DialogueInput": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text",
+            "description": "Plain text for this turn."
+          },
+          "voice_id": {
+            "type": "string",
+            "title": "Voice Id",
+            "description": "Voice id for this turn, resolved like ``/v1/text-to-speech/{voice_id}``: unknown ids use the engine's default voice."
+          }
+        },
+        "type": "object",
+        "required": ["text", "voice_id"],
+        "title": "DialogueInput",
+        "description": "One turn of a dialogue: the text and the voice that speaks it."
+      },
+      "ElevenLabsDialogueRequest": {
+        "properties": {
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/DialogueInput"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs",
+            "description": "Turns in speaking order."
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id",
+            "description": "Accepted for compatibility and ignored; the active engine is used."
+          }
+        },
+        "type": "object",
+        "required": ["inputs"],
+        "title": "ElevenLabsDialogueRequest",
+        "description": "JSON body for ``POST /v1/text-to-dialogue`` (ElevenLabs wire format).\nUnknown fields (``settings``, ``seed``, \u2026) are ignored."
       },
       "ElevenLabsTtsRequest": {
         "properties": {

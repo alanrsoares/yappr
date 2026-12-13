@@ -231,3 +231,40 @@ def test_stream_encoder_failure_raises_before_response_starts() -> None:
 
     with pytest.raises(RuntimeError, match="no MP3 support"):
         asyncio.run(first())
+
+
+def test_dialogue_returns_one_clip_with_turns_in_order(client: TestClient) -> None:
+    pipeline = RecordingPipeline()
+    app.state.tts = KokoroEngine(pipeline)
+    response = client.post(
+        "/v1/text-to-dialogue?output_format=pcm_24000",
+        json={
+            "inputs": [
+                {"text": "First.", "voice_id": "am_onyx"},
+                {"text": "Second.", "voice_id": "21m00Tcm4"},
+            ],
+            "model_id": "eleven_v3",
+            "settings": {"stability": 0.5},
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/pcm"
+    assert [(c["text"], c["voice"]) for c in pipeline.calls] == [
+        ("First.", "am_onyx"),
+        ("Second.", "af_aoede"),
+    ]
+    assert len(response.content) == (2 * _FAKE_SAMPLES_24K + int(0.3 * 24_000)) * 2
+
+
+@pytest.mark.parametrize("body", [{"inputs": []}, {"inputs": [{"text": "", "voice_id": "a"}]}, {}])
+def test_dialogue_rejects_empty_input(client: TestClient, body: dict[str, Any]) -> None:
+    assert client.post("/v1/text-to-dialogue", json=body).status_code == 422
+
+
+def test_dialogue_turn_failure_is_500(client: TestClient) -> None:
+    app.state.tts = KokoroEngine(RaisingPipeline())
+    response = client.post(
+        "/v1/text-to-dialogue", json={"inputs": [{"text": "hi", "voice_id": "a"}]}
+    )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}

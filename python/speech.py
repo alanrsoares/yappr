@@ -1,10 +1,12 @@
 """TTS policy shared by every synthesis route.
 
 Routes translate the wire format and map errors to HTTP status codes; this
-module owns everything in between: Voice resolution, dropping the parameters
-an engine doesn't advertise in :class:`ports.TtsFeatures`, and encoding the
-engine's samples once through :mod:`codec`. A new TTS route calls
-:func:`synthesize` and stays thin.
+module owns everything in between: respelling through the :mod:`narration`
+lexicon, Voice resolution, dropping the parameters an engine doesn't advertise
+in :class:`ports.TtsFeatures`, shaping non-streamed audio (trim, pace,
+loudness), and encoding the engine's samples once through :mod:`codec`. A new
+TTS route calls :func:`synthesize`, :func:`synthesize_stream` or
+:func:`dialogue` and stays thin.
 """
 
 from __future__ import annotations
@@ -13,10 +15,11 @@ import logging
 from typing import TYPE_CHECKING
 
 from codec import OutputFormat, StreamEncoder, encode
+from narration import Narration, join
 from result import Err, Ok, Result
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from ports import Audio, TtsEngine, VoiceReference
 
@@ -44,6 +47,45 @@ def resolve_voice(engine: TtsEngine, requested: str | None) -> Result[str, Excep
     return engine.voices().map(lambda voices: pick([v.id for v in voices]))
 
 
+_PLAIN = Narration()
+
+
+def _speed(engine: TtsEngine, speed: float | None) -> float:
+    return speed if engine.features.speed and speed is not None else 1.0
+
+
+def _render(
+    engine: TtsEngine,
+    text: str,
+    *,
+    voice: str | None,
+    speed: float | None,
+    reference: VoiceReference | None,
+    narration: Narration,
+) -> Result[Audio, Exception]:
+    """Respell, synthesize and shape one clip (trim, then pace when set)."""
+    spoken = narration.lexicon.respell(text)
+    return (
+        resolve_voice(engine, voice)
+        .and_then(
+            lambda resolved: engine.synthesize(
+                spoken,
+                voice=resolved,
+                speed=_speed(engine, speed),
+                reference=reference if engine.features.cloning else None,
+            )
+        )
+        .map(lambda audio: narration.shape(audio, spoken))
+    )
+
+
+def _finish(
+    audio: Audio, fmt: OutputFormat | None, narration: Narration
+) -> Result[bytes, Exception]:
+    leveled = narration.level(audio)
+    return encode(leveled, fmt or OutputFormat("wav", leveled.sample_rate))
+
+
 def synthesize(
     engine: TtsEngine,
     text: str,
@@ -52,27 +94,45 @@ def synthesize(
     speed: float | None = None,
     reference: VoiceReference | None = None,
     fmt: OutputFormat | None = None,
+    narration: Narration = _PLAIN,
 ) -> Result[bytes, Exception]:
     """Render ``text`` and encode it as ``fmt``.
 
     ``speed`` defaults to 1.0 and is forced to 1.0 on engines without
     ``features.speed``; ``reference`` is dropped on engines without
     ``features.cloning``. ``fmt=None`` means 16-bit WAV at the engine's own
-    sample rate (``POST /synthesize``).
+    sample rate (``POST /synthesize``). The clip is trimmed, then paced and
+    leveled when ``narration`` sets a rate or a loudness.
     """
-    features = engine.features
-    return (
-        resolve_voice(engine, voice)
-        .and_then(
-            lambda resolved: engine.synthesize(
-                text,
-                voice=resolved,
-                speed=speed if features.speed and speed is not None else 1.0,
-                reference=reference if features.cloning else None,
-            )
+    return _render(
+        engine, text, voice=voice, speed=speed, reference=reference, narration=narration
+    ).and_then(lambda audio: _finish(audio, fmt, narration))
+
+
+def dialogue(
+    engine: TtsEngine,
+    turns: Sequence[tuple[str, str | None]],
+    *,
+    fmt: OutputFormat,
+    narration: Narration = _PLAIN,
+) -> Result[bytes, Exception]:
+    """Render ``(text, voice)`` turns in order and join them into one clip.
+
+    Each turn gets :func:`synthesize`'s policy; turns are separated by a short
+    pause, and loudness is set once over the whole clip. The first failing
+    turn's error is the result.
+    """
+    if not turns:
+        return Err(ValueError("A dialogue needs at least one turn."))
+    clips: list[Audio] = []
+    for text, voice in turns:
+        rendered = _render(
+            engine, text, voice=voice, speed=None, reference=None, narration=narration
         )
-        .and_then(lambda audio: encode(audio, fmt or OutputFormat("wav", audio.sample_rate)))
-    )
+        if isinstance(rendered, Err):
+            return Err(rendered.error)
+        clips.append(rendered.value)
+    return _finish(join(clips), fmt, narration)
 
 
 def synthesize_stream(
@@ -82,19 +142,19 @@ def synthesize_stream(
     voice: str | None = None,
     speed: float | None = None,
     fmt: OutputFormat,
+    narration: Narration = _PLAIN,
 ) -> Result[Iterator[bytes], Exception]:
     """Render ``text`` as a stream of ``fmt`` bytes, piece by piece.
 
-    Same voice and speed policy as :func:`synthesize`. The first piece renders
+    Same respelling, voice and speed policy as :func:`synthesize`; no trim,
+    pace or loudness, which need the whole clip. The first piece renders
     before this returns, so an up-front failure is an ``Err`` (a 500), not a
     broken stream. A later failure is logged and ends the stream early.
     """
 
     def start(resolved: str) -> Result[Iterator[bytes], Exception]:
         pieces = engine.stream(
-            text,
-            voice=resolved,
-            speed=speed if engine.features.speed and speed is not None else 1.0,
+            narration.lexicon.respell(text), voice=resolved, speed=_speed(engine, speed)
         )
         empty: Result[Audio, Exception] = Err(ValueError("No audio generated (empty text?)"))
         first = next(pieces, empty)

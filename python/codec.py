@@ -4,7 +4,7 @@ TTS engines return raw float samples (:class:`ports.Audio`); :func:`encode`
 turns them into what the client asked for, once: raw s16le mono PCM, 16-bit
 WAV, or CBR MP3 at one of ElevenLabs' documented sample-rate / bitrate pairs.
 :func:`decode` turns uploaded audio into mono float samples at the rate an STT
-engine wants. Both resample through :func:`_resample`, which low-passes before
+engine wants. Both resample through :func:`resample`, which low-passes before
 downsampling so nothing aliases. Pure numpy + soundfile, no ffmpeg.
 """
 
@@ -68,7 +68,7 @@ def decode(data: bytes, sample_rate: int) -> Result[FloatArray, Exception]:
     try:
         samples, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
         mono: FloatArray = samples.mean(axis=1, dtype=np.float32)
-        return Ok(_resample(mono, rate, sample_rate))
+        return Ok(resample(mono, rate, sample_rate))
     except Exception as exc:  # noqa: BLE001 — boundary, return Result
         return Err(exc)
 
@@ -77,7 +77,7 @@ def encode(audio: Audio, fmt: OutputFormat) -> Result[bytes, Exception]:
     """Resample ``audio`` to ``fmt.sample_rate`` and encode it. Samples are
     clipped to [-1, 1] first so integer conversion never wraps."""
     try:
-        resampled = _resample(audio.samples, audio.sample_rate, fmt.sample_rate)
+        resampled = resample(audio.samples, audio.sample_rate, fmt.sample_rate)
         mono = np.clip(resampled, -1.0, 1.0)
         if fmt.codec == "pcm":
             return Ok(np.rint(mono * 32_767).astype("<i2").tobytes())
@@ -129,7 +129,7 @@ class StreamEncoder:
         self._header = _streaming_wav_header(fmt.sample_rate) if fmt.codec == "wav" else b""
 
     def write(self, samples: FloatArray) -> bytes:
-        mono = np.clip(_resample(samples, self._src_rate, self._fmt.sample_rate), -1.0, 1.0)
+        mono = np.clip(resample(samples, self._src_rate, self._fmt.sample_rate), -1.0, 1.0)
         if self._mp3 is not None:
             self._mp3.write(mono)
             return self._drain()
@@ -176,7 +176,7 @@ def _lowpass(samples: FloatArray, cutoff: float) -> FloatArray:
     return full[start : start + samples.size].astype(np.float32)
 
 
-def _resample(samples: FloatArray, src_rate: int, dst_rate: int) -> FloatArray:
+def resample(samples: FloatArray, src_rate: int, dst_rate: int) -> FloatArray:
     """Linear-interpolation resample; identity when rates match (the Kokoro
     ``pcm_24000`` fast path). Downsampling low-passes first, just under the
     new Nyquist, so content above it does not alias."""
