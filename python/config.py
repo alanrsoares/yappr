@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # even pace." Base checkpoints ignore it.
     qwen3_instruct: str | None = None
 
+    # Ming-3.0-tts checkpoint (YAPPR_TTS_BACKEND=ming).
+    ming_model: str = "mlx-community/Ming-3.0-tts-0.5B-bf16"
+    # Target language: en (default), zh, de, es, fr, ko or ja.
+    ming_lang: str | None = None
+
     # Whisper (faster-whisper) tuning.
     whisper_model: str = "small.en"
     # ``cpu`` (default) or ``mps`` (CTranslate2's experimental Apple Metal backend,

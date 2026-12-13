@@ -5,7 +5,8 @@ maps :class:`config.Settings` to the adapter's own plain options and returns a
 :class:`ports.TtsEngine`. Adapters never import :mod:`config`, and routes never
 import adapters (``tests/test_architecture.py`` checks both).
 
-Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default, or ``qwen3`` on Apple Silicon) and
+Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default; ``qwen3`` or ``ming`` on Apple
+Silicon; ``pocket`` for Kyutai Pocket TTS on CPU) and
 ``YAPPR_STT_BACKEND`` (``whisper``, default and currently only option) and
 returns concrete adapters that satisfy the ports in :mod:`ports`. The server
 keeps the returned values on ``app.state`` and routes call port methods only.
@@ -66,10 +67,24 @@ def _load_qwen3(settings: Settings) -> TtsEngine:
     return Qwen3TtsEngine.load(settings.qwen3_model, options)
 
 
+def _load_pocket(_settings: Settings) -> TtsEngine:
+    from adapters.pocket_engine import PocketTtsEngine
+
+    return PocketTtsEngine.load()
+
+
+def _load_ming(settings: Settings) -> TtsEngine:
+    from adapters.ming_engine import MingTtsEngine
+
+    return MingTtsEngine.load(settings.ming_model, lang=settings.ming_lang)
+
+
 # Backend id → factory. Adding a new TTS engine = one line here + one adapter file.
 _TTS_LOADERS: dict[str, Callable[[Settings], TtsEngine]] = {
     "kokoro": _load_kokoro,
     "qwen3": _load_qwen3,
+    "pocket": _load_pocket,
+    "ming": _load_ming,
 }
 
 
