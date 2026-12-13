@@ -1,6 +1,6 @@
 +++
 title = "ElevenLabs-compatible API"
-description = "Point any ElevenLabs client at the local server: same routes, output formats and streaming."
+description = "Point any ElevenLabs client at the local server: same routes, output formats, streaming and dialogue."
 weight = 3
 
 [extra]
@@ -17,6 +17,7 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | :----- | :-------------------------------------- | :----------------------------------- |
 | `POST` | `/v1/text-to-speech/{voice_id}`         | Render the whole clip, then respond. |
 | `POST` | `/v1/text-to-speech/{voice_id}/stream`  | Send audio as the engine renders it. |
+| `POST` | `/v1/text-to-dialogue`                  | Several voices in one clip.          |
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
 
 ## Text to speech
@@ -29,7 +30,10 @@ curl -s 'http://127.0.0.1:8000/v1/text-to-speech/af_sky?output_format=mp3_44100_
 ```
 
 - `voice_id` is an engine voice such as `af_sky` (see `GET /v1/voices`).
-- `model_id` and the `xi-api-key` header are accepted and ignored.
+- `model_id` is accepted and ignored.
+- The `xi-api-key` header is checked only when the server sets
+  [`api_key`](@/server/running.md#api-key). Set the client's API key to that
+  value. Without `api_key`, the header is ignored.
 - `voice_settings.speed` maps to the engine speed. Engines without speed
   control (Qwen3) ignore it and render at 1.0.
 
@@ -55,7 +59,8 @@ renders it:
 {{ <figure name="streaming" caption="Full render vs. streaming, Qwen3-TTS timings." /> }}
 
 Streams render one at a time. An error before the first piece returns a
-normal 4xx/5xx; a failure after that ends the stream early.
+normal 4xx/5xx; a failure after that ends the stream early. A stream gets the
+[pronunciations](@/server/running.md#narration) but no trim, pace or loudness.
 
 ```sh
 curl -sN 'http://127.0.0.1:8000/v1/text-to-speech/af_sky/stream?output_format=pcm_24000' \
@@ -65,3 +70,28 @@ curl -sN 'http://127.0.0.1:8000/v1/text-to-speech/af_sky/stream?output_format=pc
 ```
 
 (`play` comes with `sox`.)
+
+## Text to dialogue
+
+`POST /v1/text-to-dialogue` renders each turn in its own voice and returns one
+clip. Each turn gets the same [narration](@/server/running.md#narration) as a
+text-to-speech request. The turns are joined with a 0.3 s pause, and loudness
+is set once over the whole clip.
+
+```sh
+curl -s 'http://127.0.0.1:8000/v1/text-to-dialogue?output_format=mp3_44100_128' \
+  -H 'content-type: application/json' \
+  -d '{"inputs": [
+        {"text": "Is the server up?", "voice_id": "af_sky"},
+        {"text": "It is, on port 8000.", "voice_id": "am_adam"}
+      ]}' \
+  -o dialogue.mp3
+```
+
+- `inputs` lists the turns in speaking order. Each has `text` and `voice_id`.
+- `model_id` and other fields are accepted and ignored.
+- `output_format` works as on text to speech, with the same default.
+- Returns `422` for empty `inputs` or an unsupported format, `503` when TTS is
+  not loaded, and `500` when a turn fails.
+
+There is no streaming variant.

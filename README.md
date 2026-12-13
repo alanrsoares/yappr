@@ -6,12 +6,13 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 ## Features
 
-- **Kokoro TTS:** the 82M-parameter Kokoro model. On Apple Silicon, Qwen3-TTS can replace it and clone a voice from a short reference clip (see `python/README.md`).
-- **Whisper STT:** local speech-to-text via `faster-whisper`.
+- **Kokoro TTS:** the 82M-parameter Kokoro model. On Apple Silicon, Qwen3-TTS can replace it and clone a voice from a short reference clip. Kyutai Pocket TTS is a CPU option with 27 preset voices, and Ming-3.0-tts is a second Apple Silicon option with cloning (see `python/README.md`).
+- **Whisper STT:** local speech-to-text via `faster-whisper`, or Parakeet TDT v3 for 25 European languages.
 - **Chat:** Ollama models such as `qwen2.5`, or OpenRouter.
 - **MCP tools:** loaded from `~/.config/yappr/mcp.json` or `~/.cursor/mcp.json` (override with `$YAPPR_MCP_CONFIG`).
 - **Voice loop:** push-to-talk: mic → Whisper → LLM (with MCP tools) → Kokoro.
-- **ElevenLabs-compatible API:** point ElevenLabs clients at the local server.
+- **Narration:** respellings for words the engine misreads, and optional pace and loudness targets for every clip.
+- **ElevenLabs-compatible API:** point ElevenLabs clients at the local server. Text to speech and text to dialogue.
 
 ## Architecture
 
@@ -25,7 +26,7 @@ Bun workspaces:
 - `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
 - `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP tools, MCP path cascade.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
-- `python/` — FastAPI inference server.
+- `python/` — FastAPI inference server, with a `Dockerfile` for a CPU image.
 
 ## Getting started
 
@@ -80,6 +81,8 @@ bun run serve    # or: yappr serve
 
 The first run downloads the Kokoro and Whisper models (about 810MB).
 
+The server listens on `127.0.0.1:8000`. To serve your LAN, set `YAPPR_HOST` and `YAPPR_API_KEY`. To run it in a container, see `python/README.md`.
+
 ### 2. Start Ollama
 
 `chat`, `voice` and the `scribe` summary need a running Ollama server with a pulled model (skip this for `--provider openrouter`):
@@ -91,7 +94,7 @@ ollama pull qwen2.5:14b
 
 ### 3. Voice loop
 
-Talk to a local LLM and hear the reply. Press Enter to start and stop recording; Ctrl+D quits. The conversation keeps its context until you quit.
+Talk to a local LLM and hear the reply. Press Enter to start recording. A pause of 1.2 s after you speak ends your turn, or press Enter again. Ctrl+D quits. The conversation keeps its context until you quit.
 
 ```bash
 bun run voice -- --model qwen2.5:14b --voice af_sky
@@ -109,7 +112,7 @@ bun run devices                    # list mic ids for --device
 
 Piped stdin works too: `speak` reads it when no text is given, and `chat` adds it after the prompt: `git diff | yappr chat "review this" | yappr speak`.
 
-Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `YAPPR_API_KEY` (the server's key, else top-level `api_key` in `config.toml`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
 ### 5. Meeting notes (scribe)
 
@@ -123,7 +126,7 @@ To capture a call's audio as well as your mic on macOS, install [BlackHole](http
 
 ### 6. ElevenLabs-compatible API
 
-ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. See `python/README.md`.
+ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. If the server sets `api_key`, set the client's API key to the same value. See `python/README.md`.
 
 ## Configuration
 
