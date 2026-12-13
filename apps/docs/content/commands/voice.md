@@ -11,11 +11,14 @@ usage = "bun run voice [-- --voice <id>] [--speed <n>] [--provider <p>] [--model
 
 `voice` is a spoken conversation with an LLM. Each turn:
 
-1. Press **Enter** to start recording, and **Enter** again to stop.
+1. Press **Enter** to start recording. Recording stops after 1.2 s of quiet
+   that follows speech, or when you press **Enter** again.
 2. Whisper transcribes what you said.
 3. The chat model answers, calling MCP tools if it needs to. The reply
    streams to the terminal.
-4. The reply is synthesized and played.
+4. The reply is synthesized and played while it streams. The first chunk can
+   be a clause (cut at `,` `;` `:` or a dash, after at least 18 characters),
+   so speech starts sooner. Later chunks are whole sentences.
 
 The conversation keeps its context until you quit with **Ctrl+D**.
 
@@ -40,6 +43,10 @@ by default).
 | `-p, --provider` | `ollama` or `openrouter`.       |
 | `-m, --model`    | Chat model id.                  |
 | `-d, --device`   | Mic id.                         |
+
+Quiet is anything below -35 dB (ffmpeg `silencedetect`). **Enter** always
+ends the turn. [`transcribe`](@/commands/transcribe.md) stops on **Enter**
+only.
 
 Use a model that supports tool calling, such as `qwen2.5`, if you want MCP
 tools in the loop.

@@ -31,14 +31,58 @@ const text = (s: unknown) =>
 
 /** ffmpeg output args shared by every capture: 16 kHz mono, quiet. */
 const CAPTURE_TAIL = ["-ar", "16000", "-ac", "1"];
-const FFMPEG = [
+const ffmpeg = (loglevel = "error") => [
   "ffmpeg",
   "-y",
   "-hide_banner",
   "-nostats",
   "-loglevel",
-  "error",
+  loglevel,
 ];
+const FFMPEG = ffmpeg();
+
+/** Quieter than this counts as silence; room noise sits well below, speech well above. */
+const SILENCE_FLOOR = "-35dB";
+
+/**
+ * Filter that logs `silence_start: <t>` once the input has been quiet for
+ * `seconds`. `asetpts` restarts timestamps at 0 (device clocks don't), so
+ * leading silence reports t ≈ 0.
+ */
+const silenceFilter = (seconds: number) => [
+  "-af",
+  `asetpts=N/SR/TB,silencedetect=noise=${SILENCE_FLOOR}:d=${seconds}`,
+];
+
+/** Silence that starts this late follows speech; earlier is the quiet before anyone talks. */
+const SPEECH_SEEN_AFTER_S = 0.5;
+
+/** True for a silencedetect line that marks the end of an utterance. */
+export function endsUtterance(line: string): boolean {
+  const m = line.match(/silence_start: (-?\d+(?:\.\d+)?)/);
+  return m?.[1] !== undefined && Number(m[1]) >= SPEECH_SEEN_AFTER_S;
+}
+
+/** Feed each stderr line to `onLine` as it arrives; resolves with the last non-blank line. */
+async function readLines(
+  stream: unknown,
+  onLine: (line: string) => void,
+): Promise<string> {
+  if (!(stream instanceof ReadableStream)) return "";
+  let last = "";
+  let pending = "";
+  const take = (line: string) => {
+    if (line.trim()) last = line;
+    onLine(line);
+  };
+  for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+    const parts = `${pending}${chunk}`.split(/\r?\n|\r/);
+    pending = parts.pop() ?? "";
+    parts.forEach(take);
+  }
+  if (pending) take(pending);
+  return last;
+}
 
 /** Parse `ffmpeg -f avfoundation -list_devices true -i ""` stderr. */
 export function parseAvFoundationDevices(output: string): AudioDevice[] {
@@ -148,18 +192,26 @@ export function createLocalAudio({
     return { code, stdout, stderr };
   };
 
-  /** Run ffmpeg until `signal` aborts. Rejects if ffmpeg exits on its own first. */
-  async function capture(args: string[], signal: AbortSignal): Promise<void> {
+  /**
+   * Run ffmpeg until `signal` aborts, passing each stderr line to `onLine`.
+   * Rejects if ffmpeg exits on its own first.
+   */
+  async function capture(
+    args: string[],
+    signal: AbortSignal,
+    onLine: (line: string) => void = () => {},
+  ): Promise<void> {
     const proc = spawn(args, { stdout: "ignore", stderr: "pipe" });
-    const stderr = text(proc.stderr);
+    const stderr = readLines(proc.stderr, onLine);
     const stop = () => proc.kill();
     if (signal.aborted) stop();
     else signal.addEventListener("abort", stop, { once: true });
     const code = await proc.exited;
     signal.removeEventListener("abort", stop);
     if (signal.aborted) return;
-    const reason = (await stderr).trim().split("\n").at(-1) ?? "";
-    throw new Error(`ffmpeg exited with code ${code}: ${reason}`);
+    throw new Error(
+      `ffmpeg exited with code ${code}: ${(await stderr).trim()}`,
+    );
   }
 
   function withPlatform<T>(
@@ -190,14 +242,39 @@ export function createLocalAudio({
   return {
     listInputDevices: () => withPlatform((p) => p.listDevices(run)),
 
-    /** Record until `signal` aborts; resolves with the 16 kHz mono WAV. */
-    record: (device: string | undefined, signal: AbortSignal) =>
+    /**
+     * Record until `signal` aborts, or, with `untilSilence`, until that many
+     * seconds of quiet follow speech. Resolves with the 16 kHz mono WAV.
+     */
+    record: (
+      device: string | undefined,
+      signal: AbortSignal,
+      { untilSilence }: { untilSilence?: number } = {},
+    ) =>
       withPlatform(async (p): Promise<Blob> => {
         const wav = scratchPath("input.wav");
-        await capture(
-          [...FFMPEG, ...(await p.input(device, run)), ...CAPTURE_TAIL, wav],
-          signal,
-        );
+        const stop = new AbortController();
+        const abort = () => stop.abort();
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+        try {
+          await capture(
+            [
+              // silencedetect logs at info level.
+              ...(untilSilence ? ffmpeg("info") : FFMPEG),
+              ...(await p.input(device, run)),
+              ...(untilSilence ? silenceFilter(untilSilence) : []),
+              ...CAPTURE_TAIL,
+              wav,
+            ],
+            stop.signal,
+            (line) => {
+              if (endsUtterance(line)) abort();
+            },
+          );
+        } finally {
+          signal.removeEventListener("abort", abort);
+        }
         return Bun.file(wav);
       }),
 
