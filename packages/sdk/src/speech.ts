@@ -49,12 +49,22 @@ const UNREACHABLE = new Set([
 /** A SpeechError's cause when no server answers at the base URL, so callers can add their own hint. */
 export class ServerUnreachableError extends Error {}
 
+export interface SpeechClientOptions {
+  /** Sent as `xi-api-key` when the server sets `api_key`. */
+  apiKey?: string;
+}
+
 /** HTTP client for the Yappr server: health, voices, synthesize, transcribe. */
-export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
+export function createSpeechClient(
+  baseUrl = DEFAULT_SERVER_URL,
+  { apiKey }: SpeechClientOptions = {},
+) {
   const base = baseUrl.replace(/\/+$/, "");
   /** fetch a server path; an unreachable server becomes a ServerUnreachableError naming the URL. */
-  const send = (path: string, init?: RequestInit) =>
-    fetch(`${base}${path}`, init).catch((e: unknown) => {
+  const send = (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    if (apiKey) headers.set("xi-api-key", apiKey);
+    return fetch(`${base}${path}`, { ...init, headers }).catch((e: unknown) => {
       const code = e instanceof Error && "code" in e ? String(e.code) : "";
       if (!UNREACHABLE.has(code)) throw e;
       throw new ServerUnreachableError(
@@ -64,6 +74,7 @@ export function createSpeechClient(baseUrl = DEFAULT_SERVER_URL) {
         },
       );
     });
+  };
   return {
     /** Engine status and the loaded backends. */
     health: (): ResultAsync<HealthResponse, SpeechError> =>
