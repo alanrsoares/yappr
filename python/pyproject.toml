@@ -45,6 +45,10 @@ mlx = [
 pocket = [
   "pocket-tts>=4.0.1",
 ]
+parakeet = [
+    "onnx-asr[cpu,hub]>=0.12.0 ; platform_machine != 'arm64' or sys_platform != 'darwin'",
+    "parakeet-mlx>=0.8.0 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
+]
 
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
@@ -101,7 +105,7 @@ no_implicit_optional = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*"]
+module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*", "parakeet_mlx", "parakeet_mlx.*", "onnx_asr"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
