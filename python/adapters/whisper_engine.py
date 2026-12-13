@@ -2,8 +2,8 @@
 
 Wraps :mod:`faster_whisper.WhisperModel` behind :class:`ports.SttEngine`.
 Defaults match the historical sidecar tuning: ``small.en`` model on CPU
-``int8``, VAD filter on, beam size 1. Device/precision via ``YAPPR_STT_DEVICE`` /
-``YAPPR_STT_COMPUTE_TYPE``.
+``int8``, VAD filter on, beam size 1. The composition root passes the
+configured model, device and precision to :meth:`WhisperEngine.load`.
 """
 
 from __future__ import annotations
@@ -11,14 +11,11 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from codec import decode
 from ports import SttEngine, Transcription
 from result import Err, Ok, Result
-
-if TYPE_CHECKING:
-    from config import Settings
 
 _WHISPER_SAMPLE_RATE = 16_000
 
@@ -28,7 +25,7 @@ class WhisperEngine(SttEngine):
 
     ``beam_size=1`` is ~2x faster than the historical 5 with negligible quality
     loss; the VAD filter clips silence, killing most of Whisper's "You"
-    hallucinations. Both are tunable via ``YAPPR_STT_*`` (see :class:`config.Settings`).
+    hallucinations. Both are tunable via ``YAPPR_STT_*`` settings.
     """
 
     name = "whisper"
@@ -39,17 +36,21 @@ class WhisperEngine(SttEngine):
         self._vad_filter = vad_filter
 
     @classmethod
-    def load(cls, settings: Settings) -> WhisperEngine:
-        """Load the configured Whisper model. Raises on failure; the
-        composition root turns that into a disabled STT (503)."""
+    def load(
+        cls,
+        model_id: str,
+        *,
+        device: str,
+        compute_type: str,
+        beam_size: int = 1,
+        vad_filter: bool = True,
+    ) -> WhisperEngine:
+        """Load a Whisper model. Raises on failure; the composition root
+        turns that into a disabled STT (503)."""
         from faster_whisper import WhisperModel
 
-        model = WhisperModel(
-            settings.whisper_model,
-            device=settings.stt_device,
-            compute_type=settings.stt_compute_type,
-        )
-        return cls(model, beam_size=settings.stt_beam_size, vad_filter=settings.stt_vad)
+        model = WhisperModel(model_id, device=device, compute_type=compute_type)
+        return cls(model, beam_size=beam_size, vad_filter=vad_filter)
 
     def _transcribe_source(self, source: Any) -> Result[Transcription, Exception]:
         try:

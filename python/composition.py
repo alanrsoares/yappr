@@ -1,4 +1,9 @@
-"""Composition root: env-driven adapter wiring.
+"""Composition root: the one place settings meet adapters.
+
+Every TTS backend plugs in here and only here: a loader in :data:`_TTS_LOADERS`
+maps :class:`config.Settings` to the adapter's own plain options and returns a
+:class:`ports.TtsEngine`. Adapters never import :mod:`config`, and routes never
+import adapters (``tests/test_architecture.py`` checks both).
 
 Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default, or ``qwen3`` on Apple Silicon) and
 ``YAPPR_STT_BACKEND`` (``whisper``, default and currently only option) and
@@ -14,6 +19,8 @@ from __future__ import annotations
 import logging
 import time
 from typing import TYPE_CHECKING
+
+from narration import Lexicon, Narration
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -48,9 +55,15 @@ def _load_kokoro(_settings: Settings) -> TtsEngine:
 
 
 def _load_qwen3(settings: Settings) -> TtsEngine:
-    from adapters.qwen3_engine import Qwen3TtsEngine
+    from adapters.qwen3_engine import Qwen3Options, Qwen3TtsEngine
 
-    return Qwen3TtsEngine.load(settings.qwen3_model)
+    options = Qwen3Options(
+        lang=settings.qwen3_lang,
+        temperature=settings.qwen3_temperature,
+        seed=settings.qwen3_seed,
+        instruct=settings.qwen3_instruct,
+    )
+    return Qwen3TtsEngine.load(settings.qwen3_model, options)
 
 
 # Backend id → factory. Adding a new TTS engine = one line here + one adapter file.
@@ -58,6 +71,15 @@ _TTS_LOADERS: dict[str, Callable[[Settings], TtsEngine]] = {
     "kokoro": _load_kokoro,
     "qwen3": _load_qwen3,
 }
+
+
+def build_narration(settings: Settings) -> Narration:
+    """The narration policy (lexicon, pace, loudness) every TTS route applies."""
+    return Narration(
+        lexicon=Lexicon(dict(settings.pronunciations)),
+        pace_wps=settings.pace_wps,
+        loudness_lufs=settings.loudness_lufs,
+    )
 
 
 def build_stt(settings: Settings) -> SttEngine | None:
@@ -71,7 +93,13 @@ def build_stt(settings: Settings) -> SttEngine | None:
     try:
         _log.info("Loading Whisper STT (%s)…", settings.whisper_model)
         start = time.perf_counter()
-        engine = WhisperEngine.load(settings)
+        engine = WhisperEngine.load(
+            settings.whisper_model,
+            device=settings.stt_device,
+            compute_type=settings.stt_compute_type,
+            beam_size=settings.stt_beam_size,
+            vad_filter=settings.stt_vad,
+        )
         _log.info("Whisper ready (%.1fs).", time.perf_counter() - start)
     except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception(

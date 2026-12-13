@@ -39,6 +39,24 @@ class Settings(BaseSettings):
     # Test mode: skip loading real ML weights in the server lifespan.
     test: bool = False
 
+    # Bind address for ``python server.py`` / ``yappr serve``. Anything but loopback
+    # exposes every route (including /shutdown) to the network: set ``api_key`` too.
+    host: str = "127.0.0.1"
+    port: int = 8000
+    # When set, every route but /health and the API docs needs it, as an ``xi-api-key``
+    # header or ``Authorization: Bearer``. The CLI sends YAPPR_API_KEY / this key.
+    api_key: str | None = None
+
+    # Narration: spoken respellings, applied to every TTS request before synthesis,
+    # e.g. ``[pronunciations]`` ``SQL = "sequel"``. Whole words, case-sensitive.
+    pronunciations: dict[str, str] = {}
+    # Non-streamed speech only: stretch each clip toward this many words a second
+    # (pitch kept, at most ±15%). Off when unset; 2.5 suits demo narration.
+    pace_wps: float | None = None
+    # Non-streamed speech only: normalize to this integrated loudness (LUFS,
+    # ITU-R BS.1770), so clips from any engine match. Off when unset; -16 is typical.
+    loudness_lufs: float | None = None
+
     # Backend selection — must match a key in composition._TTS_LOADERS / the STT wiring.
     tts_backend: str = "kokoro"
     stt_backend: str = "whisper"
@@ -46,6 +64,15 @@ class Settings(BaseSettings):
     # Qwen3-TTS checkpoint (YAPPR_TTS_BACKEND=qwen3). Base clones from a reference;
     # a ``…-CustomVoice-bf16`` checkpoint has preset speakers instead.
     qwen3_model: str = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
+    # mlx-audio's default ``auto`` guesses the language per clip and bends the intonation.
+    qwen3_lang: str = "english"
+    # Lower than the model default, so lines vary less.
+    qwen3_temperature: float = 0.6
+    # Seeded before every generation, so a re-render repeats. Unset = random each time.
+    qwen3_seed: int | None = 0
+    # Style instruction for CustomVoice checkpoints, e.g. "Calm, clear narration at an
+    # even pace." Base checkpoints ignore it.
+    qwen3_instruct: str | None = None
 
     # Whisper (faster-whisper) tuning.
     whisper_model: str = "small.en"

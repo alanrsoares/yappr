@@ -11,10 +11,12 @@ import numpy as np
 import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
+import narration
 import speech
 from adapters.kokoro_engine import KokoroEngine
 from adapters.qwen3_engine import Qwen3TtsEngine
 from codec import OUTPUT_FORMATS
+from narration import Lexicon, Narration
 from ports import Audio, TtsFeatures, Voice, VoiceReference
 from result import Err, Ok, Result
 from server import app
@@ -167,3 +169,79 @@ def test_synthesize_encodes_requested_format() -> None:
     )
     assert isinstance(result, Ok)
     assert len(result.value) == 1_600 * 2
+
+
+class TextRecordingEngine(FakeEngine):
+    """Records the text each call received and returns one second of tone."""
+
+    def __init__(self) -> None:
+        super().__init__(speed=False, cloning=False)
+        self.texts: list[str] = []
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        voice: str,
+        speed: float = 1.0,
+        reference: VoiceReference | None = None,
+    ) -> Result[Audio, Exception]:
+        self.texts.append(text)
+        self.calls.append({"voice": voice, "speed": speed, "reference": reference})
+        t = np.arange(24_000, dtype=np.float32) / 24_000
+        return Ok(Audio((0.1 * np.sin(2 * np.pi * 220 * t)).astype(np.float32), 24_000))
+
+
+_LEXICON = Narration(lexicon=Lexicon({"SQL": "sequel"}))
+
+
+def test_synthesize_respells_before_the_engine() -> None:
+    engine = TextRecordingEngine()
+    speech.synthesize(engine, "Learn SQL today.", narration=_LEXICON)
+    assert engine.texts == ["Learn sequel today."]
+
+
+def test_stream_respells_before_the_engine() -> None:
+    engine = TextRecordingEngine()
+    result = speech.synthesize_stream(
+        engine, "SQL", fmt=OUTPUT_FORMATS["pcm_24000"], narration=_LEXICON
+    )
+    assert isinstance(result, Ok)
+    assert engine.texts == ["sequel"]
+
+
+def test_synthesize_levels_to_the_loudness_target() -> None:
+    engine = TextRecordingEngine()
+    result = speech.synthesize(engine, "x", narration=Narration(loudness_lufs=-16.0))
+    assert isinstance(result, Ok)
+    samples, rate = sf.read(io.BytesIO(result.value), dtype="float32")
+    assert narration.loudness(Audio(samples, rate)) == pytest.approx(-16.0, abs=0.2)
+
+
+def test_dialogue_joins_turns_in_their_voices() -> None:
+    engine = TextRecordingEngine()
+    result = speech.dialogue(
+        engine,
+        [("SQL first.", "B"), ("Then this.", None)],
+        fmt=OUTPUT_FORMATS["pcm_24000"],
+        narration=_LEXICON,
+    )
+    assert isinstance(result, Ok)
+    assert engine.texts == ["sequel first.", "Then this."]
+    assert [c["voice"] for c in engine.calls] == ["b", "a"]
+    assert len(result.value) == (2 * 24_000 + int(0.3 * 24_000)) * 2
+
+
+def test_dialogue_stops_at_the_first_failing_turn() -> None:
+    engine = TextRecordingEngine()
+    boom = RuntimeError("boom")
+    engine.voices = lambda: Err(boom)  # type: ignore[method-assign]
+    turns = [("a", "a"), ("b", "b")]
+    result = speech.dialogue(engine, turns, fmt=OUTPUT_FORMATS["pcm_24000"])
+    assert result == Err(boom)
+    assert engine.texts == []
+
+
+def test_dialogue_without_turns_is_err() -> None:
+    result = speech.dialogue(TextRecordingEngine(), [], fmt=OUTPUT_FORMATS["pcm_24000"])
+    assert isinstance(result, Err)
