@@ -41,6 +41,11 @@ mlx = [
   "mlx-audio>=0.6.9; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
+# Kyutai Pocket TTS (YAPPR_TTS_BACKEND=pocket), CPU.
+pocket = [
+  "pocket-tts>=4.0.1",
+]
+
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
 # `checks` is included so the `check` console-script entry point resolves.
@@ -96,7 +101,7 @@ no_implicit_optional = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*"]
+module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

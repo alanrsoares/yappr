@@ -107,6 +107,23 @@
       "default": null,
       "title": "Qwen3 Instruct"
     },
+    "ming_model": {
+      "default": "mlx-community/Ming-3.0-tts-0.5B-bf16",
+      "title": "Ming Model",
+      "type": "string"
+    },
+    "ming_lang": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ming Lang"
+    },
     "whisper_model": {
       "default": "small.en",
       "title": "Whisper Model",
