@@ -98,9 +98,13 @@ const format = (n: number): string => n.toFixed(3);
 async function main(): Promise<void> {
   const args = parseCliArgs();
 
-  const config = await orExit(loadConfig(), "config unreadable");
+  // An explicit env key wins, so a broken config.toml need not stop the probe.
+  const envKey = Bun.env.YAPPR_API_KEY;
+  const config = envKey?.trim()
+    ? { cli: {} }
+    : await orExit(loadConfig(), "config unreadable");
   const speech = createSpeechClient(args.baseUrl, {
-    apiKey: resolveApiKey(Bun.env.YAPPR_API_KEY, config),
+    apiKey: resolveApiKey(envKey, config),
   });
 
   console.log(`▶ probing ${args.baseUrl}/health…`);
