@@ -4,14 +4,16 @@ Preset voices (``alba``, ``marius``, ``jean``, …) come from the package's own
 catalog. Reference-audio cloning works only when the gated cloning weights
 download (accept the terms on Hugging Face and set ``HF_TOKEN``); without them
 the model loads the preset-only weights and :attr:`features.cloning` is false.
-There is no speed knob. Each voice's conditioning state is computed once and
-cached.
+There is no speed knob. Each preset's conditioning state is computed once and
+cached; reference audio keeps a small cache keyed by the file's size and mtime.
 
 Install with ``uv sync --extra pocket``.
 """
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 DEFAULT_VOICE = "alba"
+_MAX_REFERENCES = 4
 
 
 class PocketTtsEngine(TtsEngine):
@@ -34,6 +37,7 @@ class PocketTtsEngine(TtsEngine):
         self._model = model
         self._voices = voices
         self._states: dict[str, Any] = {}
+        self._references: OrderedDict[tuple[str, int, int], Any] = OrderedDict()
         self.features = TtsFeatures(
             cloning=bool(getattr(model, "has_voice_cloning", False)),
             speed=False,
@@ -74,7 +78,9 @@ class PocketTtsEngine(TtsEngine):
         reference: VoiceReference | None = None,
     ) -> Iterator[Result[Audio, Exception]]:
         try:
-            state = self._state(reference.audio_path if reference is not None else voice)
+            state = (
+                self._preset(voice) if reference is None else self._reference(reference.audio_path)
+            )
             rate = int(self._model.sample_rate)
             for chunk in self._model.generate_audio_stream(state, text):
                 samples = np.asarray(chunk.detach().cpu().numpy(), dtype=np.float32).reshape(-1)
@@ -82,8 +88,20 @@ class PocketTtsEngine(TtsEngine):
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
             yield Err(exc)
 
-    def _state(self, prompt: str) -> Any:
-        """Conditioning state for a preset voice name or a reference audio path."""
-        if prompt not in self._states:
-            self._states[prompt] = self._model.get_state_for_audio_prompt(prompt)
-        return self._states[prompt]
+    def _preset(self, voice: str) -> Any:
+        """Conditioning state for a preset voice name."""
+        if voice not in self._states:
+            self._states[voice] = self._model.get_state_for_audio_prompt(voice)
+        return self._states[voice]
+
+    def _reference(self, path: str) -> Any:
+        """Conditioning state for a reference clip; a rewritten file is conditioned again."""
+        stat = Path(path).stat()
+        key = (path, stat.st_size, stat.st_mtime_ns)
+        if key in self._references:
+            self._references.move_to_end(key)
+        else:
+            self._references[key] = self._model.get_state_for_audio_prompt(path)
+            if len(self._references) > _MAX_REFERENCES:
+                self._references.popitem(last=False)
+        return self._references[key]

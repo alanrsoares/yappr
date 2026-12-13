@@ -80,10 +80,12 @@ def trim(audio: Audio) -> Audio:
     keeping 60 ms of each edge so consonants are not clipped."""
     samples = audio.samples
     frame = max(1, int(audio.sample_rate * _FRAME_S))
-    n = samples.size // frame
+    n = -(-samples.size // frame)  # the last partial frame counts too
     if n == 0:
         return audio
-    frames = samples[: n * frame].astype(np.float64).reshape(n, frame)
+    flat = np.zeros(n * frame)
+    flat[: samples.size] = samples
+    frames = flat.reshape(n, frame)
     rms = np.sqrt(np.mean(frames**2, axis=1))
     peak = float(rms.max())
     if peak == 0.0:
@@ -126,7 +128,7 @@ def stretch(audio: Audio, rate: float) -> Audio:
     if abs(rate - 1) < 1e-3 or x.size < 2 * n:
         return audio
     out_len = int(x.size / rate)
-    n_frames = max(1, (out_len - n) // hop + 1)
+    n_frames = max(1, -(-(out_len - n) // hop) + 1)  # ceil, so frames reach out_len
     padded = np.concatenate([np.zeros(tol, np.float32), x, np.zeros(n + hop + 2 * tol, np.float32)])
 
     def segment(pos: int, length: int = n) -> FloatArray:
@@ -176,6 +178,7 @@ _BLOCK_S = 0.4
 _ABSOLUTE_GATE = -70.0
 _RELATIVE_GATE = -10.0
 _PEAK_CEILING = 10 ** (-1 / 20)  # -1 dBFS
+_BLOCK_BATCH = 256  # blocks per rfft: bounds memory on long clips
 
 
 def _k_power(size: int) -> FloatArray:
@@ -200,9 +203,14 @@ def loudness(audio: Audio) -> float:
     if size == 0:
         return -math.inf
     step = max(1, size // 4)
-    starts = range(0, x.size - size + 1, step)
-    blocks = np.stack([x[s : s + size] for s in starts])
-    power = (np.abs(np.fft.rfft(blocks, axis=1)) ** 2) @ _k_power(size) / size**2
+    blocks = np.lib.stride_tricks.sliding_window_view(x, size)[::step]  # a view, no copy
+    weights = _k_power(size)
+    power = np.concatenate(
+        [
+            (np.abs(np.fft.rfft(blocks[i : i + _BLOCK_BATCH], axis=1)) ** 2) @ weights / size**2
+            for i in range(0, len(blocks), _BLOCK_BATCH)
+        ]
+    )
     with np.errstate(divide="ignore"):
         block_lufs = -0.691 + 10 * np.log10(power)
     gated = power[block_lufs > _ABSOLUTE_GATE]

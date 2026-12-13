@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from adapters.pocket_engine import PocketTtsEngine
 from ports import VoiceReference
 from result import Err, Ok
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class _Tensor:
@@ -71,11 +74,37 @@ def test_voice_state_is_computed_once_per_voice() -> None:
     assert model.generated == [("state:alba", "one"), ("state:alba", "two")]
 
 
-def test_reference_audio_conditions_instead_of_voice() -> None:
+def test_reference_audio_conditions_instead_of_voice(tmp_path: Path) -> None:
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"one")
     model = FakePocketModel(cloning=True)
     engine = PocketTtsEngine(model, ["alba"])
-    engine.synthesize("hi", voice="alba", reference=VoiceReference("/ref.wav", "ref"))
-    assert model.prompts == ["/ref.wav"]
+    engine.synthesize("hi", voice="alba", reference=VoiceReference(str(ref), "ref"))
+    engine.synthesize("hi", voice="alba", reference=VoiceReference(str(ref), "ref"))
+    assert model.prompts == [str(ref)]
+
+
+def test_changed_reference_audio_is_conditioned_again(tmp_path: Path) -> None:
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"one")
+    model = FakePocketModel(cloning=True)
+    engine = PocketTtsEngine(model, ["alba"])
+    engine.synthesize("hi", voice="alba", reference=VoiceReference(str(ref), "ref"))
+    ref.write_bytes(b"other speaker")
+    engine.synthesize("hi", voice="alba", reference=VoiceReference(str(ref), "ref"))
+    assert model.prompts == [str(ref), str(ref)]
+
+
+def test_reference_cache_is_bounded(tmp_path: Path) -> None:
+    model = FakePocketModel(cloning=True)
+    engine = PocketTtsEngine(model, ["alba"])
+    refs = [tmp_path / f"ref{i}.wav" for i in range(6)]
+    for ref in refs:
+        ref.write_bytes(b"x")
+    for ref in [*refs, refs[-1], refs[0]]:
+        engine.synthesize("hi", voice="alba", reference=VoiceReference(str(ref), "ref"))
+    # The newest stays cached; the oldest was evicted and is conditioned again.
+    assert len(model.prompts) == 7
 
 
 def test_failure_is_err() -> None:

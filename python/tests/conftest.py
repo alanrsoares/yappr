@@ -94,4 +94,5 @@ def client(fake_kokoro_pipeline: FakeKokoroPipeline) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         app.state.tts = KokoroEngine(fake_kokoro_pipeline)
         app.state.stt = None
+        app.state.api_key = None  # a developer's configured key must not gate these tests
         yield test_client

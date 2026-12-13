@@ -42,6 +42,12 @@ def test_trim_cuts_edge_silence_and_keeps_padding() -> None:
     assert trimmed.samples.size / 24_000 == pytest.approx(1.0 + 2 * 0.06, abs=0.03)
 
 
+def test_trim_keeps_audio_in_the_final_partial_frame() -> None:
+    tail = _tone(0.01)  # 240 samples: shorter than one 20 ms frame
+    audio = Audio(np.concatenate([_tone(1.0), _silence(0.1), tail]), 24_000)
+    assert narration.trim(audio).samples.size == audio.samples.size
+
+
 def test_trim_leaves_all_silent_audio_alone() -> None:
     audio = Audio(_silence(0.5), 24_000)
     assert narration.trim(audio) is audio
@@ -54,6 +60,18 @@ def test_stretch_changes_length_and_keeps_pitch(rate: float) -> None:
     spectrum = np.abs(np.fft.rfft(stretched.samples))
     peak_hz = np.argmax(spectrum) * 24_000 / stretched.samples.size
     assert peak_hz == pytest.approx(220.0, abs=2.0)
+
+
+def test_stretch_fills_the_whole_output() -> None:
+    stretched = narration.stretch(Audio(_tone(1.0), 24_000), 0.85)
+    assert np.abs(stretched.samples[-400:]).max() > 0.1
+
+
+def test_loudness_is_the_same_in_any_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    audio = Audio(np.concatenate([_tone(2.0, amp=0.1), _tone(3.0, amp=0.5)]), 24_000)
+    whole = narration.loudness(audio)
+    monkeypatch.setattr(narration, "_BLOCK_BATCH", 3)
+    assert narration.loudness(audio) == pytest.approx(whole, abs=1e-9)
 
 
 def test_pace_clamps_to_fifteen_percent() -> None:
