@@ -13,7 +13,7 @@ Design choices for ergonomics:
   juggle tuples or assume a sample rate; the type carries it.
 * **Frozen + slots** — values are immutable, cheap to construct.
 
-Adding a new engine = new adapter file + branch in composition. No route change.
+Adding a new engine = new adapter file + loader in composition. No route change.
 """
 
 from __future__ import annotations

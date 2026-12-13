@@ -1,13 +1,14 @@
 """Composition root: the one place settings meet adapters.
 
-Every TTS backend plugs in here and only here: a loader in :data:`_TTS_LOADERS`
-maps :class:`config.Settings` to the adapter's own plain options and returns a
-:class:`ports.TtsEngine`. Adapters never import :mod:`config`, and routes never
-import adapters (``tests/test_architecture.py`` checks both).
+Every engine plugs in here and only here: a loader in :data:`_TTS_LOADERS` or
+:data:`_STT_LOADERS` maps :class:`config.Settings` to the adapter's own plain
+options and returns a :class:`ports.TtsEngine` or :class:`ports.SttEngine`.
+Adapters never import :mod:`config`, and routes never import adapters
+(``tests/test_architecture.py`` checks both).
 
 Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default; ``qwen3`` or ``ming`` on Apple
 Silicon; ``pocket`` for Kyutai Pocket TTS on CPU) and
-``YAPPR_STT_BACKEND`` (``whisper``, default and currently only option) and
+``YAPPR_STT_BACKEND`` (``whisper`` default, or ``parakeet``) and
 returns concrete adapters that satisfy the ports in :mod:`ports`. The server
 keeps the returned values on ``app.state`` and routes call port methods only.
 
@@ -99,29 +100,40 @@ def build_narration(settings: Settings) -> Narration:
 
 def build_stt(settings: Settings) -> SttEngine | None:
     backend = settings.stt_backend.strip().lower()
-    if backend != "whisper":
-        _log.error("Unknown YAPPR_STT_BACKEND=%r; expected whisper", backend)
+    loader = _STT_LOADERS.get(backend)
+    if loader is None:
+        _log.error("Unknown YAPPR_STT_BACKEND=%r; expected %s", backend, "|".join(_STT_LOADERS))
         return None
-
-    from adapters.whisper_engine import WhisperEngine
-
     try:
-        _log.info("Loading Whisper STT (%s)…", settings.whisper_model)
+        _log.info("Loading STT backend %r…", backend)
         start = time.perf_counter()
-        engine = WhisperEngine.load(
-            settings.whisper_model,
-            device=settings.stt_device,
-            compute_type=settings.stt_compute_type,
-            beam_size=settings.stt_beam_size,
-            vad_filter=settings.stt_vad,
-        )
-        _log.info("Whisper ready (%.1fs).", time.perf_counter() - start)
+        engine = loader(settings)
+        _log.info("STT backend %r ready (%.1fs).", backend, time.perf_counter() - start)
     except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
-        _log.exception(
-            "Whisper load failed (model=%s device=%s compute_type=%s); STT disabled.",
-            settings.whisper_model,
-            settings.stt_device,
-            settings.stt_compute_type,
-        )
+        _log.exception("Failed to load STT backend %r; STT disabled.", backend)
         return None
     return engine
+
+
+def _load_whisper(settings: Settings) -> SttEngine:
+    from adapters.whisper_engine import WhisperEngine
+
+    return WhisperEngine.load(
+        settings.whisper_model,
+        device=settings.stt_device,
+        compute_type=settings.stt_compute_type,
+        beam_size=settings.stt_beam_size,
+        vad_filter=settings.stt_vad,
+    )
+
+
+def _load_parakeet(_settings: Settings) -> SttEngine:
+    from adapters.parakeet_engine import ParakeetEngine
+
+    return ParakeetEngine.load()
+
+
+_STT_LOADERS: dict[str, Callable[[Settings], SttEngine]] = {
+    "whisper": _load_whisper,
+    "parakeet": _load_parakeet,
+}
