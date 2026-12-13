@@ -97,7 +97,9 @@ const format = (n: number): string => n.toFixed(3);
 async function main(): Promise<void> {
   const args = parseCliArgs();
 
-  const speech = createSpeechClient(args.baseUrl);
+  const speech = createSpeechClient(args.baseUrl, {
+    apiKey: Bun.env.YAPPR_API_KEY,
+  });
 
   console.log(`▶ probing ${args.baseUrl}/health…`);
   const health = await orExit(speech.health(), "daemon unreachable");

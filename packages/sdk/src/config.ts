@@ -40,7 +40,17 @@ export function cliJsonSchema() {
   return schema;
 }
 
-const ConfigFileSchema = z.object({ cli: CliConfigSchema.default({}) });
+const ConfigFileSchema = z.object({
+  cli: CliConfigSchema.default({}),
+  // The server's key, shared so a CLI on the same machine can send it.
+  api_key: z.string().optional(),
+});
+
+/** What the CLI reads from `config.toml`: its `[cli]` table and the server's `api_key`. */
+export interface ConfigFile {
+  cli: CliConfig;
+  apiKey?: string;
+}
 
 /** The config file exists but is not valid TOML or has bad `[cli]` values. */
 export type ConfigFileError = TaggedError<"ConfigFileError">;
@@ -48,17 +58,20 @@ export type ConfigFileError = TaggedError<"ConfigFileError">;
 export const configFilePath = (): string =>
   path.join(configDir(), "config.toml");
 
-/** Read the `[cli]` table of `config.toml`. A missing file gives `{}`. */
-export const loadCliConfig = (
+/** Read the `[cli]` table and `api_key` of `config.toml`. A missing file gives `{ cli: {} }`. */
+export const loadConfig = (
   file: string = configFilePath(),
-): ResultAsync<CliConfig, ConfigFileError> =>
+): ResultAsync<ConfigFile, ConfigFileError> =>
   tryAsync(
-    async () => {
+    async (): Promise<ConfigFile> => {
       const f = Bun.file(file);
-      if (!(await f.exists())) return {};
+      if (!(await f.exists())) return { cli: {} };
       const parsed = ConfigFileSchema.safeParse(Bun.TOML.parse(await f.text()));
       if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
-      return parsed.data.cli;
+      const apiKey = parsed.data.api_key?.trim();
+      return apiKey
+        ? { cli: parsed.data.cli, apiKey }
+        : { cli: parsed.data.cli };
     },
     (cause) => {
       const e = tagError("ConfigFileError")(cause);
@@ -83,3 +96,9 @@ export function resolveServerUrl(
         message: `YAPPR_SERVER_URL must be an http(s) URL, got "${fromEnv}".`,
       });
 }
+
+/** The key to send the server: `YAPPR_API_KEY` (blank counts as unset), then `api_key` in `config.toml`. */
+export const resolveApiKey = (
+  env: string | undefined,
+  file: ConfigFile,
+): string | undefined => env?.trim() || file.apiKey;

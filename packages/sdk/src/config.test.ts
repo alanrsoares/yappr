@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
 
-import { cliJsonSchema, loadCliConfig, resolveServerUrl } from "./config.js";
+import {
+  cliJsonSchema,
+  loadConfig,
+  resolveApiKey,
+  resolveServerUrl,
+} from "./config.js";
 import { DEFAULT_SERVER_URL } from "./speech.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "yappr-config-"));
@@ -15,23 +20,28 @@ async function write(toml: string) {
   return file;
 }
 
-describe("loadCliConfig", () => {
-  it("gives {} for a missing file", async () => {
-    const r = await loadCliConfig(path.join(dir, "missing.toml"));
-    expect(isOk(r) && r.value).toEqual({});
+describe("loadConfig", () => {
+  it("gives an empty [cli] table for a missing file", async () => {
+    const r = await loadConfig(path.join(dir, "missing.toml"));
+    expect(isOk(r) && r.value).toEqual({ cli: {} });
   });
 
   it("reads the [cli] table and ignores server keys", async () => {
-    const r = await loadCliConfig(
+    const r = await loadConfig(
       await write(
-        'tts_backend = "qwen3"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
+        'tts_backend = "qwen3"\n[pronunciations]\nSQL = "sequel"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
       ),
     );
     expect(isOk(r) && r.value).toEqual({
-      voice: "Ryan",
-      speed: 1.2,
-      provider: "openrouter",
+      cli: { voice: "Ryan", speed: 1.2, provider: "openrouter" },
     });
+  });
+
+  it("reads the server's api_key, blank as unset", async () => {
+    const keyed = await loadConfig(await write('api_key = "s3cret"\n'));
+    expect(isOk(keyed) && keyed.value).toEqual({ cli: {}, apiKey: "s3cret" });
+    const blank = await loadConfig(await write('api_key = " "\n'));
+    expect(isOk(blank) && blank.value).toEqual({ cli: {} });
   });
 
   it.each([
@@ -41,8 +51,17 @@ describe("loadCliConfig", () => {
     ["bad server URL", '[cli]\nserver = "mac-mini:8000"\n'],
   ])("is an error for %s", async (_, toml) => {
     const file = await write(toml);
-    const r = await loadCliConfig(file);
+    const r = await loadConfig(file);
     expect(isErr(r) && r.error.message).toStartWith(`Invalid ${file}:`);
+  });
+});
+
+describe("resolveApiKey", () => {
+  it("prefers YAPPR_API_KEY, treating blank as unset", () => {
+    const file = { cli: {}, apiKey: "from-file" };
+    expect(resolveApiKey("from-env", file)).toBe("from-env");
+    expect(resolveApiKey("  ", file)).toBe("from-file");
+    expect(resolveApiKey(undefined, { cli: {} })).toBeUndefined();
   });
 });
 

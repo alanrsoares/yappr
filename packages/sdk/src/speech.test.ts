@@ -7,11 +7,12 @@ import {
   ServerUnreachableError,
 } from "./speech.js";
 
-const seen: { synth?: unknown; filename?: string } = {};
+const seen: { synth?: unknown; filename?: string; key?: string | null } = {};
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const { pathname } = new URL(req.url);
+    seen.key = req.headers.get("xi-api-key");
     if (pathname === "/health")
       return Response.json({
         tts: "ready",
@@ -78,6 +79,16 @@ describe("createSpeechClient", () => {
     const blob = new Blob([new Uint8Array([0])], { type: "audio/wav" });
     expect(unwrapOk(await client.transcribe(blob))).toBe("hello");
     expect(seen.filename).toBe("recording.wav");
+  });
+
+  it("sends the API key on every request, and no key header without one", async () => {
+    const keyed = createSpeechClient(`${server.url}`, { apiKey: "s3cret" });
+    unwrapOk(await keyed.synthesize("hi"));
+    expect(seen.key).toBe("s3cret");
+    unwrapOk(await keyed.transcribe(new Blob([new Uint8Array([0])])));
+    expect(seen.key).toBe("s3cret");
+    unwrapOk(await client.listVoices());
+    expect(seen.key).toBeNull();
   });
 
   it("tags a non-2xx response as SpeechError", async () => {
