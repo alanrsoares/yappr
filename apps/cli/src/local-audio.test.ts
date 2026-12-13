@@ -6,6 +6,7 @@ import { isErr, unwrapOk } from "@onrails/result";
 
 import {
   createLocalAudio,
+  endsUtterance,
   parseAvFoundationDevices,
   parsePactlSources,
   type SpawnFn,
@@ -41,6 +42,18 @@ const aborted = () => {
   c.abort();
   return c.signal;
 };
+
+describe("endsUtterance", () => {
+  it.each([
+    ["[silencedetect @ 0x1] silence_start: 3.21", true],
+    ["[silencedetect @ 0x1] silence_start: 0", false],
+    ["[silencedetect @ 0x1] silence_start: -0.02", false],
+    ["[silencedetect @ 0x1] silence_end: 4 | silence_duration: 1", false],
+    ["Stream #0:0: Audio: pcm_s16le", false],
+  ])("%s → %p", (line, expected) => {
+    expect(endsUtterance(line)).toBe(expected);
+  });
+});
 
 describe("parsers", () => {
   it("reads avfoundation audio devices only", () => {
@@ -112,6 +125,45 @@ describe("createLocalAudio", () => {
     expect(new Uint8Array(await Bun.file(file ?? "").arrayBuffer())).toEqual(
       bytes,
     );
+  });
+
+  it("stops recording itself once silence follows speech", async () => {
+    const calls: string[][] = [];
+    let killed = false;
+    const spawn: SpawnFn = (cmd) => {
+      calls.push(cmd);
+      let exit: (code: number) => void = () => {};
+      const exited = new Promise<number>((r) => {
+        exit = r;
+      });
+      // Leading silence, speech, then a pause split across two reads.
+      const lines = [
+        "[silencedetect @ 0x1] silence_start: 0\n",
+        "[silencedetect @ 0x1] silence_end: 1.4 | silence_duration: 1.4\n[silence",
+        "detect @ 0x1] silence_start: 3.2\n",
+      ];
+      return {
+        stdout: undefined,
+        stderr: new ReadableStream({
+          start(c) {
+            for (const l of lines) c.enqueue(new TextEncoder().encode(l));
+          },
+          cancel() {},
+        }),
+        exited,
+        kill: () => {
+          killed = true;
+          exit(255);
+        },
+      };
+    };
+    const audio = createLocalAudio({ platform: "darwin", spawn, tmpRoot });
+    const never = new AbortController().signal;
+    unwrapOk(await audio.record("0", never, { untilSilence: 1.2 }));
+    expect(killed).toBe(true);
+    const args = (calls[0] ?? []).join(" ");
+    expect(args).toContain("-loglevel info");
+    expect(args).toContain("silencedetect=noise=-35dB:d=1.2");
   });
 
   it("fails clearly on an unsupported platform without spawning", async () => {

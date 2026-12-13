@@ -85,6 +85,29 @@ describe("sentenceSplitter", () => {
       "Yes",
     ]);
   });
+
+  it("speaks a long opening clause early, then waits for whole sentences", () => {
+    const out: string[] = [];
+    const split = sentenceSplitter((s) => out.push(s));
+    split.update("Well, the short answer");
+    expect(out).toEqual([]);
+    split.update("Well, the short answer is yes, and the long one");
+    expect(out).toEqual(["Well, the short answer is yes,"]);
+    split.update(
+      "Well, the short answer is yes, and the long one takes a while. Then, more, and more",
+    );
+    expect(out).toEqual([
+      "Well, the short answer is yes,",
+      "and the long one takes a while.",
+    ]);
+  });
+
+  it("never splits a clause once a sentence has been spoken", () => {
+    const out: string[] = [];
+    const split = sentenceSplitter((s) => out.push(s));
+    split.update("Done. Now the second sentence goes on, and on");
+    expect(out).toEqual(["Done."]);
+  });
 });
 
 describe("speechQueue", () => {

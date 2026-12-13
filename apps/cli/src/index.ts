@@ -2,7 +2,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { isErr, type ResultAsync } from "@onrails/result";
-import { loadCliConfig, resolveServerUrl } from "@yappr/sdk/config";
+import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
 import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
 import { createSpeechClient, ServerUnreachableError } from "@yappr/sdk/speech";
 
@@ -63,9 +63,9 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const loaded = await loadCliConfig();
+const loaded = await loadConfig();
 if (isErr(loaded)) fail(loaded.error.message);
-const config = loaded.value;
+const config = loaded.value.cli;
 
 const server = resolveServerUrl(Bun.env.YAPPR_SERVER_URL, config);
 if (isErr(server)) fail(server.error.message);
@@ -82,7 +82,9 @@ const opts = {
 
 const speakOptions = { voice: opts.voice, speed: opts.speed };
 
-const speech = createSpeechClient(serverUrl);
+const speech = createSpeechClient(serverUrl, {
+  apiKey: resolveApiKey(Bun.env.YAPPR_API_KEY, loaded.value),
+});
 const audio = createLocalAudio();
 
 const SUMMARY_SYSTEM_PROMPT =
@@ -103,7 +105,9 @@ Usage:
 Piped stdin: speak reads it when no text is given; chat adds it after the prompt.
   git diff | yappr chat "review this" | yappr speak
 
-Env: YAPPR_SERVER_URL, OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG
+In voice, a pause of 1.2 s after you speak also ends your turn.
+
+Env: YAPPR_SERVER_URL, YAPPR_API_KEY, OLLAMA_HOST, OPENROUTER_API_KEY, YAPPR_MCP_CONFIG
 Defaults: [cli] table in ~/.config/yappr/config.toml (voice, speed, provider, model, device, server)`;
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -129,19 +133,38 @@ async function run<T>(
 
 const lines = console[Symbol.asyncIterator]();
 
-/** Wait for Enter on stdin; false on EOF (Ctrl+D). */
-const waitForEnter = async () => !(await lines.next()).done;
+let pendingEnter: Promise<boolean> | undefined;
+
+/**
+ * Wait for Enter on stdin; false on EOF (Ctrl+D). A wait still open when a
+ * recording stopped on silence carries over to the next call, so one press is
+ * never needed twice.
+ */
+const waitForEnter = () =>
+  (pendingEnter ??= lines.next().then((r) => {
+    pendingEnter = undefined;
+    return !r.done;
+  }));
 
 const transcribe = (wav: Blob) => speech.transcribe(wav).map((t) => t.trim());
 
-/** Record until Enter, then transcribe. */
-async function listen(): Promise<string> {
+/** Seconds of quiet after speech that end a voice turn. */
+const TURN_SILENCE_S = 1.2;
+
+/** Record until Enter (or, with `untilSilence`, a pause after speech), then transcribe. */
+async function listen(untilSilence?: number): Promise<string> {
   const stop = new AbortController();
   const transcript = run(
-    audio.record(opts.device, stop.signal).flatMap(transcribe),
+    audio
+      .record(opts.device, stop.signal, { untilSilence })
+      .flatMap(transcribe),
   );
   // stderr, so `transcribe | pbcopy` copies only the transcript.
-  console.error("🎤 Recording... press Enter to stop.");
+  console.error(
+    untilSilence
+      ? "🎤 Listening... pause or press Enter to stop."
+      : "🎤 Recording... press Enter to stop.",
+  );
   // Race the recording so a mic failure surfaces before Enter.
   await Promise.race([waitForEnter(), transcript]);
   stop.abort();
@@ -220,7 +243,7 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
     return withTools((tools) =>
       voiceSession({
         waitForEnter,
-        listen,
+        listen: () => listen(TURN_SILENCE_S),
         synthesize: (t) => run(speech.synthesize(t, speakOptions)),
         play: (wav) => run(audio.play(wav)),
         ask: (prompt, options) => ask(p, prompt, { ...options, tools }),

@@ -10,16 +10,28 @@ const VOICE_SYSTEM_PROMPT =
 
 /** End of a sentence: terminal punctuation, optional closing quote/bracket, then whitespace. */
 const SENTENCE_END = /[.!?…]+["'”’)\]]*\s+/g;
+/** End of a clause: a comma, semicolon, colon or dash, then whitespace. */
+const CLAUSE_END = /(?:[,;:—]|--)\s+/g;
+/** A first clause shorter than this is not worth speaking on its own. */
+const MIN_FIRST_CLAUSE = 18;
 
 /**
  * Cut a growing text into complete sentences. `update` takes the whole text so far
  * and emits each newly completed sentence; `flush` emits the rest at the end.
+ * Until the first chunk is out, a finished clause also counts, so speech starts
+ * sooner on a long opening sentence. Later chunks wait for whole sentences: they
+ * render while earlier ones play, and a clause split costs prosody.
  * shortcut: abbreviations like "e.g. " also split, which only changes prosody.
  */
 export function sentenceSplitter(emit: (sentence: string) => void) {
   let done = 0;
   const send = (s: string) => {
     if (s.trim()) emit(s.trim());
+  };
+  const firstClauseEnd = (pending: string) => {
+    for (const m of pending.matchAll(CLAUSE_END))
+      if (m.index >= MIN_FIRST_CLAUSE) return m.index + m[0].length;
+    return 0;
   };
   return {
     update(text: string) {
@@ -28,6 +40,10 @@ export function sentenceSplitter(emit: (sentence: string) => void) {
         const end = start + m.index + m[0].length;
         send(text.slice(done, end));
         done = end;
+      }
+      if (done === 0) {
+        done = firstClauseEnd(text);
+        send(text.slice(0, done));
       }
     },
     flush(text: string) {
