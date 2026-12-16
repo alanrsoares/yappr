@@ -7,6 +7,7 @@ import { isErr, isOk } from "@onrails/result";
 import {
   cliJsonSchema,
   loadConfig,
+  requiredPythonExtras,
   resolveApiKey,
   resolveServerUrl,
 } from "./config.js";
@@ -26,14 +27,16 @@ describe("loadConfig", () => {
     expect(isOk(r) && r.value).toEqual({ cli: {} });
   });
 
-  it("reads the [cli] table and ignores server keys", async () => {
+  it("reads the [cli] table and shared backend keys, ignoring other server keys", async () => {
     const r = await loadConfig(
       await write(
-        'tts_backend = "qwen3"\n[pronunciations]\nSQL = "sequel"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
+        'tts_backend = "qwen3"\nstt_backend = "parakeet"\n[pronunciations]\nSQL = "sequel"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
       ),
     );
     expect(isOk(r) && r.value).toEqual({
       cli: { voice: "Ryan", speed: 1.2, provider: "openrouter" },
+      ttsBackend: "qwen3",
+      sttBackend: "parakeet",
     });
   });
 
@@ -70,6 +73,33 @@ it("config.schema.json matches CliConfigSchema (bun run config:schema)", async (
     path.join(import.meta.dir, "../../../config.schema.json"),
   ).json();
   expect(committed.properties.cli).toEqual(cliJsonSchema());
+});
+
+describe("requiredPythonExtras", () => {
+  it.each([
+    ["defaults", {}, { cli: {} }, []],
+    ["qwen3 from config", {}, { cli: {}, ttsBackend: "qwen3" }, ["mlx"]],
+    [
+      "ming + parakeet",
+      {},
+      { cli: {}, ttsBackend: "ming", sttBackend: "parakeet" },
+      ["mlx", "parakeet"],
+    ],
+    [
+      "env overrides config",
+      { YAPPR_TTS_BACKEND: "kokoro" },
+      { cli: {}, ttsBackend: "qwen3" },
+      [],
+    ],
+    [
+      "pocket from env",
+      { YAPPR_TTS_BACKEND: "POCKET" },
+      { cli: {} },
+      ["pocket"],
+    ],
+  ])("%s", (_, env, file, expected) => {
+    expect(requiredPythonExtras(env, file)).toEqual(expected);
+  });
 });
 
 describe("resolveServerUrl", () => {

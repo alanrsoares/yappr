@@ -85,3 +85,19 @@ def test_401_carries_cors_headers(keyed: TestClient) -> None:
 
 def test_no_key_configured_means_open(client: TestClient) -> None:
     assert client.get("/voices").status_code == 200
+
+
+def test_health_reports_engine_load_error(client: TestClient) -> None:
+    from server import app
+
+    prev_tts = app.state.tts
+    prev_error = getattr(app.state, "tts_error", None)
+    app.state.tts = None
+    app.state.tts_error = "ModuleNotFoundError: No module named 'mlx'"
+    try:
+        data = client.get("/health").json()
+        assert data["tts"] == "unavailable"
+        assert data["tts_error"] == "ModuleNotFoundError: No module named 'mlx'"
+    finally:
+        app.state.tts = prev_tts
+        app.state.tts_error = prev_error

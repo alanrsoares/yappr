@@ -44,12 +44,16 @@ const ConfigFileSchema = z.object({
   cli: CliConfigSchema.default({}),
   // The server's key, shared so a CLI on the same machine can send it.
   api_key: z.string().optional(),
+  tts_backend: z.string().optional(),
+  stt_backend: z.string().optional(),
 });
 
-/** What the CLI reads from `config.toml`: its `[cli]` table and the server's `api_key`. */
+/** What the CLI reads from `config.toml`: its `[cli]` table and shared server keys. */
 export interface ConfigFile {
   cli: CliConfig;
   apiKey?: string;
+  ttsBackend?: string;
+  sttBackend?: string;
 }
 
 /** The config file exists but is not valid TOML or has bad `[cli]` values. */
@@ -69,9 +73,14 @@ export const loadConfig = (
       const parsed = ConfigFileSchema.safeParse(Bun.TOML.parse(await f.text()));
       if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
       const apiKey = parsed.data.api_key?.trim();
-      return apiKey
-        ? { cli: parsed.data.cli, apiKey }
-        : { cli: parsed.data.cli };
+      const ttsBackend = parsed.data.tts_backend?.trim();
+      const sttBackend = parsed.data.stt_backend?.trim();
+      return {
+        cli: parsed.data.cli,
+        ...(apiKey ? { apiKey } : {}),
+        ...(ttsBackend ? { ttsBackend } : {}),
+        ...(sttBackend ? { sttBackend } : {}),
+      };
     },
     (cause) => {
       const e = tagError("ConfigFileError")(cause);
@@ -102,3 +111,23 @@ export const resolveApiKey = (
   env: string | undefined,
   file: ConfigFile,
 ): string | undefined => env?.trim() || file.apiKey;
+
+const BACKEND_EXTRA: Readonly<Record<string, string>> = {
+  qwen3: "mlx",
+  ming: "mlx",
+  pocket: "pocket",
+  parakeet: "parakeet",
+};
+
+/** Optional Python extras (`uv sync --extra …`) needed for the configured TTS/STT backends. */
+export function requiredPythonExtras(
+  env: Readonly<Record<string, string | undefined>>,
+  file: ConfigFile,
+): string[] {
+  const tts = (env.YAPPR_TTS_BACKEND?.trim() || file.ttsBackend)?.toLowerCase();
+  const stt = (env.YAPPR_STT_BACKEND?.trim() || file.sttBackend)?.toLowerCase();
+  const extras = new Set<string>();
+  if (tts && BACKEND_EXTRA[tts]) extras.add(BACKEND_EXTRA[tts]);
+  if (stt && BACKEND_EXTRA[stt]) extras.add(BACKEND_EXTRA[stt]);
+  return [...extras];
+}

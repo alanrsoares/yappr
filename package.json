@@ -2,6 +2,9 @@
   "name": "yappr",
   "type": "module",
   "private": true,
+  "bin": {
+    "yappr": "apps/cli/src/index.ts"
+  },
   "workspaces": ["apps/*", "packages/*"],
   "overrides": {
     "@hono/node-server": "^1.19.10",
@@ -33,6 +36,11 @@
     "deadcode:strict": "knip",
     "format": "biome format --write .",
     "prepare": "husky",
+    "setup": "bun apps/cli/src/index.ts setup",
+    "doctor": "bun apps/cli/src/index.ts doctor",
+    "logs": "bun apps/cli/src/index.ts logs",
+    "service:install": "bun apps/cli/src/index.ts service install",
+    "service:uninstall": "bun apps/cli/src/index.ts service uninstall",
     "serve": "bun apps/cli/src/index.ts serve",
     "speak": "bun apps/cli/src/index.ts speak",
     "transcribe": "bun apps/cli/src/index.ts transcribe",
