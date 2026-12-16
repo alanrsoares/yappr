@@ -52,7 +52,9 @@ yappr setup
 4. Runs `yappr doctor`.
 
 Every step is safe to repeat. Run `yappr setup` again after you change
-`tts_backend` or `stt_backend`, or after you move the repo.
+`tts_backend` or `stt_backend`, or after you move the repo. After a move, first
+run `(cd apps/cli && bun link)` from the new location: the link points at the
+old checkout.
 
 The first start downloads the Kokoro and Whisper models (about 810MB) into
 the Hugging Face cache. Watch it with `yappr logs`. See
