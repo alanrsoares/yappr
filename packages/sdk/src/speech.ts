@@ -121,4 +121,5 @@ export function createSpeechClient(
   };
 }
 
+export type { HealthResponse };
 export type SpeechClient = ReturnType<typeof createSpeechClient>;

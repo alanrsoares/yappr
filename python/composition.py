@@ -23,31 +23,34 @@ import time
 from typing import TYPE_CHECKING
 
 from narration import Lexicon, Narration
+from result import Err, Ok
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from config import Settings
     from ports import SttEngine, TtsEngine
+    from result import Result
 
 _log = logging.getLogger(__name__)
 
 
-def build_tts(settings: Settings) -> TtsEngine | None:
+def build_tts(settings: Settings) -> Result[TtsEngine, Exception]:
     backend = settings.tts_backend.strip().lower()
     loader = _TTS_LOADERS.get(backend)
     if loader is None:
-        _log.error("Unknown YAPPR_TTS_BACKEND=%r; expected %s", backend, "|".join(_TTS_LOADERS))
-        return None
+        msg = f"Unknown YAPPR_TTS_BACKEND={backend!r}; expected {'|'.join(_TTS_LOADERS)}"
+        _log.error("%s", msg)
+        return Err(ValueError(msg))
     try:
         _log.info("Loading TTS backend %r…", backend)
         start = time.perf_counter()
         engine = loader(settings)
         _log.info("TTS backend %r ready (%.1fs).", backend, time.perf_counter() - start)
-    except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
+    except Exception as exc:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception("Failed to load TTS backend %r", backend)
-        return None
-    return engine
+        return Err(exc)
+    return Ok(engine)
 
 
 def _load_kokoro(_settings: Settings) -> TtsEngine:
@@ -98,21 +101,22 @@ def build_narration(settings: Settings) -> Narration:
     )
 
 
-def build_stt(settings: Settings) -> SttEngine | None:
+def build_stt(settings: Settings) -> Result[SttEngine, Exception]:
     backend = settings.stt_backend.strip().lower()
     loader = _STT_LOADERS.get(backend)
     if loader is None:
-        _log.error("Unknown YAPPR_STT_BACKEND=%r; expected %s", backend, "|".join(_STT_LOADERS))
-        return None
+        msg = f"Unknown YAPPR_STT_BACKEND={backend!r}; expected {'|'.join(_STT_LOADERS)}"
+        _log.error("%s", msg)
+        return Err(ValueError(msg))
     try:
         _log.info("Loading STT backend %r…", backend)
         start = time.perf_counter()
         engine = loader(settings)
         _log.info("STT backend %r ready (%.1fs).", backend, time.perf_counter() - start)
-    except Exception:  # noqa: BLE001 — boundary: any load failure degrades to 503
+    except Exception as exc:  # noqa: BLE001 — boundary: any load failure degrades to 503
         _log.exception("Failed to load STT backend %r; STT disabled.", backend)
-        return None
-    return engine
+        return Err(exc)
+    return Ok(engine)
 
 
 def _load_whisper(settings: Settings) -> SttEngine:

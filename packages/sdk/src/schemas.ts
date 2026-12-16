@@ -42,6 +42,8 @@ export const HealthResponseSchema = z.object({
   stt: z.string().describe("ready or unavailable"),
   tts_backend: z.string().nullish(),
   stt_backend: z.string().nullish(),
+  tts_error: z.string().nullish(),
+  stt_error: z.string().nullish(),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 

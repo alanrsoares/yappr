@@ -34,7 +34,7 @@ from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
 from config import load_settings
 from narration import Narration
 from ports import SttEngine, TtsEngine, VoiceReference
-from result import Err
+from result import Err, Ok
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -47,6 +47,11 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 _log = logging.getLogger(__name__)
 
 
+def _format_load_error(exc: Exception) -> str:
+    detail = str(exc).strip()
+    return f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
@@ -55,10 +60,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.test:
         app.state.tts = None
         app.state.stt = None
+        app.state.tts_error = None
+        app.state.stt_error = None
         yield
         return
-    app.state.tts = composition.build_tts(settings)
-    app.state.stt = composition.build_stt(settings)
+    tts_res = composition.build_tts(settings)
+    app.state.tts = tts_res.value if isinstance(tts_res, Ok) else None
+    app.state.tts_error = None if isinstance(tts_res, Ok) else _format_load_error(tts_res.error)
+    stt_res = composition.build_stt(settings)
+    app.state.stt = stt_res.value if isinstance(stt_res, Ok) else None
+    app.state.stt_error = None if isinstance(stt_res, Ok) else _format_load_error(stt_res.error)
     if app.state.tts is not None:
         # Warm-up on the loop thread (see /synthesize): the first real request skips
         # one-time compile/shader setup. A failure only logs; the routes report it.
@@ -230,6 +241,14 @@ class HealthResponse(BaseModel):
             "TTS is unavailable. Apps render controls conditionally off these."
         ),
     )
+    tts_error: str | None = Field(
+        default=None,
+        description="Reason the TTS engine failed to load; ``null`` when ready.",
+    )
+    stt_error: str | None = Field(
+        default=None,
+        description="Reason the STT engine failed to load; ``null`` when ready.",
+    )
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -238,6 +257,8 @@ def get_health(request: Request) -> HealthResponse:
     and the active TTS adapter's capability metaconfig."""
     tts: TtsEngine | None = getattr(request.app.state, "tts", None)
     stt: SttEngine | None = getattr(request.app.state, "stt", None)
+    tts_error: str | None = getattr(request.app.state, "tts_error", None)
+    stt_error: str | None = getattr(request.app.state, "stt_error", None)
     return HealthResponse(
         tts="ready" if tts is not None else "unavailable",
         stt="ready" if stt is not None else "unavailable",
@@ -252,6 +273,8 @@ def get_health(request: Request) -> HealthResponse:
             if tts is not None
             else None
         ),
+        tts_error=None if tts is not None else tts_error,
+        stt_error=None if stt is not None else stt_error,
     )
 
 

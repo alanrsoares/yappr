@@ -500,6 +500,30 @@
               }
             ],
             "description": "Capability metaconfig of the active TTS adapter; ``null`` when TTS is unavailable. Apps render controls conditionally off these."
+          },
+          "tts_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts Error",
+            "description": "Reason the TTS engine failed to load; ``null`` when ready."
+          },
+          "stt_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stt Error",
+            "description": "Reason the STT engine failed to load; ``null`` when ready."
           }
         },
         "type": "object",

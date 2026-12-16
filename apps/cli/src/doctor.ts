@@ -1,0 +1,377 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isErr } from "@onrails/result";
+import {
+  type ConfigFile,
+  configFilePath,
+  loadConfig,
+  requiredPythonExtras,
+  resolveApiKey,
+  resolveServerUrl,
+} from "@yappr/sdk/config";
+import { resolveMcpConfigPath } from "@yappr/sdk/paths";
+import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
+import { bold, cyan, dim, green, red, yellow } from "./paint.js";
+import { LABEL, type ServicePaths } from "./service.js";
+
+/** fail: yappr is broken here. warn: an optional part (mic, service, ollama…) is off. */
+type Status = "ok" | "warn" | "fail" | "skip";
+
+interface Verdict {
+  readonly status: Status;
+  readonly detail: string;
+  /** One command or step that clears it. */
+  readonly fix?: string;
+}
+
+export interface Check {
+  readonly id: string;
+  readonly run: () => Verdict | Promise<Verdict>;
+}
+
+export type Outcome = Verdict & { readonly id: string };
+
+const ok = (detail: string): Verdict => ({ status: "ok", detail });
+const skip = (detail: string): Verdict => ({ status: "skip", detail });
+const warn = (detail: string, fix: string): Verdict => ({
+  status: "warn",
+  detail,
+  fix,
+});
+const fail = (detail: string, fix: string): Verdict => ({
+  status: "fail",
+  detail,
+  fix,
+});
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434";
+
+/** Importable module(s) proving each optional Python extra is installed (any match suffices). */
+const EXTRA_MODULES: Readonly<Record<string, readonly string[]>> = {
+  mlx: ["mlx_audio"],
+  pocket: ["pocket_tts"],
+  parakeet: ["parakeet_mlx", "onnx_asr"],
+};
+
+export interface DoctorEnv {
+  readonly platform: NodeJS.Platform;
+  readonly paths: ServicePaths;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly which: (bin: string) => string | null;
+  readonly exists: (p: string) => boolean;
+  readonly readFile: (p: string) => string;
+  readonly configPath: string;
+  readonly mcpPath: string;
+  readonly loadConfig: () => Promise<
+    { ok: true; value: ConfigFile } | { ok: false; message: string }
+  >;
+  readonly checkHealth: (
+    url: string,
+    apiKey?: string,
+  ) => Promise<
+    { ok: true; value: HealthResponse } | { ok: false; message: string }
+  >;
+  readonly checkLaunchctl: (target: string, label: string) => boolean;
+  readonly checkOllama: (host: string) => Promise<boolean>;
+  readonly hasPythonModule: (venv: string, module: string) => boolean;
+}
+
+function readOr(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+export function doctorEnv(paths: ServicePaths): DoctorEnv {
+  return {
+    platform: process.platform,
+    paths,
+    env: Bun.env,
+    which: (bin) => Bun.which(bin),
+    exists: (p) => existsSync(p),
+    readFile: readOr,
+    configPath: configFilePath(),
+    mcpPath: resolveMcpConfigPath(),
+    loadConfig: async () => {
+      const r = await loadConfig();
+      return isErr(r)
+        ? { ok: false, message: r.error.message }
+        : { ok: true, value: r.value };
+    },
+    checkHealth: async (url, apiKey) => {
+      const r = await createSpeechClient(url, { apiKey }).health();
+      return isErr(r)
+        ? { ok: false, message: r.error.message }
+        : { ok: true, value: r.value };
+    },
+    checkLaunchctl: (target, label) =>
+      Bun.spawnSync(["launchctl", "print", `${target}/${label}`]).exitCode ===
+      0,
+    checkOllama: async (host) => {
+      try {
+        const res = await fetch(`${host.replace(/\/+$/, "")}/api/tags`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    hasPythonModule: (venv, module) =>
+      Bun.spawnSync([
+        join(venv, "bin/python"),
+        "-c",
+        "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)",
+        module,
+      ]).exitCode === 0,
+  };
+}
+
+/** Extract `<key>k</key><string>v</string>` from a launchd plist. */
+export function plistValue(plist: string, key: string): string | undefined {
+  const m = plist.match(
+    new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`),
+  );
+  return m?.[1]
+    ?.replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function serverFix(url: string, platform: NodeJS.Platform): string {
+  try {
+    if (LOCAL_HOSTS.has(new URL(url).hostname)) {
+      return platform === "darwin" ? "yappr setup" : "yappr serve";
+    }
+  } catch {
+    // invalid URL handled below
+  }
+  return "check YAPPR_SERVER_URL or [cli] server in config.toml";
+}
+
+export function checks(env: DoctorEnv): readonly Check[] {
+  const loaded = env.loadConfig();
+
+  return [
+    {
+      id: "uv",
+      run: () => {
+        const bin = env.which("uv");
+        return bin ? ok(bin) : fail("uv not found on PATH", "brew install uv");
+      },
+    },
+    {
+      id: "python",
+      run: async () => {
+        const venv = join(env.paths.repo, "python/.venv");
+        if (!env.exists(venv)) {
+          return fail("python/.venv missing", "yappr setup");
+        }
+        const cfg = await loaded;
+        const extras = requiredPythonExtras(
+          env.env,
+          cfg.ok ? cfg.value : { cli: {} },
+        );
+        const missing = extras.filter((extra) => {
+          const mods = EXTRA_MODULES[extra] ?? [];
+          return (
+            mods.length > 0 && !mods.some((m) => env.hasPythonModule(venv, m))
+          );
+        });
+        if (missing.length > 0) {
+          return fail(
+            `${venv} (missing extra: ${missing.join(", ")})`,
+            "yappr setup",
+          );
+        }
+        return ok(
+          extras.length === 0 ? venv : `${venv} (extras: ${extras.join(", ")})`,
+        );
+      },
+    },
+    {
+      id: "ffmpeg",
+      run: () => {
+        const bin = env.which("ffmpeg");
+        return bin
+          ? ok(bin)
+          : warn(
+              "ffmpeg not found (needed for transcribe, voice, scribe)",
+              "brew install ffmpeg",
+            );
+      },
+    },
+    {
+      id: "audio",
+      run: () => {
+        const player = env.platform === "darwin" ? "afplay" : "aplay";
+        const bin = env.which(player);
+        return bin
+          ? ok(bin)
+          : warn(
+              `${player} not found (needed for speak, voice)`,
+              `install ${player}`,
+            );
+      },
+    },
+    {
+      id: "config",
+      run: async () => {
+        const cfg = await loaded;
+        if (!cfg.ok) return fail(cfg.message, `fix ${env.configPath}`);
+        return env.exists(env.configPath)
+          ? ok(env.configPath)
+          : ok(`defaults (no ${env.configPath})`);
+      },
+    },
+    {
+      id: "service",
+      run: () => {
+        if (env.platform !== "darwin") return skip("macOS LaunchAgent only");
+        if (!env.exists(env.paths.plist)) {
+          return warn(
+            "LaunchAgent not installed (run `yappr serve` or install service)",
+            "yappr service install",
+          );
+        }
+        const raw = env.readFile(env.paths.plist);
+        const wd = plistValue(raw, "WorkingDirectory");
+        if (wd && wd !== env.paths.repo) {
+          return fail(
+            `plist points to ${wd}, expected ${env.paths.repo}`,
+            "yappr service install",
+          );
+        }
+        return env.checkLaunchctl(env.paths.target, LABEL)
+          ? ok(`${LABEL} loaded (${env.paths.plist})`)
+          : fail(
+              `${LABEL} plist exists but is not loaded`,
+              "yappr service install",
+            );
+      },
+    },
+    {
+      id: "server",
+      run: async () => {
+        const cfg = await loaded;
+        const file: ConfigFile = cfg.ok ? cfg.value : { cli: {} };
+        const resolved = resolveServerUrl(env.env.YAPPR_SERVER_URL, file.cli);
+        if (isErr(resolved)) {
+          return fail(resolved.error.message, "fix YAPPR_SERVER_URL");
+        }
+        const url = resolved.value;
+        const apiKey = resolveApiKey(env.env.YAPPR_API_KEY, file);
+        const health = await env.checkHealth(url, apiKey);
+        if (!health.ok) {
+          return fail(health.message, serverFix(url, env.platform));
+        }
+        const { tts, stt, tts_backend, stt_backend, tts_error, stt_error } =
+          health.value;
+        const summary = `${url} (tts: ${tts_backend ?? tts}, stt: ${stt_backend ?? stt})`;
+        if (tts !== "ready" || stt !== "ready") {
+          const errors = [
+            tts !== "ready" && tts_error ? `tts: ${tts_error}` : undefined,
+            stt !== "ready" && stt_error ? `stt: ${stt_error}` : undefined,
+          ].filter((e): e is string => e !== undefined);
+          return warn(
+            errors.length > 0
+              ? `${summary} — ${errors.join("; ")}`
+              : `${summary} — engine not ready`,
+            "yappr logs",
+          );
+        }
+        return ok(summary);
+      },
+    },
+    {
+      id: "ollama",
+      run: async () => {
+        const cfg = await loaded;
+        const provider = cfg.ok ? cfg.value.cli.provider : undefined;
+        if (provider === "openrouter") return skip("using openrouter");
+        const host = env.env.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
+        return (await env.checkOllama(host))
+          ? ok(host)
+          : warn(
+              `no Ollama at ${host} (needed for chat, voice, scribe)`,
+              "ollama serve",
+            );
+      },
+    },
+    {
+      id: "mcp",
+      run: () =>
+        env.exists(env.mcpPath) ? ok(env.mcpPath) : skip("no mcp.json"),
+    },
+  ];
+}
+
+async function settle(check: Check): Promise<Outcome> {
+  try {
+    return { id: check.id, ...(await check.run()) };
+  } catch (e) {
+    return {
+      id: check.id,
+      ...fail(e instanceof Error ? e.message : String(e), "report this"),
+    };
+  }
+}
+
+export const runChecks = (list: readonly Check[]) =>
+  Promise.all(list.map(settle));
+
+const MARK: Readonly<Record<Status, string>> = {
+  ok: green("✓"),
+  warn: yellow("!"),
+  fail: red("✗"),
+  skip: dim("–"),
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Each distinct fix once, with the checks it clears. */
+function steps(list: readonly Outcome[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const o of list) {
+    if (o.fix !== undefined) by.set(o.fix, [...(by.get(o.fix) ?? []), o.id]);
+  }
+  return [...by].map(([fix, ids]) => `${fix}  ${dim(`(${ids.join(", ")})`)}`);
+}
+
+const numbered = (title: string, list: readonly string[]) =>
+  list.length === 0
+    ? []
+    : ["", bold(title), ...list.map((s, i) => cyan(`  ${i + 1}. `) + s)];
+
+/**
+ * One line per check, skipped checks folded into one, then a verdict and the fixes in order:
+ * failures first, then warnings. Same input, same text.
+ */
+export function report(outcomes: readonly Outcome[]): string {
+  const shown = outcomes.filter((o) => o.status !== "skip");
+  const skipped = outcomes.filter((o) => o.status === "skip").map((o) => o.id);
+  const width = Math.max(0, ...shown.map((o) => o.id.length)) + 2;
+  const count = (s: Status) => outcomes.filter((o) => o.status === s).length;
+  const failed = outcomes.filter((o) => o.status === "fail");
+  const required = steps(failed);
+  const recommended = steps(outcomes.filter((o) => o.status === "warn")).filter(
+    (s) => !required.includes(s),
+  );
+  return [
+    ...shown.map((o) => `  ${MARK[o.status]} ${o.id.padEnd(width)}${o.detail}`),
+    ...(skipped.length === 0
+      ? []
+      : [dim(`  – skipped: ${skipped.join(", ")}`)]),
+    "",
+    `${failed.length === 0 ? green(bold("Healthy")) : red(bold("Blocked"))} — ${count("ok")} ok · ${plural(count("warn"), "warning")} · ${failed.length} failed`,
+    ...numbered("Next steps:", required),
+    ...numbered("Recommended:", recommended),
+  ].join("\n");
+}
+
+/** Exit status: 1 when any check failed; warnings are optional parts. */
+export const exitCode = (outcomes: readonly Outcome[]) =>
+  outcomes.some((o) => o.status === "fail") ? 1 : 0;
