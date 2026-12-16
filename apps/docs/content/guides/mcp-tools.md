@@ -50,13 +50,13 @@ The model has to support tool calling. With Ollama, `qwen2.5` works well:
 
 ```sh
 ollama pull qwen2.5:14b
-bun run chat -- "List the files in my notes folder" --model qwen2.5:14b
+yappr chat "List the files in my notes folder" --model qwen2.5:14b
 ```
 
 ## 3. Talk to it
 
 ```sh
-bun run voice -- --model qwen2.5:14b
+yappr voice --model qwen2.5:14b
 ```
 
 Servers that fail to connect print `MCP <name>: <error>` on stderr. The rest

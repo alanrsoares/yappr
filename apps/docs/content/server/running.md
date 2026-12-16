@@ -15,11 +15,27 @@ startup, logging progress with timings. Every CLI command except `chat` and
 {{ <figure name="server-layers" caption="Routes call ports; settings pick the adapters." /> }}
 
 ```sh
-yappr serve                         # from any folder, once yappr is linked
-bun run serve                       # from the repo root
+yappr serve                         # foreground, from any folder
 # or, inside python/
 uv run python server.py
 ```
+
+## As a background service
+
+On macOS, `yappr setup` installs the server as a LaunchAgent
+(`local.yappr`). It starts at login and restarts if it exits.
+
+```sh
+yappr service install     # write the plist and (re)start the server
+yappr service uninstall   # stop it and remove the agent
+yappr logs                # follow ~/.yappr/yappr.log
+yappr doctor              # confirm it is loaded and /health is ready
+```
+
+launchd does not inherit your shell environment. Put server settings in
+`~/.config/yappr/config.toml` or the repo's `.env`, not in shell exports.
+`service install` refuses to bind off loopback unless `api_key` is set
+there.
 
 It binds to loopback by default. `host` and `port` (`YAPPR_HOST`,
 `YAPPR_PORT`) change the bind address.
@@ -160,6 +176,9 @@ on first start into `/root/.cache`; keep it on a volume. The image sets
 `YAPPR_HOST=0.0.0.0`, so set an API key.
 
 ## Checking it is up
+
+`yappr doctor` checks the server along with the rest of your setup. To probe
+it directly:
 
 ```sh
 curl -s http://127.0.0.1:8000/health

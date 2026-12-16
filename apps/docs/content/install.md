@@ -1,6 +1,6 @@
 +++
 title = "Install"
-description = "Install the prerequisites, set up the repo, start the server and Ollama, and say your first words."
+description = "Install the prerequisites, run yappr setup, check it with yappr doctor, and say your first words."
 weight = 1
 +++
 
@@ -23,44 +23,53 @@ brew install sox ffmpeg espeak-ng ollama
 On Linux, install `ffmpeg`, `espeak-ng`, `pulseaudio-utils` (`pactl`) and
 `alsa-utils` (`aplay`).
 
-## Set up the repo
+## Install the CLI
 
 ```sh
 git clone https://github.com/alanrsoares/yappr.git
 cd yappr
-./setup.sh
-```
-
-`setup.sh` installs the JS dependencies with Bun and the Python dependencies
-with `uv sync`. To do it by hand:
-
-```sh
 bun install
-cd python && uv sync --extra dev
+(cd apps/cli && bun link)
 ```
 
-## Put `yappr` on your PATH
+`bun link` puts the `yappr` command in `~/.bun/bin`, so it works from any
+folder. Run `yappr` with no command in a terminal for a menu of everything
+below.
+
+## Run `yappr setup`
 
 ```sh
-cd apps/cli && bun link
+yappr setup
 ```
 
-This links the `yappr` command into `~/.bun/bin`. Then `yappr speak "hi"`
-works from any folder, and it is the same as `bun run speak -- "hi"` from
-the repo root.
+`setup` does four things, in order:
 
-## Start the inference server
+1. Runs `bun install`.
+2. Runs `uv sync` in `python/`, with the extras your config needs (for
+   example `qwen3` or `parakeet`).
+3. On macOS, installs the server as a background LaunchAgent and waits up to
+   30 s for `/health`. On Linux it skips this step: use `yappr serve`.
+4. Runs `yappr doctor`.
 
-The server handles all TTS and STT requests. Keep it running in its own
-terminal:
+Every step is safe to repeat. Run `yappr setup` again after you change
+`tts_backend` or `stt_backend`, or after you move the repo.
+
+The first start downloads the Kokoro and Whisper models (about 810MB) into
+the Hugging Face cache. Watch it with `yappr logs`. See
+[Running the server](@/server/running.md) for model choices and Apple
+Silicon tuning.
+
+## Check it with `yappr doctor`
 
 ```sh
-bun run serve    # or: yappr serve
+yappr doctor           # human-readable report
+yappr doctor --json    # machine-readable; exits 1 when a check fails
 ```
 
-The first run downloads the Kokoro and Whisper models (about 810MB) into the
-Hugging Face cache. See [Running the server](@/server/running.md) for model
-choices and Apple Silicon tuning.
+`doctor` checks `uv`, the Python env and its extras, `ffmpeg`, the audio
+player, `config.toml`, the LaunchAgent, the server's `/health` (including
+engine load errors), Ollama, and `mcp.json`. Each problem comes with the
+command that fixes it.
 
 ## Start Ollama
 
@@ -76,9 +85,19 @@ ollama pull qwen2.5:14b
 ## Try it
 
 ```sh
-bun run speak -- "Hello from your terminal."
-bun run voice -- --model qwen2.5:14b --voice af_sky
+yappr speak "Hello from your terminal."
+yappr voice --model qwen2.5:14b --voice af_sky
 ```
+
+## Manage the server
+
+| Command                    | What it does                                   |
+| :------------------------- | :--------------------------------------------- |
+| `yappr serve`              | Run the server in the foreground (any OS).     |
+| `yappr service install`    | (Re)start the macOS LaunchAgent.               |
+| `yappr service uninstall`  | Stop it and remove the LaunchAgent.            |
+| `yappr logs`               | Follow the service log (`~/.yappr/yappr.log`). |
+| `yappr logs -n 50 --no-follow` | Print the last 50 lines and exit.          |
 
 Next: set your defaults in [Configuration](@/configuration.md), or browse the
 [commands](@/commands/_index.md).

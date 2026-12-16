@@ -5,8 +5,8 @@ weight = 4
 
 [extra]
 icon = "voice"
-example = "bun run voice -- --model qwen2.5:14b --voice af_sky"
-usage = "bun run voice [-- --voice <id>] [--speed <n>] [--provider <p>] [--model <id>] [--device <id>]"
+example = "yappr voice --model qwen2.5:14b --voice af_sky"
+usage = "yappr voice [--voice <id>] [--speed <n>] [--provider <p>] [--model <id>] [--device <id>]"
 +++
 
 `voice` is a spoken conversation with an LLM. Each turn:
@@ -25,7 +25,7 @@ The conversation keeps its context until you quit with **Ctrl+D**.
 {{ <figure name="voice-loop" caption="One turn of the voice loop." /> }}
 
 ```sh
-bun run voice -- --model qwen2.5:14b --voice af_sky
+yappr voice --model qwen2.5:14b --voice af_sky
 ```
 
 It needs both the [server](@/server/running.md) and a chat provider (Ollama

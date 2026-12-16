@@ -23,7 +23,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 Bun workspaces:
 
-- `apps/cli/` — headless CLI: `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
+- `apps/cli/` — headless CLI: `setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
 - `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP tools, MCP path cascade.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
 - `python/` — FastAPI inference server, with a `Dockerfile` for a CPU image.
@@ -48,38 +48,38 @@ Bun workspaces:
 ```bash
 git clone https://github.com/alanrsoares/yappr.git
 cd yappr
-
-./setup.sh
-```
-
-The setup script installs JS deps with Bun and Python deps with `uv sync`.
-
-To put `yappr` on your PATH (links it into `~/.bun/bin`):
-
-```bash
-cd apps/cli && bun link
-```
-
-Then `yappr speak "hi"` works from any folder, the same as `bun run speak -- "hi"` from the repo root.
-
-### Manual install
-
-```bash
 bun install
-cd python && uv sync --extra dev
+(cd apps/cli && bun link)   # puts `yappr` on your PATH (~/.bun/bin)
+
+yappr setup
 ```
+
+`yappr setup` syncs the Python env (with the extras your configured TTS/STT backends need), installs the server as a macOS LaunchAgent, waits for `/health`, and runs `yappr doctor`. Every step is idempotent: run it again after changing backends or moving the repo. On Linux it skips the LaunchAgent; use `yappr serve`.
+
+Run `yappr` with no command in a terminal for a menu of the commands below.
+
+### Check and manage the install
+
+```bash
+yappr doctor              # check every requirement; --json for machines, exits 1 on failure
+yappr logs                # follow the service log (~/.yappr/yappr.log); -n 50 --no-follow to print and exit
+yappr service install     # (re)start the LaunchAgent
+yappr service uninstall   # stop it and remove the agent
+```
+
+The LaunchAgent does not inherit your shell env: put server settings (`api_key`, `host`, backends) in `~/.config/yappr/config.toml` or the repo's `.env`.
 
 ## Usage
 
 ### 1. Start the Inference Server
 
-The server must be running in a separate terminal to handle TTS and STT requests.
+On macOS, `yappr setup` already runs the server in the background. Elsewhere, or to watch it in a terminal:
 
 ```bash
-bun run serve    # or: yappr serve
+yappr serve
 ```
 
-The first run downloads the Kokoro and Whisper models (about 810MB).
+The first run downloads the Kokoro and Whisper models (about 810MB). Follow progress with `yappr logs`.
 
 The server listens on `127.0.0.1:8000`. To serve your LAN, set `YAPPR_HOST` and `YAPPR_API_KEY`. To run it in a container, see `python/README.md`.
 
@@ -97,17 +97,17 @@ ollama pull qwen2.5:14b
 Talk to a local LLM and hear the reply. Press Enter to start recording. A pause of 1.2 s after you speak ends your turn, or press Enter again. Ctrl+D quits. The conversation keeps its context until you quit.
 
 ```bash
-bun run voice -- --model qwen2.5:14b --voice af_sky
+yappr voice --model qwen2.5:14b --voice af_sky
 ```
 
 ### 4. One-shot commands
 
 ```bash
-bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
-bun run transcribe                 # record until Enter, print the text
-bun run chat -- "What is the capital of France?" --model qwen2.5:14b
-bun run voices                     # * marks the default voice
-bun run devices                    # list mic ids for --device
+yappr speak "Hello from your terminal." --voice af_sky --speed 1.1
+yappr transcribe                 # record until Enter, print the text
+yappr chat "What is the capital of France?" --model qwen2.5:14b
+yappr voices                     # * marks the default voice
+yappr devices                    # list mic ids for --device
 ```
 
 Piped stdin works too: `speak` reads it when no text is given, and `chat` adds it after the prompt: `git diff | yappr chat "review this" | yappr speak`.
@@ -119,10 +119,10 @@ Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--devic
 `scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools.
 
 ```bash
-bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b
+yappr scribe --device 0 --out notes.md --model qwen2.5:14b
 ```
 
-To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `bun run devices` to `--device`.
+To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `yappr devices` to `--device`.
 
 ### 6. ElevenLabs-compatible API
 

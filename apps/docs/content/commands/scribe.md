@@ -5,8 +5,8 @@ weight = 5
 
 [extra]
 icon = "scribe"
-example = "bun run scribe -- --device 0 --out notes.md"
-usage = "bun run scribe [-- --device <id>] [--out <file>] [--provider <p>] [--model <id>]"
+example = "yappr scribe --device 0 --out notes.md"
+usage = "yappr scribe [--device <id>] [--out <file>] [--provider <p>] [--model <id>]"
 +++
 
 `scribe` records in gapless 30-second chunks and appends each chunk's
@@ -19,7 +19,7 @@ gets no summary.
 {{ <figure name="scribe-timeline" caption="Chunks land in the notes as they finish; Enter adds the summary if there is a transcript." /> }}
 
 ```sh
-bun run scribe -- --device 0 --out notes.md --model qwen2.5:14b
+yappr scribe --device 0 --out notes.md --model qwen2.5:14b
 ```
 
 ## Flags

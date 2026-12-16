@@ -5,8 +5,8 @@ weight = 6
 
 [extra]
 icon = "voices-devices"
-example = "bun run voices"
-usage = "bun run voices\nbun run devices"
+example = "yappr voices"
+usage = "yappr voices\nyappr devices"
 +++
 
 ## voices
@@ -15,7 +15,7 @@ Lists the voice ids of the active TTS engine, one per line. `*` marks the
 default voice. Needs the server.
 
 ```text
-$ bun run voices
+$ yappr voices
 af_aoede *
 af_heart
 af_sky
@@ -33,7 +33,7 @@ Lists audio input devices as `<id>  <name>`. Pass the id to `--device` on
 `transcribe`, `voice` and `scribe`, or set `device` in the `[cli]` table.
 
 ```text
-$ bun run devices
+$ yappr devices
 0  MacBook Pro Microphone
 1  Aggregate Device
 ```

@@ -34,7 +34,7 @@ Open **Audio MIDI Setup** and add:
 ## 3. Find the aggregate device id
 
 ```sh
-bun run devices
+yappr devices
 ```
 
 ```text
@@ -46,7 +46,7 @@ bun run devices
 ## 4. Record
 
 ```sh
-bun run scribe -- --device 2 --out standup.md --model qwen2.5:14b
+yappr scribe --device 2 --out standup.md --model qwen2.5:14b
 ```
 
 Transcript lines appear in `standup.md` every 30 seconds. Press **Enter** when
@@ -62,4 +62,4 @@ device = "2"
 ```
 
 Device ids can change when you plug hardware in or out, so check
-`bun run devices` if the recording is silent.
+`yappr devices` if the recording is silent.

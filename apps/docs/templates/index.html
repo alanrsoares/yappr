@@ -82,10 +82,10 @@
     </div>
     <pre><code>brew install sox ffmpeg espeak-ng ollama
 git clone https://github.com/alanrsoares/yappr.git && cd yappr
-./setup.sh
+bun install &amp;&amp; (cd apps/cli &amp;&amp; bun link)
 
-bun run serve                       # terminal 1: TTS + STT server on :8000
-bun run speak -- "Hello from yappr" # terminal 2</code></pre>
+yappr setup                  # Python env, background server, health check
+yappr speak "Hello from yappr"</code></pre>
     <p class="install-links">
       Full steps in <a href="{{ get_url(path='install/') }}">Install</a> &middot;
       Machine-readable docs for agents: <a href="{{ get_url(path='llms.txt') }}"><code>llms.txt</code></a> &amp; <a href="{{ get_url(path='llms-full.txt') }}"><code>llms-full.txt</code></a>

@@ -5,8 +5,8 @@ weight = 2
 
 [extra]
 icon = "transcribe"
-example = "bun run transcribe -- --device 0"
-usage = "bun run transcribe [-- --device <id>]"
+example = "yappr transcribe --device 0"
+usage = "yappr transcribe [--device <id>]"
 +++
 
 `transcribe` records from the mic, stops when you press Enter, sends the
@@ -14,7 +14,7 @@ audio to `POST /transcribe` and prints the text to stdout. The recording
 prompt goes to stderr, so only the transcript is piped:
 
 ```sh
-bun run transcribe | pbcopy
+yappr transcribe | pbcopy
 ```
 
 ## Flags

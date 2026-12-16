@@ -5,16 +5,16 @@ weight = 3
 
 [extra]
 icon = "chat"
-example = "bun run chat -- \"What is the capital of France?\""
-usage = "bun run chat -- \"prompt\" [--provider ollama|openrouter] [--model <id>]"
+example = "yappr chat \"What is the capital of France?\""
+usage = "yappr chat \"prompt\" [--provider ollama|openrouter] [--model <id>]"
 +++
 
 `chat` sends one prompt to a chat model and streams the reply to stdout. It
 does not need the speech server.
 
 ```sh
-bun run chat -- "What is the capital of France?" --model qwen2.5:14b
-OPENROUTER_API_KEY=… bun run chat -- "Summarise RFC 9110" \
+yappr chat "What is the capital of France?" --model qwen2.5:14b
+OPENROUTER_API_KEY=… yappr chat "Summarise RFC 9110" \
   --provider openrouter --model <openrouter-model-id>
 ```
 
