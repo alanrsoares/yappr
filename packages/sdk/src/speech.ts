@@ -77,9 +77,14 @@ export function createSpeechClient(
   };
   return {
     /** Engine status and the loaded backends. */
-    health: (): ResultAsync<HealthResponse, SpeechError> =>
+    health: (options?: {
+      signal?: AbortSignal;
+    }): ResultAsync<HealthResponse, SpeechError> =>
       tryAsync(async () => {
-        const res = await ok(await send("/health"), "Health");
+        const res = await ok(
+          await send("/health", { signal: options?.signal }),
+          "Health",
+        );
         return HealthResponseSchema.parse(await res.json());
       }, toSpeechError),
 

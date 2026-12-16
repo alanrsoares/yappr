@@ -30,6 +30,7 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     env: {},
     which: (bin) => `/opt/homebrew/bin/${bin}`,
     exists: (p) => p === `${repo}/python/.venv` || p === plist,
+    isExecutable: (p) => p === `${repo}/python/.venv/bin/python`,
     readFile: (p) => (p === plist ? plistContent : ""),
     configPath: "/Users/me/.config/yappr/config.toml",
     mcpPath: "/Users/me/.config/yappr/mcp.json",
@@ -86,9 +87,11 @@ describe("doctor", () => {
     const out = report(outcomes);
     expect(out).toContain("Blocked");
     expect(out).toContain("Next steps:");
-    expect(out).toContain("yappr setup  (python, server)");
+    expect(out).toContain("yappr setup  ");
+    expect(out).toContain("(python, server)");
     expect(out).toContain("Recommended:");
-    expect(out).toContain("yappr service install  (service)");
+    expect(out).toContain("yappr service install  ");
+    expect(out).toContain("(service)");
   });
 
   it("skips launchd service on linux", async () => {
@@ -118,6 +121,59 @@ describe("doctor", () => {
     expect(py?.status).toBe("fail");
     expect(py?.detail).toContain("missing extra: mlx");
     expect(py?.fix).toBe("yappr setup");
+  });
+
+  it("fails python check when venv exists but interpreter is missing", async () => {
+    const outcomes = await runChecks(
+      checks(makeEnv({ isExecutable: () => false })),
+    );
+    expect(exitCode(outcomes)).toBe(1);
+    const py = outcomes.find((o) => o.id === "python");
+    expect(py?.status).toBe("fail");
+    expect(py?.detail).toContain("bin/python missing or not executable");
+    expect(py?.fix).toBe("yappr setup");
+  });
+
+  it("checks extras configured in the repository .env", async () => {
+    const repo = "/Users/me/dev/yappr";
+    const outcomes = await runChecks(
+      checks(
+        makeEnv({
+          readFile: (p) =>
+            p === `${repo}/.env` ? "YAPPR_TTS_BACKEND=pocket\n" : "",
+          hasPythonModule: () => false,
+        }),
+      ),
+    );
+    expect(exitCode(outcomes)).toBe(1);
+    const py = outcomes.find((o) => o.id === "python");
+    expect(py?.status).toBe("fail");
+    expect(py?.detail).toContain("missing extra: pocket");
+  });
+
+  it("fails server check when neither speech engine is ready", async () => {
+    const outcomes = await runChecks(
+      checks(
+        makeEnv({
+          checkHealth: async () => ({
+            ok: true,
+            value: {
+              tts: "unavailable",
+              stt: "unavailable",
+              tts_backend: null,
+              stt_backend: null,
+              tts_error: "RuntimeError: tts failed",
+              stt_error: "RuntimeError: stt failed",
+            },
+          }),
+        }),
+      ),
+    );
+    expect(exitCode(outcomes)).toBe(1);
+    const server = outcomes.find((o) => o.id === "server");
+    expect(server?.status).toBe("fail");
+    expect(server?.detail).toContain("tts: RuntimeError: tts failed");
+    expect(server?.detail).toContain("stt: RuntimeError: stt failed");
   });
 
   it("shows engine load error from /health when an engine is unavailable", async () => {

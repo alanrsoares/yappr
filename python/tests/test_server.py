@@ -101,3 +101,33 @@ def test_health_reports_engine_load_error(client: TestClient) -> None:
     finally:
         app.state.tts = prev_tts
         app.state.tts_error = prev_error
+
+
+def test_health_hides_engine_errors_without_api_key(keyed: TestClient) -> None:
+    from server import app
+
+    prev_tts = app.state.tts
+    prev_stt = app.state.stt
+    prev_tts_err = getattr(app.state, "tts_error", None)
+    prev_stt_err = getattr(app.state, "stt_error", None)
+    app.state.tts = None
+    app.state.stt = None
+    app.state.tts_error = "RuntimeError: secret tts path"
+    app.state.stt_error = "RuntimeError: Unable to open '/private/models/whisper/model.bin'"
+    try:
+        unauth = keyed.get("/health").json()
+        assert unauth["tts"] == "unavailable"
+        assert unauth["stt"] == "unavailable"
+        assert unauth["tts_error"] is None
+        assert unauth["stt_error"] is None
+
+        auth = keyed.get("/health", headers={"xi-api-key": "s3cret"}).json()
+        assert auth["tts_error"] == "RuntimeError: secret tts path"
+        assert (
+            auth["stt_error"] == "RuntimeError: Unable to open '/private/models/whisper/model.bin'"
+        )
+    finally:
+        app.state.tts = prev_tts
+        app.state.stt = prev_stt
+        app.state.tts_error = prev_tts_err
+        app.state.stt_error = prev_stt_err
