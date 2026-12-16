@@ -97,6 +97,13 @@ def _presented_key(request: Request) -> str:
     return request.headers.get("xi-api-key", "")
 
 
+def _is_authorized(request: Request) -> bool:
+    key: str | None = getattr(request.app.state, "api_key", None)
+    if not key:
+        return True
+    return hmac.compare_digest(_presented_key(request).encode(), key.encode())
+
+
 @app.middleware("http")
 async def require_api_key(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -106,12 +113,10 @@ async def require_api_key(
     Registered before CORS, so CORS wraps it: preflights pass and a 401 still
     carries the CORS headers a browser needs to read it.
     """
-    key: str | None = getattr(request.app.state, "api_key", None)
     if (
-        key
-        and request.method != "OPTIONS"
+        request.method != "OPTIONS"
         and request.url.path not in _OPEN_PATHS
-        and not hmac.compare_digest(_presented_key(request).encode(), key.encode())
+        and not _is_authorized(request)
     ):
         return JSONResponse(status_code=401, content={"detail": "Invalid or missing API key."})
     return await call_next(request)
@@ -259,6 +264,7 @@ def get_health(request: Request) -> HealthResponse:
     stt: SttEngine | None = getattr(request.app.state, "stt", None)
     tts_error: str | None = getattr(request.app.state, "tts_error", None)
     stt_error: str | None = getattr(request.app.state, "stt_error", None)
+    include_errors = _is_authorized(request)
     return HealthResponse(
         tts="ready" if tts is not None else "unavailable",
         stt="ready" if stt is not None else "unavailable",
@@ -273,8 +279,8 @@ def get_health(request: Request) -> HealthResponse:
             if tts is not None
             else None
         ),
-        tts_error=None if tts is not None else tts_error,
-        stt_error=None if stt is not None else stt_error,
+        tts_error=None if (tts is not None or not include_errors) else tts_error,
+        stt_error=None if (stt is not None or not include_errors) else stt_error,
     )
 
 

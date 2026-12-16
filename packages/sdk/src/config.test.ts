@@ -7,6 +7,8 @@ import { isErr, isOk } from "@onrails/result";
 import {
   cliJsonSchema,
   loadConfig,
+  parseDotEnv,
+  readDotEnv,
   requiredPythonExtras,
   resolveApiKey,
   resolveServerUrl,
@@ -40,10 +42,16 @@ describe("loadConfig", () => {
     });
   });
 
-  it("reads the server's api_key, blank as unset", async () => {
-    const keyed = await loadConfig(await write('api_key = "s3cret"\n'));
-    expect(isOk(keyed) && keyed.value).toEqual({ cli: {}, apiKey: "s3cret" });
-    const blank = await loadConfig(await write('api_key = " "\n'));
+  it("reads the server's api_key and host, blank as unset", async () => {
+    const keyed = await loadConfig(
+      await write('api_key = "s3cret"\nhost = "0.0.0.0"\n'),
+    );
+    expect(isOk(keyed) && keyed.value).toEqual({
+      cli: {},
+      apiKey: "s3cret",
+      host: "0.0.0.0",
+    });
+    const blank = await loadConfig(await write('api_key = " "\nhost = " "\n'));
     expect(isOk(blank) && blank.value).toEqual({ cli: {} });
   });
 
@@ -75,30 +83,74 @@ it("config.schema.json matches CliConfigSchema (bun run config:schema)", async (
   expect(committed.properties.cli).toEqual(cliJsonSchema());
 });
 
+describe("parseDotEnv", () => {
+  it("parses comments, export prefix, quotes, and inline comments", () => {
+    const parsed = parseDotEnv(
+      [
+        "# comment",
+        "YAPPR_TTS_BACKEND=pocket # inline comment",
+        'export YAPPR_API_KEY="s3cret\\nkey"',
+        "YAPPR_HOST='0.0.0.0'",
+        "EMPTY=",
+      ].join("\n"),
+    );
+    expect(parsed).toEqual({
+      YAPPR_TTS_BACKEND: "pocket",
+      YAPPR_API_KEY: "s3cret\nkey",
+      YAPPR_HOST: "0.0.0.0",
+      EMPTY: "",
+    });
+  });
+
+  it("readDotEnv returns {} for missing directory and reads existing .env", async () => {
+    expect(readDotEnv(path.join(dir, "missing-dir"))).toEqual({});
+    const sub = await mkdtemp(path.join(dir, "dotenv-"));
+    await Bun.write(path.join(sub, ".env"), "YAPPR_TTS_BACKEND=pocket\n");
+    expect(readDotEnv(sub)).toEqual({ YAPPR_TTS_BACKEND: "pocket" });
+  });
+});
+
 describe("requiredPythonExtras", () => {
   it.each([
-    ["defaults", {}, { cli: {} }, []],
-    ["qwen3 from config", {}, { cli: {}, ttsBackend: "qwen3" }, ["mlx"]],
+    ["defaults", {}, { cli: {} }, {}, []],
+    ["qwen3 from config", {}, { cli: {}, ttsBackend: "qwen3" }, {}, ["mlx"]],
     [
       "ming + parakeet",
       {},
       { cli: {}, ttsBackend: "ming", sttBackend: "parakeet" },
+      {},
       ["mlx", "parakeet"],
     ],
     [
       "env overrides config",
       { YAPPR_TTS_BACKEND: "kokoro" },
       { cli: {}, ttsBackend: "qwen3" },
+      {},
       [],
     ],
     [
       "pocket from env",
       { YAPPR_TTS_BACKEND: "POCKET" },
       { cli: {} },
+      {},
       ["pocket"],
     ],
-  ])("%s", (_, env, file, expected) => {
-    expect(requiredPythonExtras(env, file)).toEqual(expected);
+    [
+      "dotenv overrides config",
+      {},
+      { cli: {}, ttsBackend: "kokoro" },
+      { YAPPR_TTS_BACKEND: "pocket" },
+      ["pocket"],
+    ],
+    [
+      "env overrides dotenv",
+      { YAPPR_TTS_BACKEND: "kokoro" },
+      { cli: {}, ttsBackend: "qwen3" },
+      { YAPPR_TTS_BACKEND: "pocket" },
+      [],
+    ],
+  ])("%s", (_, env, file, dotenv, expected) => {
+    expect(requiredPythonExtras(env, file, dotenv)).toEqual(expected);
   });
 });
 

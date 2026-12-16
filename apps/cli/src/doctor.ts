@@ -1,10 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isErr } from "@onrails/result";
 import {
   type ConfigFile,
   configFilePath,
   loadConfig,
+  parseDotEnv,
   requiredPythonExtras,
   resolveApiKey,
   resolveServerUrl,
@@ -60,6 +61,7 @@ export interface DoctorEnv {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly which: (bin: string) => string | null;
   readonly exists: (p: string) => boolean;
+  readonly isExecutable: (p: string) => boolean;
   readonly readFile: (p: string) => string;
   readonly configPath: string;
   readonly mcpPath: string;
@@ -77,11 +79,22 @@ export interface DoctorEnv {
   readonly hasPythonModule: (venv: string, module: string) => boolean;
 }
 
+const DOCTOR_HEALTH_TIMEOUT_MS = 3000;
+
 function readOr(path: string): string {
   try {
     return readFileSync(path, "utf8");
   } catch {
     return "";
+  }
+}
+
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -92,6 +105,7 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
     env: Bun.env,
     which: (bin) => Bun.which(bin),
     exists: (p) => existsSync(p),
+    isExecutable: isExecutableFile,
     readFile: readOr,
     configPath: configFilePath(),
     mcpPath: resolveMcpConfigPath(),
@@ -102,7 +116,9 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
         : { ok: true, value: r.value };
     },
     checkHealth: async (url, apiKey) => {
-      const r = await createSpeechClient(url, { apiKey }).health();
+      const r = await createSpeechClient(url, { apiKey }).health({
+        signal: AbortSignal.timeout(DOCTOR_HEALTH_TIMEOUT_MS),
+      });
       return isErr(r)
         ? { ok: false, message: r.error.message }
         : { ok: true, value: r.value };
@@ -170,10 +186,16 @@ export function checks(env: DoctorEnv): readonly Check[] {
         if (!env.exists(venv)) {
           return fail("python/.venv missing", "yappr setup");
         }
+        const python = join(venv, "bin/python");
+        if (!env.isExecutable(python)) {
+          return fail(`${python} missing or not executable`, "yappr setup");
+        }
         const cfg = await loaded;
+        const dotenv = parseDotEnv(env.readFile(join(env.paths.repo, ".env")));
         const extras = requiredPythonExtras(
           env.env,
           cfg.ok ? cfg.value : { cli: {} },
+          dotenv,
         );
         const missing = extras.filter((extra) => {
           const mods = EXTRA_MODULES[extra] ?? [];
@@ -276,12 +298,13 @@ export function checks(env: DoctorEnv): readonly Check[] {
             tts !== "ready" && tts_error ? `tts: ${tts_error}` : undefined,
             stt !== "ready" && stt_error ? `stt: ${stt_error}` : undefined,
           ].filter((e): e is string => e !== undefined);
-          return warn(
+          const detail =
             errors.length > 0
               ? `${summary} — ${errors.join("; ")}`
-              : `${summary} — engine not ready`,
-            "yappr logs",
-          );
+              : `${summary} — engine not ready`;
+          return tts !== "ready" && stt !== "ready"
+            ? fail(detail, "yappr logs")
+            : warn(detail, "yappr logs");
         }
         return ok(summary);
       },

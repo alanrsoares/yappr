@@ -1,5 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { isErr } from "@onrails/result";
+import { type ConfigFile, loadConfig, readDotEnv } from "@yappr/sdk/config";
 import { userHomeDir } from "@yappr/sdk/paths";
 
 /**
@@ -75,27 +77,102 @@ export function servicePath(path: string, home: string): string {
     .join(":");
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+/**
+ * Reject installing a LaunchAgent that binds off loopback without an `api_key`
+ * in `config.toml` or `<repo>/.env` (shell env vars are not inherited by launchd).
+ */
+export function validateServiceAuth(
+  config: ConfigFile,
+  dotenv: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const host = (
+    dotenv.YAPPR_HOST?.trim() ||
+    config.host ||
+    "127.0.0.1"
+  ).toLowerCase();
+  const apiKey = dotenv.YAPPR_API_KEY?.trim() || config.apiKey;
+  if (!LOOPBACK_HOSTS.has(host) && !apiKey) {
+    return `Refusing to install LaunchAgent: host "${host}" is not loopback and no api_key is set in config.toml or .env (shell YAPPR_API_KEY is not inherited by launchd). Set api_key in ~/.config/yappr/config.toml or the repository .env first.`;
+  }
+  return undefined;
+}
+
+interface LaunchctlResult {
+  readonly exitCode: number;
+  readonly stderr: string;
+}
+
+type LaunchctlRunner = (args: readonly string[]) => LaunchctlResult;
+
+const defaultLaunchctl: LaunchctlRunner = (args) => {
+  const res = Bun.spawnSync(["launchctl", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    exitCode: res.exitCode,
+    stderr: new TextDecoder().decode(res.stderr),
+  };
+};
+
+const isServiceAbsent = (res: LaunchctlResult): boolean =>
+  res.exitCode === 113 ||
+  res.exitCode === 3 ||
+  /could not find service|no such process/i.test(res.stderr);
+
+/**
+ * Boot out the LaunchAgent and wait until `launchctl print` confirms it is absent.
+ * "Already absent" succeeds; unexpected probe errors or polling exhaustion fail.
+ */
+export function stopService(
+  target: string,
+  launchctl: LaunchctlRunner = defaultLaunchctl,
+  sleep: (ms: number) => void = Bun.sleepSync,
+): { ok: true } | { ok: false; message: string } {
+  launchctl(["bootout", `${target}/${LABEL}`]);
+  // bootout returns before launchd finishes; an immediate bootstrap fails with "5: Input/output error".
+  for (let i = 0; i < 50; i++) {
+    const probe = launchctl(["print", `${target}/${LABEL}`]);
+    if (isServiceAbsent(probe)) return { ok: true };
+    if (probe.exitCode !== 0) {
+      return {
+        ok: false,
+        message: `launchctl print failed (exit ${probe.exitCode}): ${probe.stderr.trim() || "unknown error"}`,
+      };
+    }
+    if (i < 49) sleep(100);
+  }
+  return {
+    ok: false,
+    message: `Timed out waiting for ${LABEL} to unload.`,
+  };
+}
+
 const run = (cmd: readonly string[]) =>
   Bun.spawnSync([...cmd], { stdout: "inherit", stderr: "inherit" }).exitCode;
 
-// Not running is fine for both commands; launchctl says so on stderr.
-function stop({ target }: ServicePaths) {
-  Bun.spawnSync(["launchctl", "bootout", `${target}/${LABEL}`]);
-  // bootout returns before launchd finishes; an immediate bootstrap fails with "5: Input/output error".
-  for (let i = 0; i < 50; i++) {
-    if (
-      Bun.spawnSync(["launchctl", "print", `${target}/${LABEL}`]).exitCode !== 0
-    )
-      return;
-    Bun.sleepSync(100);
+export async function installService(paths: ServicePaths): Promise<number> {
+  const loaded = await loadConfig();
+  if (isErr(loaded)) {
+    console.error(`Error: ${loaded.error.message}`);
+    return 1;
   }
-}
-
-export function installService(paths: ServicePaths): number {
+  const authErr = validateServiceAuth(loaded.value, readDotEnv(paths.repo));
+  if (authErr) {
+    console.error(`Error: ${authErr}`);
+    return 1;
+  }
   const path = servicePath(process.env.PATH ?? "", paths.home);
   const uv = Bun.which("uv", { PATH: path });
   if (uv === null) {
     console.error("Error: uv not found on PATH. Install uv first.");
+    return 1;
+  }
+  const stopped = stopService(paths.target);
+  if (!stopped.ok) {
+    console.error(`Error: ${stopped.message}`);
     return 1;
   }
   mkdirSync(dirname(paths.log), { recursive: true });
@@ -104,15 +181,22 @@ export function installService(paths: ServicePaths): number {
     paths.plist,
     launchAgent({ uv, repo: paths.repo, path, log: paths.log }),
   );
-  stop(paths);
   if (run(["launchctl", "bootstrap", paths.target, paths.plist]) !== 0)
     return 1;
-  console.log(`yappr service running. Log: ${paths.log}`);
+  console.log(`yappr service registered. Log: ${paths.log}`);
   return 0;
 }
 
-export function uninstallService(paths: ServicePaths): number {
-  stop(paths);
+export function uninstallService(
+  paths: ServicePaths,
+  launchctl: LaunchctlRunner = defaultLaunchctl,
+  sleep: (ms: number) => void = Bun.sleepSync,
+): number {
+  const stopped = stopService(paths.target, launchctl, sleep);
+  if (!stopped.ok) {
+    console.error(`Error: ${stopped.message}`);
+    return 1;
+  }
   rmSync(paths.plist, { force: true });
   console.log("yappr service removed.");
   return 0;

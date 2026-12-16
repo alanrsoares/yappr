@@ -57,6 +57,24 @@ describe("createSpeechClient", () => {
     });
   });
 
+  it("aborts health when the signal times out during response read", async () => {
+    const slow = Bun.serve({
+      port: 0,
+      fetch: () =>
+        new Response(new ReadableStream({ start() {} }), {
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    try {
+      const r = await createSpeechClient(`${slow.url}`).health({
+        signal: AbortSignal.timeout(50),
+      });
+      expect(isErr(r) && r.error.kind).toBe("SpeechError");
+    } finally {
+      await slow.stop(true);
+    }
+  });
+
   it("lists voices with the server default", async () => {
     expect(unwrapOk(await client.listVoices())).toEqual({
       voices: ["af_aoede", "am_adam"],

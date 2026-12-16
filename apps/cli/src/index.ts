@@ -4,6 +4,7 @@ import * as p from "@clack/prompts";
 import { isErr, type ResultAsync } from "@onrails/result";
 import {
   loadConfig,
+  readDotEnv,
   requiredPythonExtras,
   resolveApiKey,
   resolveServerUrl,
@@ -50,13 +51,85 @@ const setExit = (code: number) => {
   process.exitCode = code;
 };
 
+interface RawStringFlags {
+  voice?: string;
+  provider?: string;
+  model?: string;
+  device?: string;
+  out?: string;
+}
+
+const STRING_FLAG_MAP: Readonly<Record<string, keyof RawStringFlags>> = {
+  "-v": "voice",
+  "--voice": "voice",
+  "-d": "device",
+  "--device": "device",
+  "-p": "provider",
+  "--provider": "provider",
+  "-m": "model",
+  "--model": "model",
+  "-o": "out",
+  "--out": "out",
+};
+
+/** Capture raw string option operands before `cac`/`mri` coerces numeric strings (e.g. `007`, `2026`). */
+export function extractStringFlags(args: readonly string[]): RawStringFlags {
+  const out: RawStringFlags = {};
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === undefined || arg === "--") break;
+    const eq = arg.indexOf("=");
+    if (eq > 0) {
+      const key = STRING_FLAG_MAP[arg.slice(0, eq)];
+      if (key) out[key] = arg.slice(eq + 1);
+      continue;
+    }
+    const key = STRING_FLAG_MAP[arg];
+    if (key && i + 1 < args.length) {
+      out[key] = args[++i];
+    }
+  }
+  return out;
+}
+
 interface SpeechFlags {
   readonly voice?: string;
   readonly speed?: string | number;
   readonly provider?: string;
   readonly model?: string;
-  readonly device?: string | number;
+  readonly device?: string;
   readonly out?: string;
+  readonly "--"?: readonly string[];
+}
+
+const withRawStrings = (
+  flags: SpeechFlags,
+  raw: RawStringFlags,
+): SpeechFlags => ({
+  ...flags,
+  ...(raw.voice !== undefined ? { voice: raw.voice } : {}),
+  ...(raw.device !== undefined ? { device: raw.device } : {}),
+  ...(raw.provider !== undefined ? { provider: raw.provider } : {}),
+  ...(raw.model !== undefined ? { model: raw.model } : {}),
+  ...(raw.out !== undefined ? { out: raw.out } : {}),
+});
+
+/** Join positional words plus any literal operands passed after `--`. */
+export const positionalText = (
+  words: readonly string[],
+  flags: Pick<SpeechFlags, "--">,
+): string => [...words, ...(flags["--"] ?? [])].join(" ");
+
+/** Open the interactive menu only with no args, interactive stdin+stdout, and not in CI. */
+export function shouldOpenMenu(
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  isStdinTTY: boolean,
+  isStdoutTTY: boolean,
+): boolean {
+  const ci = env.CI?.trim().toLowerCase();
+  const isCI = Boolean(ci && ci !== "0" && ci !== "false");
+  return args.length === 0 && isStdinTTY && isStdoutTTY && !isCI;
 }
 
 interface DoctorFlags {
@@ -116,6 +189,25 @@ async function doctor(paths: ServicePaths, json = false): Promise<number> {
   return exitCode(outcomes);
 }
 
+/** Poll `check` until it returns true or `timeoutMs` elapses, bounding each probe and sleep. */
+export async function waitUntilHealthy(
+  check: (signal: AbortSignal) => Promise<boolean>,
+  timeoutMs = 30_000,
+  pollMs = 500,
+  sleep: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms),
+  now: () => number = Date.now,
+): Promise<boolean> {
+  const deadline = now() + timeoutMs;
+  while (true) {
+    const remaining = deadline - now();
+    if (remaining <= 0) return false;
+    if (await check(AbortSignal.timeout(remaining))) return true;
+    const wait = Math.min(pollMs, deadline - now());
+    if (wait <= 0) return false;
+    await sleep(wait);
+  }
+}
+
 /** Wait for the server's `/health` endpoint after a service (re)start: up to 30 s. */
 async function waitForHealth() {
   const loaded = await loadConfig();
@@ -125,11 +217,9 @@ async function waitForHealth() {
   const speech = createSpeechClient(resolved.value, {
     apiKey: resolveApiKey(Bun.env.YAPPR_API_KEY, file),
   });
-  for (let i = 0; i < 60; i++) {
-    const r = await speech.health();
-    if (!isErr(r)) return;
-    await Bun.sleep(500);
-  }
+  await waitUntilHealthy(
+    async (signal) => !isErr(await speech.health({ signal })),
+  );
 }
 
 /** Every step is idempotent: running setup again repairs drift and changes nothing else. */
@@ -146,6 +236,7 @@ async function setup(paths: ServicePaths): Promise<number> {
   const extras = requiredPythonExtras(
     Bun.env,
     isErr(loaded) ? { cli: {} } : loaded.value,
+    readDotEnv(paths.repo),
   );
   const uvArgs = [
     "--project",
@@ -164,7 +255,7 @@ async function setup(paths: ServicePaths): Promise<number> {
 
   if (process.platform === "darwin") {
     step("service", "LaunchAgent");
-    if (installService(paths) !== 0) return 1;
+    if ((await installService(paths)) !== 0) return 1;
     await waitForHealth();
   } else {
     step("service", "macOS LaunchAgent only: skipped (use `yappr serve`)");
@@ -191,7 +282,10 @@ async function logs(
   ).exited;
 }
 
-function runServiceAction(action: string, paths: ServicePaths): number {
+async function runServiceAction(
+  action: string,
+  paths: ServicePaths,
+): Promise<number> {
   if (process.platform !== "darwin") {
     console.error("yappr's background service is a macOS LaunchAgent.");
     return 1;
@@ -440,10 +534,10 @@ async function menu(paths: ServicePaths) {
       initialValue: false,
     });
     if (sure !== true) return p.cancel("Cancelled.");
-    setExit(runServiceAction("uninstall", paths));
+    setExit(await runServiceAction("uninstall", paths));
   }
   if (choice === "setup") setExit(await setup(paths));
-  if (choice === "install") setExit(runServiceAction("install", paths));
+  if (choice === "install") setExit(await runServiceAction("install", paths));
   if (choice === "serve") return setExit(await serve(paths));
   if (choice === "logs") return setExit(await logs(paths, 100, true));
   if (choice === "voice") return runVoice();
@@ -454,6 +548,7 @@ async function menu(paths: ServicePaths) {
 
 export async function run(argv: readonly string[], paths = servicePaths()) {
   const cli = cac("yappr");
+  const rawStrings = extractStringFlags(argv.slice(2));
   let pending: Promise<unknown> | undefined;
 
   const track = <A extends unknown[]>(fn: (...args: A) => unknown) => {
@@ -484,7 +579,9 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
       "install: (re)start the LaunchAgent | uninstall: remove it",
     )
     .action(
-      track((action: string) => setExit(runServiceAction(action, paths))),
+      track(async (action: string) =>
+        setExit(await runServiceAction(action, paths)),
+      ),
     );
 
   cli
@@ -510,9 +607,10 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     .option("-s, --speed <n>", "Speech speed multiplier (e.g. 1.0)")
     .action(
       track(async (words: string[], flags: SpeechFlags) => {
-        const rt = await createRuntime(flags);
+        const merged = withRawStrings(flags, rawStrings);
+        const rt = await createRuntime(merged);
         const input = required(
-          await textOrStdin(words.join(" "), readStdin),
+          await textOrStdin(positionalText(words, merged), readStdin),
           'yappr speak "text"',
         );
         await rt.speak(input);
@@ -527,7 +625,7 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     .option("-d, --device <id>", "Audio input device id")
     .action(
       track(async (flags: SpeechFlags) => {
-        const rt = await createRuntime(flags);
+        const rt = await createRuntime(withRawStrings(flags, rawStrings));
         console.log(await rt.listen());
       }),
     );
@@ -541,10 +639,11 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     .option("-m, --model <id>", "Chat model id")
     .action(
       track(async (words: string[], flags: SpeechFlags) => {
-        const rt = await createRuntime(flags);
+        const merged = withRawStrings(flags, rawStrings);
+        const rt = await createRuntime(merged);
         const prov = rt.provider();
         const prompt = required(
-          await promptAndStdin(words.join(" "), readStdin),
+          await promptAndStdin(positionalText(words, merged), readStdin),
           'yappr chat "prompt"',
         );
         await rt.withTools((tools) => rt.ask(prov, prompt, { tools }));
@@ -558,7 +657,11 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     .option("-p, --provider <name>", "Chat provider (ollama|openrouter)")
     .option("-m, --model <id>", "Chat model id")
     .option("-d, --device <id>", "Audio input device id")
-    .action(track((flags: SpeechFlags) => runVoice(flags)));
+    .action(
+      track((flags: SpeechFlags) =>
+        runVoice(withRawStrings(flags, rawStrings)),
+      ),
+    );
 
   cli
     .command("voices", "List TTS voices (* marks the default)")
@@ -579,14 +682,15 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     .option("-m, --model <id>", "Chat model id")
     .action(
       track(async (flags: SpeechFlags) => {
-        const rt = await createRuntime(flags);
+        const merged = withRawStrings(flags, rawStrings);
+        const rt = await createRuntime(merged);
         const prov = rt.provider();
         await scribe({
           audio: rt.audio,
           transcribe: (file) => rt.transcribe(Bun.file(file)),
           device: rt.opts.device,
           outPath:
-            flags.out ??
+            merged.out ??
             `notes-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.md`,
           stop: rt.waitForEnter(),
           summarize: (transcript) =>
@@ -612,7 +716,14 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const paths = servicePaths();
   try {
-    if (args.length === 0 && process.stdout.isTTY) {
+    if (
+      shouldOpenMenu(
+        args,
+        Bun.env,
+        Boolean(process.stdin.isTTY),
+        Boolean(process.stdout.isTTY),
+      )
+    ) {
       await menu(paths);
     } else if (args.length === 0) {
       console.error("usage: yappr <command>. Run yappr --help.");
