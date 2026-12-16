@@ -9,7 +9,7 @@
 
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
-- **`apps/cli/`** — headless CLI (`serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
+- **`apps/cli/`** — headless CLI (`setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
 - **`packages/sdk/`** — Speech client (HTTP to the server, zod wire contract), MCP tools, MCP path cascade. Private workspace package `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text). Private workspace package `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
@@ -45,22 +45,26 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 
 ```bash
 bun install              # Dependencies
+yappr setup              # Python env (+ backend extras), macOS LaunchAgent, health wait, then doctor
+yappr doctor [--json]    # Check every setup requirement; exits 1 on failure
+yappr service install    # (Re)start the macOS LaunchAgent (uninstall removes it)
+yappr logs               # Follow ~/.yappr/yappr.log (-n <lines>, --no-follow)
 bun run check            # Biome + typecheck + bun test (CI gate)
 bun run check:py         # ruff + mypy + pytest in python/
 
-bun run serve            # Python inference server (see python/README.md)
-bun run voice            # Push-to-talk voice loop: mic → STT → LLM → TTS
-bun run speak -- "text"  # One-shot TTS
-bun run transcribe       # Record until Enter, print the transcript
-bun run chat -- "query"  # One-shot chat
-bun run voices           # List TTS voices
-bun run devices          # List mic indexes for --device
-bun run scribe           # Meeting notes: chunked transcript + summary (--out)
+yappr serve              # Python inference server (see python/README.md)
+yappr voice              # Push-to-talk voice loop: mic → STT → LLM → TTS
+yappr speak "text"        # One-shot TTS
+yappr transcribe         # Record until Enter, print the transcript
+yappr chat "query"        # One-shot chat
+yappr voices             # List TTS voices
+yappr devices            # List mic indexes for --device
+yappr scribe             # Meeting notes: chunked transcript + summary (--out)
 bun run openapi:export   # Regenerate TS types from Python OpenAPI
 bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` reads piped stdin when no text is given; `chat` appends it to the prompt. `yappr serve` runs the server; `cd apps/cli && bun link` puts `yappr` on PATH. Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` reads piped stdin when no text is given; `chat` appends it to the prompt. `yappr serve` runs the server in the foreground; `cd apps/cli && bun link` puts `yappr` on PATH (without it, use `bun run <command>` from the root). Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
 
 ## 5. Conventions
 

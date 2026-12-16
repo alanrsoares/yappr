@@ -5,15 +5,15 @@ weight = 1
 
 [extra]
 icon = "speak"
-example = "bun run speak -- \"Hello\" --voice af_sky"
-usage = "bun run speak -- \"text\" [--voice <id>] [--speed <n>]"
+example = "yappr speak \"Hello\" --voice af_sky"
+usage = "yappr speak \"text\" [--voice <id>] [--speed <n>]"
 +++
 
 `speak` sends text to `POST /synthesize` and plays the WAV that comes back.
 It needs the [server](@/server/running.md) running.
 
 ```sh
-bun run speak -- "Hello from your terminal." --voice af_sky --speed 1.1
+yappr speak "Hello from your terminal." --voice af_sky --speed 1.1
 yappr chat "Tell me a joke" | yappr speak    # reads piped stdin when no text is given
 ```
 
