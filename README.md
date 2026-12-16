@@ -54,7 +54,7 @@ bun install
 yappr setup
 ```
 
-`yappr setup` syncs the Python env (with the extras your configured TTS/STT backends need), installs the server as a macOS LaunchAgent, waits for `/health`, and runs `yappr doctor`. Every step is idempotent: run it again after changing backends or moving the repo. On Linux it skips the LaunchAgent; use `yappr serve`.
+`yappr setup` syncs the Python env (with the extras your configured TTS/STT backends need), installs the server as a macOS LaunchAgent, waits for `/health`, and runs `yappr doctor`. Every step is idempotent: run it again after changing backends. If you move the repo, run `(cd apps/cli && bun link)` from the new location first, because the link points at the old checkout. On Linux it skips the LaunchAgent; use `yappr serve`.
 
 Run `yappr` with no command in a terminal for a menu of the commands below.
 
@@ -67,19 +67,19 @@ yappr service install     # (re)start the LaunchAgent
 yappr service uninstall   # stop it and remove the agent
 ```
 
-The LaunchAgent does not inherit your shell env: put server settings (`api_key`, `host`, backends) in `~/.config/yappr/config.toml` or the repo's `.env`.
+The LaunchAgent does not inherit your shell env: put server settings (`api_key`, `host`, backends) in `~/.config/yappr/config.toml` or the repo's `.env`. The CLI reads `.env` from the current folder only, so for a server key kept in the repo's `.env`, run `yappr` from the repo, export `YAPPR_API_KEY`, or set `api_key` in `config.toml`.
 
 ## Usage
 
 ### 1. Start the Inference Server
 
-On macOS, `yappr setup` already runs the server in the background. Elsewhere, or to watch it in a terminal:
+On macOS, `yappr setup` already runs the server in the background; follow it with `yappr logs`. On Linux, or to run it in the foreground on macOS (run `yappr service uninstall` first, or the LaunchAgent holds the port):
 
 ```bash
 yappr serve
 ```
 
-The first run downloads the Kokoro and Whisper models (about 810MB). Follow progress with `yappr logs`.
+The first run downloads the Kokoro and Whisper models (about 810MB). Follow progress with `yappr logs` (background service) or in the terminal (foreground).
 
 The server listens on `127.0.0.1:8000`. To serve your LAN, set `YAPPR_HOST` and `YAPPR_API_KEY`. To run it in a container, see `python/README.md`.
 

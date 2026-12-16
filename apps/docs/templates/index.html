@@ -84,7 +84,8 @@
 git clone https://github.com/alanrsoares/yappr.git && cd yappr
 bun install &amp;&amp; (cd apps/cli &amp;&amp; bun link)
 
-yappr setup                  # Python env, background server, health check
+yappr setup                  # Python env, health check; background server on macOS
+# Linux: run `yappr serve` in another terminal first
 yappr speak "Hello from yappr"</code></pre>
     <p class="install-links">
       Full steps in <a href="{{ get_url(path='install/') }}">Install</a> &middot;
