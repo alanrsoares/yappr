@@ -1,6 +1,6 @@
 {
   "name": "@yappr/cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Yappr headless CLI: speak, transcribe, chat, a voice loop, meeting notes and audiobooks.",
   "type": "module",
   "private": true,
