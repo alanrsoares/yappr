@@ -73,6 +73,19 @@ const gutenberg = (paragraph: string) =>
   GUTENBERG.exec(paragraph)?.[1]?.toUpperCase();
 
 /**
+ * Cut Project Gutenberg's license header and footer from plain text, line by
+ * line, before markdown can join a marker with the body text next to it.
+ */
+export function withoutGutenbergText(text: string): string {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => gutenberg(l.trim()) === "START");
+  const end = lines.findIndex(
+    (l, i) => i > start && gutenberg(l.trim()) === "END",
+  );
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
+
+/**
  * Drop Project Gutenberg's license header and footer: everything up to and
  * including the START marker, and everything from the END marker on. The
  * chapter that holds the START marker loses its (header) title.
@@ -290,8 +303,10 @@ export async function audiobook({
           `Chunk ${files.length + 1} failed: ${wav.error.message}. Rerun to resume.`,
         );
       // Write then rename, so an interrupted write never looks like a rendered chunk.
-      await Bun.write(`${file}.part`, wav.value);
-      await rename(`${file}.part`, file);
+      // The pid keeps two runs of the same book from sharing a temp file.
+      const part = `${file}.${process.pid}.part`;
+      await Bun.write(part, wav.value);
+      await rename(part, file);
     }
     files.push(file);
     progress(files.length, segments.length, cached);

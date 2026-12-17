@@ -47,6 +47,19 @@ describe("opfPackage", () => {
       spine: ["Text/ch 1.xhtml", "Text/c2.xhtml"],
     });
   });
+
+  it("decodes entities in hrefs and drops the EPUB2 guide's TOC document", () => {
+    const opf = `<package><manifest><item id="toc" href="toc.xhtml"/><item id="a" href="Text/a&amp;b.xhtml"/><item id="m" href="main.xhtml"/></manifest>
+<spine><itemref idref="toc"/><itemref idref="a"/><itemref idref="m"/></spine>
+<guide><reference type="toc" href="toc.xhtml"/><reference type="text" href="main.xhtml#start"/></guide></package>`;
+    expect(opfPackage(opf).spine).toEqual(["Text/a&b.xhtml", "main.xhtml"]);
+  });
+
+  it("keeps a guide TOC that points inside a larger document", () => {
+    const opf = `<package><manifest><item id="m" href="main.xhtml"/></manifest><spine><itemref idref="m"/></spine>
+<guide><reference type="toc" href="main.xhtml#contents"/></guide></package>`;
+    expect(opfPackage(opf).spine).toEqual(["main.xhtml"]);
+  });
 });
 
 describe("epubBook", () => {

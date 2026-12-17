@@ -14,6 +14,7 @@ import {
   markdownBook,
   wavInfo,
   withoutGutenberg,
+  withoutGutenbergText,
 } from "./book.js";
 
 /** 16-bit mono WAV of `samples` zero samples at `rate`. */
@@ -109,6 +110,15 @@ describe("withoutGutenberg", () => {
     ]);
     const plain = markdownBook("Just a story.", "x");
     expect(withoutGutenberg(plain)).toEqual(plain);
+  });
+});
+
+describe("withoutGutenbergText", () => {
+  it("cuts the header and footer even with no blank line around the markers", () => {
+    const text =
+      "Header.\n*** START OF THE PROJECT GUTENBERG EBOOK X ***\nStory starts.\nIt goes on.\n*** END OF THE PROJECT GUTENBERG EBOOK X ***\nLicense.";
+    expect(withoutGutenbergText(text)).toBe("Story starts.\nIt goes on.");
+    expect(withoutGutenbergText("Just a story.")).toBe("Just a story.");
   });
 });
 
