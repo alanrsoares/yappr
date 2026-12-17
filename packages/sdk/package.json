@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@onrails/result": "^0.5.1",
-    "@tanstack/ai": "^1.11.0",
+    "@onrails/result": "^0.5.4",
+    "@tanstack/ai": "^1.15.0",
     "@yappr/lib": "workspace:*",
     "zod": "^4.6.7"
   }

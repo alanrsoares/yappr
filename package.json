@@ -51,15 +51,15 @@
     "voices": "bun apps/cli/src/index.ts voices"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.11",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@onrails/biome-plugin": "^0.2.1",
-    "@onrails/result": "^0.5.1",
+    "@onrails/result": "^0.5.4",
     "@types/bun": "latest",
     "husky": "^9.1.7",
-    "knip": "^6.50.0",
-    "lint-staged": "^17.6.3",
+    "knip": "^6.56.2",
+    "lint-staged": "^17.7.0",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
