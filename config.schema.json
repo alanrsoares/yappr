@@ -69,7 +69,7 @@
       "type": "string"
     },
     "qwen3_model": {
-      "default": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
+      "default": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
       "title": "Qwen3 Model",
       "type": "string"
     },

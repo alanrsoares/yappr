@@ -24,7 +24,8 @@ uv sync --extra dev --extra mlx
 
 | `qwen3_model`                                            | Size    | Voices                                         |
 | :------------------------------------------------------- | :------ | :--------------------------------------------- |
-| `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16` (default)  | ~2.4GB  | Clones the `reference` voice. No presets; `GET /voices` returns `default`. |
+| `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16` (default)  | ~4.5GB  | Clones the `reference` voice. No presets; `GET /voices` returns `default`. |
+| `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16`            | ~2.4GB  | The same, faster than real time. |
 | `mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16`     |         | Preset speakers (`Ryan`, `Aiden`, …). No cloning. |
 
 ## 3. Start the server on Qwen3
@@ -77,10 +78,11 @@ These settings go in `config.toml` (or `YAPPR_*` env vars):
 ## Trade-offs
 
 - `speed` is ignored.
-- A warm request on an M-series Mac generates audio in about half its playback
-  time. Kokoro is faster.
+- On an M-series Mac, the default 1.7B renders at about 1.2x real time and
+  0.6B at about 0.8x real time. Kokoro is faster.
 - Streaming through the [ElevenLabs `/stream` route](@/server/elevenlabs.md#streaming)
-  yields about 0.5 s pieces, with the first byte in about 0.5 s. That route
+  yields about 0.5 s pieces, with the first byte in about 1.2 s on 1.7B (0.8 s
+  on 0.6B), so a 1.7B stream can have gaps. That route
   takes no `reference`, so on the Base checkpoint it streams the default voice,
   not your clone.
 
