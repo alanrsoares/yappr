@@ -1,6 +1,6 @@
 {
   "name": "@yappr/sdk",
-  "version": "0.0.1",
+  "version": "0.3.0",
   "description": "Yappr SDK: Speech client for the Yappr server, MCP tools, MCP path cascade.",
   "type": "module",
   "private": true,

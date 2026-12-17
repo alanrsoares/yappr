@@ -75,7 +75,7 @@ CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--d
 
 ## 6. Git
 
-Use **Conventional Commits** (e.g. `feat(cli): …`, `fix(python): …`, `refactor(cli): …`). Run typecheck and lint for TS changes; run Python tests when touching `python/`.
+Use **Conventional Commits** (e.g. `feat(cli): …`, `fix(python): …`, `refactor(cli): …`). release-please reads them to version `apps/cli`, `packages/sdk`, `packages/lib` and `python` separately (`release-please-config.json`); do not bump versions by hand. Run typecheck and lint for TS changes; run Python tests when touching `python/`.
 
 ## Agent skills
 
