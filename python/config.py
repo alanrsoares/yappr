@@ -78,8 +78,9 @@ class Settings(BaseSettings):
     stt_backend: str = "whisper"
 
     # Qwen3-TTS checkpoint (YAPPR_TTS_BACKEND=qwen3). Base clones from a reference;
-    # a ``…-CustomVoice-bf16`` checkpoint has preset speakers instead.
-    qwen3_model: str = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16"
+    # a ``…-CustomVoice-bf16`` checkpoint has preset speakers instead. 1.7B is the
+    # better voice; ``…-0.6B-Base-bf16`` is faster than real time.
+    qwen3_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
     # mlx-audio's default ``auto`` guesses the language per clip and bends the intonation.
     qwen3_lang: str = "english"
     # Lower than the model default, so lines vary less.

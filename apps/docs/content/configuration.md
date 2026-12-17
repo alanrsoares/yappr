@@ -54,7 +54,7 @@ The server ignores the `[cli]` table.
 | `api_key`          | unset                                          | Key every route except `/health` and the API docs requires. The CLI sends it too. |
 | `tts_backend`      | `kokoro`                                       | `kokoro`, `qwen3` (Apple Silicon, see [voice cloning](@/guides/voice-cloning.md)) `pocket` (Kyutai Pocket TTS, CPU) or `ming` (Ming-3.0-tts, Apple Silicon). |
 | `stt_backend`      | `whisper`                                      | `whisper` or `parakeet` (Parakeet TDT v3, 25 European languages). |
-| `qwen3_model`      | `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16` | Qwen3-TTS checkpoint.                                          |
+| `qwen3_model`      | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16` | Qwen3-TTS checkpoint.                                          |
 | `qwen3_lang`       | `english`                                      | Qwen3 language. `auto` guesses it per clip and bends the intonation. |
 | `qwen3_temperature` | `0.6`                                         | Qwen3 sampling temperature.                                    |
 | `qwen3_seed`       | `0`                                            | Reseeded before every generation, so a re-render repeats. Unset for random. |
