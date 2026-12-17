@@ -30,7 +30,8 @@ yappr book story.md --ref ~/me.wav --ref-text "Exact words in the clip." -o stor
 
 ## Resume and cache
 
-The text is split into chunks of whole sentences, at most 400 characters each.
+The text is split into chunks of whole sentences, about 400 characters each.
+A single sentence longer than 400 characters stays whole as one chunk.
 Each chunk is rendered once and kept in `~/.yappr/books/<name>-<hash>/`, so a
 rerun after a failure or **Ctrl+C** resumes, and an edit to the book renders
 only the chunks whose text changed.
@@ -38,7 +39,9 @@ only the chunks whose text changed.
 The cache key covers the engine, the voice and the flags, but not the
 server's settings. After you change a named voice's design, a
 `[pronunciations]` entry, the narration settings or the model checkpoint,
-delete the book's cache folder to render it again.
+delete the book's cache folder to render it again. The key holds the `--ref`
+path, not the file contents: if you replace the WAV at the same path, delete
+the cache folder too.
 
 ## Flags
 
@@ -52,6 +55,10 @@ delete the book's cache folder to render it again.
 | `--ref-text`    | Exact transcript of the `--ref` clip. Required with `--ref`.              |
 
 `--design` and `--ref` cannot be used together.
+
+The CLI sends the `--ref` path, not the file. The server reads it from its own
+filesystem, so with a remote `YAPPR_SERVER_URL` the WAV must exist at the same
+absolute path on the server.
 
 ## Choosing an engine
 

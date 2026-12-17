@@ -135,9 +135,10 @@ words. It has no speed control. Write numbers out as words. Set
 Apple Silicon, through the `mlx` extra). **The weights are for research and
 non-commercial use only.** It has no preset speakers: each voice is a design
 instruction in `breeze_voices` (`narrator` is the default, then `aria`, `sage`
-and `max`). The first request for a voice designs it once (about 25 s), and
-every later line clones that clip, so the voice holds across requests and
-restarts. A `design` field on `/synthesize` describes a one-off voice the same
+and `max`). The first request for a voice designs a seeded anchor clip (about 25 s),
+and every later line clones that clip, so the voice holds across requests.
+Anchors live in memory, at most 32: a restart or an eviction designs the
+voice again, with the same seed. A `design` field on `/synthesize` describes a one-off voice the same
 way, and a `reference` clip clones a speaker instead. Inline events such as
 `(laugh)` and `(sigh)` work in the text. It has no speed control. Output is
 24 kHz. The default bf16 checkpoint (7.6 GB) renders at about 2x real time on
