@@ -329,6 +329,7 @@
         "properties": {
           "file": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Audio upload (e.g. WAV). Transcribed with the active STT engine (``faster-whisper small.en`` by default)."
