@@ -15,6 +15,7 @@ import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
 import { userHomeDir } from "@yappr/sdk/paths";
 import { createSpeechClient, ServerUnreachableError } from "@yappr/sdk/speech";
 import cac from "cac";
+import pkg from "../package.json" with { type: "json" };
 import {
   audiobook,
   bookSegments,
@@ -806,11 +807,16 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
     );
 
   cli.help();
+  cli.version(pkg.version, "--version");
   cli.parse([...argv]);
 
   if (pending !== undefined) {
     await pending;
-  } else if (cli.matchedCommand === undefined && cli.options.help !== true) {
+  } else if (
+    cli.matchedCommand === undefined &&
+    cli.options.help !== true &&
+    cli.options.version !== true
+  ) {
     console.error(`Unknown command '${cli.args.join(" ")}'. Run yappr --help.`);
     setExit(2);
   }
