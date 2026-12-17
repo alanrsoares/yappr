@@ -23,6 +23,19 @@ def test_config_toml_is_base_layer_under_env(
     assert (s.tts_backend, s.stt_device) == ("kokoro", "mps")
 
 
+def test_env_breeze_voices_replace_the_toml_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "yappr").mkdir()
+    (tmp_path / "yappr" / "config.toml").write_text('[breeze_voices]\nhost = "A host."\n')
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("YAPPR_BREEZE_VOICES", raising=False)
+    assert load_settings().breeze_voices == {"host": "A host."}
+    monkeypatch.setenv("YAPPR_BREEZE_VOICES", '{"aria": "A bright woman."}')
+    assert load_settings().breeze_voices == {"aria": "A bright woman."}
+
+
 def test_missing_config_toml_uses_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
