@@ -9,7 +9,7 @@
 
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
-- **`apps/cli/`** — headless CLI (`setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`), configured by flags and env.
+- **`apps/cli/`** — headless CLI (`setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`, `book`), configured by flags and env.
 - **`packages/sdk/`** — Speech client (HTTP to the server, zod wire contract), MCP tools, MCP path cascade. Private workspace package `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text). Private workspace package `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
@@ -30,7 +30,7 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 
 | Path                | Role                                                                                                                                                                                                                   |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, chat turn).                                                                     |
+| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, Audiobook (`book.ts`, `epub.ts`), `services/yappr/chat` (Chat provider, chat turn).                                   |
 | `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), CLI config (`config.ts`).                                                                                              |
 | `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                                                                                                   |
 | `python/`           | FastAPI server, Speech module, Narration policy (`narration.py`), Codec, engine ports/adapters (Kokoro, Qwen3, Pocket, Ming, Breeze, Whisper, Parakeet), ElevenLabs-compatible routes, CPU `Dockerfile`, pytest suite. |
@@ -60,6 +60,7 @@ yappr chat "query"        # One-shot chat
 yappr voices             # List TTS voices
 yappr devices            # List mic indexes for --device
 yappr scribe             # Meeting notes: chunked transcript + summary (--out)
+yappr book <file>        # Audiobook: Markdown/text/EPUB → .m4b with chapters (--out, --voice, --ref)
 bun run openapi:export   # Regenerate TS types from Python OpenAPI
 bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```

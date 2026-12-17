@@ -87,6 +87,22 @@ function blockTokenToSpeech(token: Token): string {
   }
 }
 
+/** One spoken block of a markdown document; `depth` is set on headings (1-6). */
+export interface NarrationBlock {
+  readonly text: string;
+  readonly depth?: number;
+}
+
+/** Markdown as spoken blocks in order, dropping blocks with nothing to say. */
+export const markdownToNarrationBlocks = (markdown: string): NarrationBlock[] =>
+  marked
+    .lexer(markdown, { gfm: true })
+    .map((token) => ({
+      text: blockTokenToSpeech(token),
+      ...(token.type === "heading" ? { depth: token.depth as number } : {}),
+    }))
+    .filter((block) => block.text);
+
 export const markdownToNarrationText = (markdown: string): string => {
   const tokens = marked.lexer(markdown, { gfm: true });
   const spoken = joinParts(tokens.map(blockTokenToSpeech));
