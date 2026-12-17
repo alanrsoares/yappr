@@ -120,12 +120,12 @@ def synthesize(
 
 def dialogue(
     engine: TtsEngine,
-    turns: Sequence[tuple[str, str | None]],
+    turns: Sequence[tuple[str, str | None, VoiceReference | None]],
     *,
     fmt: OutputFormat,
     narration: Narration = _PLAIN,
 ) -> Result[bytes, Exception]:
-    """Render ``(text, voice)`` turns in order and join them into one clip.
+    """Render ``(text, voice, reference)`` turns in order and join them into one clip.
 
     Each turn gets :func:`synthesize`'s policy; turns are separated by a short
     pause, and loudness is set once over the whole clip. The first failing
@@ -134,9 +134,9 @@ def dialogue(
     if not turns:
         return Err(ValueError("A dialogue needs at least one turn."))
     clips: list[Audio] = []
-    for text, voice in turns:
+    for text, voice, reference in turns:
         rendered = _render(
-            engine, text, voice=voice, speed=None, reference=None, narration=narration
+            engine, text, voice=voice, speed=None, reference=reference, narration=narration
         )
         if isinstance(rendered, Err):
             return Err(rendered.error)
@@ -150,12 +150,13 @@ def synthesize_stream(
     *,
     voice: str | None = None,
     speed: float | None = None,
+    reference: VoiceReference | None = None,
     fmt: OutputFormat,
     narration: Narration = _PLAIN,
 ) -> Result[Iterator[bytes], Exception]:
     """Render ``text`` as a stream of ``fmt`` bytes, piece by piece.
 
-    Same respelling, voice and speed policy as :func:`synthesize`; no trim,
+    Same respelling, voice, speed and reference policy as :func:`synthesize`; no trim,
     pace or loudness, which need the whole clip. The first piece renders
     before this returns, so an up-front failure is an ``Err`` (a 500), not a
     broken stream. A later failure is logged and ends the stream early.
@@ -163,7 +164,10 @@ def synthesize_stream(
 
     def start(resolved: str) -> Result[Iterator[bytes], Exception]:
         pieces = engine.stream(
-            narration.lexicon.respell(text), voice=resolved, speed=_speed(engine, speed)
+            narration.lexicon.respell(text),
+            voice=resolved,
+            speed=_speed(engine, speed),
+            reference=reference if engine.features.cloning else None,
         )
         empty: Result[Audio, Exception] = Err(ValueError("No audio generated (empty text?)"))
         first = next(pieces, empty)

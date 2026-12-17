@@ -20,6 +20,7 @@ import threading
 import time
 import warnings
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import uvicorn
@@ -35,6 +36,7 @@ from config import load_settings
 from narration import Narration
 from ports import SttEngine, TtsEngine, VoiceReference
 from result import Err, Ok
+from voices import InvalidSampleError, VoiceStore, decode_sample
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -57,6 +59,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
     app.state.api_key = settings.api_key
     app.state.narration = composition.build_narration(settings)
+    app.state.voices = VoiceStore(Path(settings.voices_dir).expanduser())
     if settings.test:
         app.state.tts = None
         app.state.stt = None
@@ -143,6 +146,14 @@ def _tts(request: Request) -> TtsEngine:
 def _narration(request: Request) -> Narration:
     narration: Narration = getattr(request.app.state, "narration", None) or Narration()
     return narration
+
+
+def _voice(request: Request, voice_id: str) -> tuple[str | None, VoiceReference | None]:
+    """Split an ElevenLabs ``voice_id`` into an engine voice and a reference:
+    a cloned voice (``POST /v1/voices/add``) speaks through its reference clip."""
+    store: VoiceStore = request.app.state.voices
+    cloned = store.get(voice_id)
+    return (None, cloned.reference) if cloned else (voice_id, None)
 
 
 def _stt(request: Request) -> SttEngine:
@@ -446,8 +457,15 @@ async def elevenlabs_text_to_speech(
     fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
+    voice, reference = _voice(request, voice_id)
     result = speech.synthesize(
-        engine, body.text, voice=voice_id, speed=speed, fmt=fmt, narration=_narration(request)
+        engine,
+        body.text,
+        voice=voice,
+        speed=speed,
+        reference=reference,
+        fmt=fmt,
+        narration=_narration(request),
     )
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
@@ -478,9 +496,16 @@ async def elevenlabs_text_to_speech_stream(
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
     narration = _narration(request)
+    voice, reference = _voice(request, voice_id)
     stream = _serialized_stream(
         lambda: speech.synthesize_stream(
-            engine, body.text, voice=voice_id, speed=speed, fmt=fmt, narration=narration
+            engine,
+            body.text,
+            voice=voice,
+            speed=speed,
+            reference=reference,
+            fmt=fmt,
+            narration=narration,
         )
     )
     await anext(stream)  # waits its turn, renders the first piece; a failure is a 500 here
@@ -559,7 +584,7 @@ async def elevenlabs_text_to_dialogue(
     """
     fmt = _output_format(output_format)
     engine = _tts(request)
-    turns = [(turn.text, turn.voice_id) for turn in body.inputs]
+    turns = [(turn.text, *_voice(request, turn.voice_id)) for turn in body.inputs]
     result = speech.dialogue(engine, turns, fmt=fmt, narration=_narration(request))
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
@@ -570,14 +595,68 @@ async def elevenlabs_text_to_dialogue(
 @app.get("/v1/voices")
 def get_elevenlabs_voices(request: Request) -> Response:
     """List voices in the ElevenLabs shape:
-    ``{"voices": [{"voice_id": "<id>", "name": "<label or id>"}, …]}``."""
+    ``{"voices": [{"voice_id": "<id>", "name": "<label or id>"}, …]}``.
+    Cloned voices (``POST /v1/voices/add``) follow the engine's own, but only
+    when the engine can clone."""
     engine = _tts(request)
+    store: VoiceStore = request.app.state.voices
+    cloned = store.list() if engine.features.cloning else []
     return engine.voices().match(
         ok=lambda voices: JSONResponse(
-            content={"voices": [{"voice_id": v.id, "name": v.label or v.id} for v in voices]},
+            content={
+                "voices": [{"voice_id": v.id, "name": v.label or v.id} for v in voices]
+                + [{"voice_id": v.id, "name": v.name} for v in cloned]
+            },
         ),
         err=_raise_internal_server_error,
     )
+
+
+@app.post("/v1/voices/add")
+async def elevenlabs_add_voice(
+    request: Request,
+    name: Annotated[str, Form(min_length=1, description="Display name of the voice.")],
+    files: Annotated[
+        list[UploadFile],
+        File(
+            description=(
+                "Audio sample of the speaker (5-10 s of clear speech is typical). "
+                "Only the first file is used."
+            ),
+        ),
+    ],
+) -> JSONResponse:
+    """ElevenLabs-compatible instant voice cloning. Other form fields
+    (``description``, ``labels``, ``remove_background_noise``) are ignored.
+
+    The first sample is transcribed with the active STT engine and saved with
+    its transcript under ``voices_dir``. Use the returned ``voice_id`` on the
+    text-to-speech and dialogue routes.
+
+    **Response:** JSON ``{voice_id, requires_verification: false}``. 422 when
+    the engine can't clone, or the sample is unreadable or has no speech; 503
+    when TTS or STT isn't loaded; 500 when transcription or saving fails.
+    """
+    if not _tts(request).features.cloning:
+        raise HTTPException(status_code=422, detail="The active TTS engine can't clone voices.")
+    stt = _stt(request)
+    store: VoiceStore = request.app.state.voices
+    upload = files[0]
+    audio = await upload.read()
+    decoded = decode_sample(audio)
+    if isinstance(decoded, Err):
+        _raise_add_voice_error(decoded.error)
+    transcription = await stt.transcribe(audio, filename=upload.filename)
+    return transcription.and_then(lambda t: store.add(name, decoded.value, t.text)).match(
+        ok=lambda v: JSONResponse(content={"voice_id": v.id, "requires_verification": False}),
+        err=_raise_add_voice_error,
+    )
+
+
+def _raise_add_voice_error(exc: Exception) -> NoReturn:
+    if isinstance(exc, InvalidSampleError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _raise_internal_server_error(exc)
 
 
 @app.post("/transcribe")

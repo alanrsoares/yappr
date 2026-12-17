@@ -1,6 +1,6 @@
 +++
 title = "ElevenLabs-compatible API"
-description = "Point any ElevenLabs client at the local server: same routes, output formats, streaming, dialogue and speech to text."
+description = "Point any ElevenLabs client at the local server: same routes, output formats, streaming, dialogue, voice cloning and speech to text."
 weight = 3
 
 [extra]
@@ -20,6 +20,7 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | `POST` | `/v1/text-to-dialogue`                  | Several voices in one clip.          |
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
 | `POST` | `/v1/speech-to-text`                    | Transcribe an audio upload.          |
+| `POST` | `/v1/voices/add`                        | Clone a voice from an audio sample.  |
 
 ## Text to speech
 
@@ -96,6 +97,30 @@ curl -s 'http://127.0.0.1:8000/v1/text-to-dialogue?output_format=mp3_44100_128' 
   not loaded, and `500` when a turn fails.
 
 There is no streaming variant.
+
+## Voice cloning
+
+`POST /v1/voices/add` clones a voice from a short sample (5–10 s of clear
+speech). It needs an engine that clones, such as the Qwen3-TTS Base checkpoints.
+
+```sh
+curl -s http://127.0.0.1:8000/v1/voices/add \
+  -F name=Ada -F files=@ada.wav
+```
+
+```json
+{ "voice_id": "3f9c0d1e2a4b5c6d7e8f", "requires_verification": false }
+```
+
+- The active STT engine transcribes the sample. The clip and its transcript are
+  saved under `voices_dir` (default `~/.yappr/voices`).
+- Use the `voice_id` on text to speech, `/stream` and text to dialogue.
+  `GET /v1/voices` lists it after the engine's own voices.
+- Only the first file in `files` is used. `description`, `labels` and
+  `remove_background_noise` are accepted and ignored.
+- Returns `422` when the engine can't clone or the sample is unreadable or has
+  no speech, and `503` when TTS or STT is not loaded.
+- To delete a voice, remove its folder under `voices_dir`.
 
 ## Speech to text
 

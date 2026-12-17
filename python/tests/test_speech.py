@@ -233,7 +233,7 @@ def test_dialogue_joins_turns_in_their_voices() -> None:
     engine = TextRecordingEngine()
     result = speech.dialogue(
         engine,
-        [("SQL first.", "B"), ("Then this.", None)],
+        [("SQL first.", "B", None), ("Then this.", None, None)],
         fmt=OUTPUT_FORMATS["pcm_24000"],
         narration=_LEXICON,
     )
@@ -247,7 +247,7 @@ def test_dialogue_stops_at_the_first_failing_turn() -> None:
     engine = TextRecordingEngine()
     boom = RuntimeError("boom")
     engine.voices = lambda: Err(boom)  # type: ignore[method-assign]
-    turns = [("a", "a"), ("b", "b")]
+    turns = [("a", "a", None), ("b", "b", None)]
     result = speech.dialogue(engine, turns, fmt=OUTPUT_FORMATS["pcm_24000"])
     assert result == Err(boom)
     assert engine.texts == []
