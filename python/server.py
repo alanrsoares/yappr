@@ -653,6 +653,20 @@ async def elevenlabs_add_voice(
     )
 
 
+@app.delete("/v1/voices/{voice_id}")
+def elevenlabs_delete_voice(request: Request, voice_id: str) -> JSONResponse:
+    """Delete a voice added with ``POST /v1/voices/add``.
+
+    **Response:** JSON ``{"status": "ok"}``. 404 when no added voice has this
+    id (engine voices can't be deleted); 500 when the delete fails.
+    """
+    store: VoiceStore = request.app.state.voices
+    removed = store.remove(voice_id).match(ok=lambda found: found, err=_raise_internal_server_error)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Voice not found.")
+    return JSONResponse(content={"status": "ok"})
+
+
 def _raise_add_voice_error(exc: Exception) -> NoReturn:
     if isinstance(exc, InvalidSampleError):
         raise HTTPException(status_code=422, detail=str(exc)) from exc

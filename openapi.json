@@ -305,6 +305,44 @@
         }
       }
     },
+    "/v1/voices/{voice_id}": {
+      "delete": {
+        "summary": "Elevenlabs Delete Voice",
+        "description": "Delete a voice added with ``POST /v1/voices/add``.\n\n**Response:** JSON ``{\"status\": \"ok\"}``. 404 when no added voice has this\nid (engine voices can't be deleted); 500 when the delete fails.",
+        "operationId": "elevenlabs_delete_voice_v1_voices__voice_id__delete",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Voice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transcribe": {
       "post": {
         "summary": "Transcribe",
