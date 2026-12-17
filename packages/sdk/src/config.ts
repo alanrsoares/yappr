@@ -120,6 +120,7 @@ export const resolveApiKey = (
 const BACKEND_EXTRA: Readonly<Record<string, string>> = {
   qwen3: "mlx",
   ming: "mlx",
+  breeze: "mlx",
   pocket: "pocket",
   parakeet: "parakeet",
 };

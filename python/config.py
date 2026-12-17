@@ -80,6 +80,18 @@ class Settings(BaseSettings):
     # Target language: en (default), zh, de, es, fr, ko or ja.
     ming_lang: str | None = None
 
+    # Breeze TTS 2 checkpoint (YAPPR_TTS_BACKEND=breeze). ``…-mlx-8bit`` (4.6 GB) or
+    # ``…-mlx-4bit`` (3 GB) trade quality for memory. Weights are non-commercial only.
+    breeze_model: str = "mlx-community/Breeze-TTS-2-mlx"
+    # Voice id → design instruction, in English or Chinese to match the text. The
+    # first entry is the default. Setting this replaces the whole table.
+    breeze_voices: dict[str, str] = {
+        "narrator": "A warm, clear middle-aged man with a calm, even, measured narration voice.",
+        "aria": "A bright, friendly young woman with a clear voice and a natural, upbeat delivery.",
+        "sage": "A calm older woman with a soft, reassuring voice and a slow, thoughtful pace.",
+        "max": "An energetic young man with a crisp voice and a confident, conversational tone.",
+    }
+
     # Whisper (faster-whisper) tuning.
     whisper_model: str = "small.en"
     # ``cpu`` (default) or ``mps`` (CTranslate2's experimental Apple Metal backend,

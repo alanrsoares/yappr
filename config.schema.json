@@ -124,6 +124,24 @@
       "default": null,
       "title": "Ming Lang"
     },
+    "breeze_model": {
+      "default": "mlx-community/Breeze-TTS-2-mlx",
+      "title": "Breeze Model",
+      "type": "string"
+    },
+    "breeze_voices": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {
+        "narrator": "A warm, clear middle-aged man with a calm, even, measured narration voice.",
+        "aria": "A bright, friendly young woman with a clear voice and a natural, upbeat delivery.",
+        "sage": "A calm older woman with a soft, reassuring voice and a slow, thoughtful pace.",
+        "max": "An energetic young man with a crisp voice and a confident, conversational tone."
+      },
+      "title": "Breeze Voices",
+      "type": "object"
+    },
     "whisper_model": {
       "default": "small.en",
       "title": "Whisper Model",

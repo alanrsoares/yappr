@@ -6,7 +6,7 @@ TTS (**Kokoro** [`hexgrad/Kokoro-82M`](https://huggingface.co/hexgrad/Kokoro-82M
 
 - **Typing**: Full type hints; `mypy --strict` (see `pyproject.toml`). No untyped defs.
 - **Errors**: Use the `Result[T, E]` type (`result.py`), neverthrow-style. Core logic returns `Ok(value)` or `Err(exception)`; HTTP layer maps to status codes.
-- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
+- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Breeze/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
 - **Lint/format**: Ruff (lint + format). Run `ruff check .` and `ruff format .`.
 - **Tests**: pytest in `tests/`. Use `YAPPR_TEST=1` so the server does not load Kokoro/Whisper in process.
 
@@ -114,6 +114,21 @@ It has 27 preset voices from the package catalog (`alba` is the default; others 
 ## Ming-3.0-tts (Apple Silicon)
 
 `YAPPR_TTS_BACKEND=ming` uses Ming-3.0-tts 0.5B through mlx-audio (the `mlx` extra). It has five English voices (`US_James` default, `US_Emma`, `UK_George`, `UK_Charlotte`, `US_Stella`) and clones from a reference clip plus its exact transcript. Output is 44.1 kHz at about real time; streaming yields one piece per fragment of about 24 words. `speed` is ignored, and numbers must be written as words. `YAPPR_MING_LANG` (`zh`, `de`, `es`, `fr`, `ko`, `ja`) picks another language; `YAPPR_MING_MODEL` the checkpoint.
+
+## Breeze TTS 2 (Apple Silicon)
+
+`YAPPR_TTS_BACKEND=breeze` uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) (3.5B, English and Chinese) through mlx-audio (the `mlx` extra). **The weights are for research and non-commercial use only**; the code is Apache 2.0.
+
+It has no preset speakers. Each voice is a design instruction in `breeze_voices` (`narrator` default, `aria`, `sage`, `max`). The first request for a voice designs it once from the instruction (about 25 s), then every line clones that clip, so the voice holds across sentences, requests and restarts. A reference clip plus its exact transcript clones that speaker instead. Inline events such as `(laugh)` and `(sigh)` work in the text. `speed` is ignored. Output is 24 kHz.
+
+On an M-series Mac with 32 GB, the default bf16 checkpoint (7.6 GB) renders at about 2x real time, with about 1.3 s to the first streamed piece. A stream plays faster than it renders, so expect gaps. `YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit` (4.6 GB) or `…-4bit` (3 GB) trade quality for speed and memory.
+
+```toml
+tts_backend = "breeze"
+
+[breeze_voices]  # replaces the whole default table; the first entry is the default
+host = "A calm, friendly woman in her thirties with a clear, warm podcast voice."
+```
 
 ## Parakeet STT
 
