@@ -205,50 +205,83 @@ describe("audiobook", () => {
     ],
   };
 
-  it("writes an m4b with chapters and resumes from the cache", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "yappr-book-"));
-    const out = path.join(dir, "test.m4b");
-    const said: string[] = [];
-    const synthesize = (text: string) => {
-      said.push(text);
-      return okAsync(wav(24_000));
-    };
-    const opts = {
-      book,
-      out,
-      cacheDir: path.join(dir, "cache"),
-      cacheKey: "k",
-    };
-    await audiobook({ ...opts, synthesize });
-    expect(said).toEqual(["One", "Hello there.", "Two", "Goodbye."]);
+  // CI's Bun runner has no ffmpeg; this runs wherever yappr's own setup does.
+  it.skipIf(!Bun.which("ffmpeg"))(
+    "writes an m4b with chapters and resumes from the cache",
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "yappr-book-"));
+      const out = path.join(dir, "test.m4b");
+      const said: string[] = [];
+      const synthesize = (text: string) => {
+        said.push(text);
+        return okAsync(wav(24_000));
+      };
+      const opts = {
+        book,
+        out,
+        cacheDir: path.join(dir, "cache"),
+        cacheKey: "k",
+      };
+      await audiobook({ ...opts, synthesize });
+      expect(said).toEqual(["One", "Hello there.", "Two", "Goodbye."]);
 
-    const probe =
-      await Bun.$`ffprobe -v error -show_chapters -of json ${out}`.json();
-    expect(
-      probe.chapters.map((c: { tags: { title: string } }) => c.tags.title),
-    ).toEqual(["One", "Two"]);
-    // 2 s of speech + 1.2 s and 2 s of pauses before chapter two.
-    expect(Number(probe.chapters[1].start_time)).toBeCloseTo(5.2, 1);
+      const probe =
+        await Bun.$`ffprobe -v error -show_chapters -of json ${out}`.json();
+      expect(
+        probe.chapters.map((c: { tags: { title: string } }) => c.tags.title),
+      ).toEqual(["One", "Two"]);
+      // 2 s of speech + 1.2 s and 2 s of pauses before chapter two.
+      expect(Number(probe.chapters[1].start_time)).toBeCloseTo(5.2, 1);
 
-    said.length = 0;
-    await audiobook({ ...opts, synthesize });
-    expect(said).toEqual([]);
-  }, 30_000);
+      said.length = 0;
+      await audiobook({ ...opts, synthesize });
+      expect(said).toEqual([]);
+    },
+    30_000,
+  );
 
-  it("stops at a failed chunk and keeps what rendered", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "yappr-book-"));
+  it.skipIf(!Bun.which("ffmpeg"))(
+    "stops at a failed chunk and keeps what rendered",
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "yappr-book-"));
+      let calls = 0;
+      const run = audiobook({
+        book,
+        out: path.join(dir, "x.m4b"),
+        cacheDir: dir,
+        cacheKey: "k",
+        synthesize: () =>
+          ++calls === 2 ? errAsync({ message: "boom" }) : okAsync(wav(10)),
+      });
+      await expect(run).rejects.toThrow(
+        "Chunk 2 failed: boom. Rerun to resume.",
+      );
+      const wavs = [...new Bun.Glob("*.wav").scanSync(dir)];
+      expect(wavs).toHaveLength(1);
+    },
+  );
+
+  it("fails before rendering when ffmpeg is missing", async () => {
+    const path_ = process.env.PATH;
+    process.env.PATH = "";
     let calls = 0;
-    const run = audiobook({
-      book,
-      out: path.join(dir, "x.m4b"),
-      cacheDir: dir,
-      cacheKey: "k",
-      synthesize: () =>
-        ++calls === 2 ? errAsync({ message: "boom" }) : okAsync(wav(10)),
-    });
-    await expect(run).rejects.toThrow("Chunk 2 failed: boom. Rerun to resume.");
-    const wavs = [...new Bun.Glob("*.wav").scanSync(dir)];
-    expect(wavs).toHaveLength(1);
+    try {
+      await expect(
+        audiobook({
+          book,
+          out: path.join(tmpdir(), "never.m4b"),
+          cacheDir: path.join(tmpdir(), "yappr-never"),
+          cacheKey: "k",
+          synthesize: () => {
+            calls++;
+            return okAsync(wav(1));
+          },
+        }),
+      ).rejects.toThrow("ffmpeg not found");
+    } finally {
+      process.env.PATH = path_;
+    }
+    expect(calls).toBe(0);
   });
 
   it("rejects an unknown output format before rendering", async () => {

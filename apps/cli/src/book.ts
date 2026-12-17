@@ -267,6 +267,9 @@ export async function audiobook({
   const codec = CODECS[path.extname(out).toLowerCase()];
   if (!codec)
     throw new Error(`Unsupported output ${out}: use .m4b, .m4a or .mp3`);
+  // Checked first: finding ffmpeg missing after hours of rendering wastes them.
+  if (!Bun.which("ffmpeg", { PATH: process.env.PATH ?? "" }))
+    throw new Error("ffmpeg not found (brew install ffmpeg).");
   const segments = bookSegments(book);
   if (!segments.length) throw new Error("The book has no text to read.");
   await mkdir(cacheDir, { recursive: true });
