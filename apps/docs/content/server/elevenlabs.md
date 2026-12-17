@@ -21,6 +21,7 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
 | `POST` | `/v1/speech-to-text`                    | Transcribe an audio upload.          |
 | `POST` | `/v1/voices/add`                        | Clone a voice from an audio sample.  |
+| `DELETE` | `/v1/voices/{voice_id}`             | Delete an added voice.               |
 
 ## Text to speech
 
@@ -120,7 +121,8 @@ curl -s http://127.0.0.1:8000/v1/voices/add \
   `remove_background_noise` are accepted and ignored.
 - Returns `422` when the engine can't clone or the sample is unreadable or has
   no speech, and `503` when TTS or STT is not loaded.
-- To delete a voice, remove its folder under `voices_dir`.
+- `DELETE /v1/voices/{voice_id}` deletes an added voice and returns
+  `{"status": "ok"}`. Any other id is a `404`.
 
 ## Speech to text
 

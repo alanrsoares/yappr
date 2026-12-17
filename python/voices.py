@@ -11,6 +11,7 @@ import io
 import json
 import re
 import secrets
+import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -90,6 +91,16 @@ class VoiceStore:
             return None
         reference = VoiceReference(audio_path=str(folder / "reference.wav"), transcript=transcript)
         return ClonedVoice(id=voice_id, name=name, reference=reference)
+
+    def remove(self, voice_id: str) -> Result[bool, Exception]:
+        """Delete a saved voice. ``Ok(False)`` when no voice has this id."""
+        if self.get(voice_id) is None:
+            return Ok(False)
+        try:
+            shutil.rmtree(self._root / voice_id)
+        except OSError as exc:
+            return Err(exc)
+        return Ok(True)
 
     def list(self) -> list[ClonedVoice]:
         if not self._root.is_dir():

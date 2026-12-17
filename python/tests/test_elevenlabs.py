@@ -424,6 +424,20 @@ def test_add_voice_rejects_a_sample_without_speech(client: TestClient, cloning: 
     assert client.get("/v1/voices").json()["voices"][-1]["voice_id"] == "b"
 
 
+def test_delete_removes_an_added_voice(client: TestClient, cloning: FakeEngine) -> None:
+    _ = cloning
+    voice_id = _add_voice(client, _wav()).json()["voice_id"]
+    assert client.delete(f"/v1/voices/{voice_id}").json() == {"status": "ok"}
+    assert voice_id not in str(client.get("/v1/voices").json())
+    assert client.delete(f"/v1/voices/{voice_id}").status_code == 404
+
+
+@pytest.mark.parametrize("voice_id", ["a", "a" * 20, "..%2F..%2Fvoices"])
+def test_delete_unknown_voice_is_404(client: TestClient, voice_id: str) -> None:
+    # An encoded "../" doesn't match the route at all: the router's own 404.
+    assert client.delete(f"/v1/voices/{voice_id}").status_code == 404
+
+
 @pytest.mark.parametrize("voice_id", ["../voices", "a" * 20, "ADA"])
 def test_unknown_or_unsafe_ids_are_not_cloned_voices(tmp_path: Path, voice_id: str) -> None:
     assert VoiceStore(tmp_path).get(voice_id) is None
