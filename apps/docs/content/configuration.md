@@ -52,7 +52,7 @@ The server ignores the `[cli]` table.
 | `host`             | `127.0.0.1`                                    | Bind address for `yappr serve`. Off loopback, set `api_key`.   |
 | `port`             | `8000`                                         | Bind port.                                                     |
 | `api_key`          | unset                                          | Key every route except `/health` and the API docs requires. The CLI sends it too. |
-| `tts_backend`      | `kokoro`                                       | `kokoro`, `qwen3` (Apple Silicon, see [voice cloning](@/guides/voice-cloning.md)) `pocket` (Kyutai Pocket TTS, CPU) or `ming` (Ming-3.0-tts, Apple Silicon). |
+| `tts_backend`      | `kokoro`                                       | `kokoro`, `qwen3` (Apple Silicon, see [voice cloning](@/guides/voice-cloning.md)), `pocket` (Kyutai Pocket TTS, CPU), `ming` (Ming-3.0-tts, Apple Silicon) or `breeze` (Breeze TTS 2, Apple Silicon, non-commercial weights). |
 | `stt_backend`      | `whisper`                                      | `whisper` or `parakeet` (Parakeet TDT v3, 25 European languages). |
 | `qwen3_model`      | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16` | Qwen3-TTS checkpoint.                                          |
 | `qwen3_lang`       | `english`                                      | Qwen3 language. `auto` guesses it per clip and bends the intonation. |
@@ -61,6 +61,8 @@ The server ignores the `[cli]` table.
 | `qwen3_instruct`   | unset                                          | Style instruction for CustomVoice checkpoints. Base ignores it. |
 | `ming_model`       | `mlx-community/Ming-3.0-tts-0.5B-bf16`        | Ming-3.0-tts checkpoint.                                       |
 | `ming_lang`        | unset (`en`)                                   | Ming language: `zh`, `de`, `es`, `fr`, `ko` or `ja`.           |
+| `breeze_model`     | `mlx-community/Breeze-TTS-2-mlx`               | Breeze TTS 2 checkpoint. `…-mlx-8bit` and `…-mlx-4bit` use less memory. |
+| `breeze_voices`    | `narrator`, `aria`, `sage`, `max`              | Table of voice id → design instruction. Setting it replaces the whole table; the first entry is the default. |
 | `pronunciations`   | `{}`                                           | Table of whole-word, case-sensitive respellings, e.g. `SQL = "sequel"`. Env: JSON. |
 | `pace_wps`         | unset                                          | Stretch non-streamed speech toward this many words a second (at most ±15%). |
 | `loudness_lufs`    | unset                                          | Normalize non-streamed speech to this loudness, e.g. `-16`.    |

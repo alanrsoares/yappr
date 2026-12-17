@@ -53,6 +53,7 @@ curl -s http://127.0.0.1:8000/synthesize \
 | `voice`     | string | Voice id, matched case-insensitively. Missing or unknown ids use the default. |
 | `speed`     | number | Rate multiplier, default `1.0`. Ignored when `tts_features.speed` is false. |
 | `reference` | object | `{ "audio_path", "transcript" }` for voice cloning. Ignored unless `tts_features.cloning` is true. |
+| `design`    | string | A voice described in words, e.g. `"A warm, unhurried older woman."` Ignored unless `tts_features.design` is true (Breeze). A `reference` wins over it. |
 
 `reference.audio_path` is a path on the server's filesystem, so the client
 and server must share a machine.
