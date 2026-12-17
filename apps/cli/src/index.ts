@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import path from "node:path";
 import * as p from "@clack/prompts";
 import { isErr, type ResultAsync } from "@onrails/result";
 import {
@@ -10,8 +12,15 @@ import {
   resolveServerUrl,
 } from "@yappr/sdk/config";
 import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
+import { userHomeDir } from "@yappr/sdk/paths";
 import { createSpeechClient, ServerUnreachableError } from "@yappr/sdk/speech";
 import cac from "cac";
+import {
+  audiobook,
+  bookSegments,
+  markdownBook,
+  withoutGutenberg,
+} from "./book.js";
 import {
   checks,
   doctorEnv,
@@ -20,6 +29,7 @@ import {
   report,
   runChecks,
 } from "./doctor.js";
+import { epubBook } from "./epub.js";
 import { createLocalAudio } from "./local-audio.js";
 import { bold, cyan, dim } from "./paint.js";
 import { scribe } from "./scribe.js";
@@ -471,6 +481,76 @@ async function runVoice(flags: SpeechFlags = {}) {
   );
 }
 
+interface BookFlags extends SpeechFlags {
+  readonly ref?: string;
+  readonly refText?: string;
+  readonly design?: string;
+}
+
+/** `yappr book`: narrate a Markdown, text or EPUB file into an audiobook. */
+async function runBook(file: string, flags: BookFlags) {
+  if (Boolean(flags.ref) !== Boolean(flags.refText))
+    throw new Error("--ref and --ref-text go together.");
+  if (flags.design && flags.ref)
+    throw new Error("Use --design or --ref, not both.");
+  const rt = await createRuntime(flags);
+  const ext = path.extname(file).toLowerCase();
+  const name = path.basename(file, ext);
+  const out = flags.out ?? `${name}.m4b`;
+  const book = withoutGutenberg(
+    ext === ".epub"
+      ? await epubBook(file)
+      : markdownBook(await Bun.file(file).text(), name),
+  );
+  const health = await rt.exec(rt.speech.health());
+  const engine = health.tts_backend ?? "the TTS engine";
+  if (flags.design && !health.tts_features?.design)
+    throw new Error(`${engine} cannot design voices; use the breeze backend.`);
+  if (flags.ref && !health.tts_features?.cloning)
+    throw new Error(`${engine} cannot clone a --ref voice.`);
+  const options = {
+    ...rt.speakOptions,
+    ...(flags.design ? { design: flags.design } : {}),
+    ...(flags.ref && flags.refText
+      ? {
+          reference: {
+            audio_path: path.resolve(flags.ref),
+            transcript: flags.refText,
+          },
+        }
+      : {}),
+  };
+  const source = createHash("sha256")
+    .update(path.resolve(file))
+    .digest("hex")
+    .slice(0, 8);
+  const cacheDir = path.join(
+    userHomeDir(),
+    ".yappr/books",
+    `${name}-${source}`,
+  );
+  const chunks = bookSegments(book).length;
+  console.error(
+    `Narrating "${book.title}": ${book.chapters.length} chapters, ${chunks} chunks, ${engine}.\nChunks are kept in ${cacheDir}; rerun to resume.`,
+  );
+  const tty = process.stderr.isTTY;
+  await audiobook({
+    book,
+    out,
+    cacheDir,
+    // shortcut: a named voice's server-side design and the narration settings are
+    // not in the key; after changing them, delete the cache dir to render again.
+    cacheKey: JSON.stringify([health.tts_backend, options]),
+    synthesize: (text) => rt.speech.synthesize(text, options),
+    progress: (done, total, cached) =>
+      process.stderr.write(
+        `${tty ? "\r" : ""}Rendered ${done}/${total} (${cached} cached)${tty && done < total ? "" : "\n"}`,
+      ),
+  });
+  console.error("Encoding done.");
+  console.log(out);
+}
+
 type MenuChoice =
   | "voice"
   | "setup"
@@ -699,6 +779,29 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
             }),
         });
       }),
+    );
+
+  cli
+    .command(
+      "book <file>",
+      "Narrate a Markdown, text or EPUB file into an audiobook with chapters",
+    )
+    .option("-v, --voice <id>", "TTS voice id (e.g. a Breeze design voice)")
+    .option("-s, --speed <n>", "Speech speed multiplier (e.g. 1.0)")
+    .option(
+      "-o, --out <file>",
+      "Output .m4b, .m4a or .mp3 (default <name>.m4b)",
+    )
+    .option("--ref <wav>", "Reference WAV to clone the narrator from")
+    .option("--ref-text <text>", "Exact transcript of the --ref clip")
+    .option(
+      "--design <text>",
+      'Describe the narrator, e.g. "A warm, unhurried older woman" (Breeze)',
+    )
+    .action(
+      track(async (file: string, flags: BookFlags) =>
+        runBook(file, withRawStrings(flags, rawStrings)),
+      ),
     );
 
   cli.help();

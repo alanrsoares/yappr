@@ -23,7 +23,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 Bun workspaces:
 
-- `apps/cli/` — headless CLI: `setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`.
+- `apps/cli/` — headless CLI: `setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`, `book`.
 - `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP tools, MCP path cascade.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
 - `python/` — FastAPI inference server, with a `Dockerfile` for a CPU image.
@@ -124,7 +124,20 @@ yappr scribe --device 0 --out notes.md --model qwen2.5:14b
 
 To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `yappr devices` to `--device`.
 
-### 6. ElevenLabs-compatible API
+### 6. Audiobooks (book)
+
+`book` narrates a Markdown, text or EPUB file into an M4B with chapter markers (`.m4a` and `.mp3` work too). In Markdown, the shallowest heading level splits chapters; a single top heading above deeper ones is the book title. EPUB chapters follow the spine. Project Gutenberg license headers and footers are skipped. Each chunk of a few sentences is rendered once and kept in `~/.yappr/books/`, so a rerun resumes after a failure or Ctrl+C. It also re-renders only the chunks whose text changed, for example after you fix a `[pronunciations]` entry.
+
+```bash
+yappr book novel.epub                       # → novel.m4b, engine default voice
+yappr book story.md --voice narrator        # a Breeze design voice from [breeze_voices]
+yappr book alice.epub --design "A warm, unhurried older woman with a soft British accent."
+yappr book story.md --ref ~/me.wav --ref-text "Exact words in the clip." -o story.mp3
+```
+
+For one narrator across the book, use Qwen3 Base or Breeze: both clone a seeded anchor clip, so the voice stays the same between runs. With Breeze, `--design` describes the narrator in words, with no config change. The server designs that voice once and then clones it for every chunk (Breeze weights are non-commercial only). Set `loudness_lufs` (about -19) in `config.toml` so every chunk has the same loudness. Rendering takes about as long as the audio on Qwen3 1.7B on an Apple silicon Mac. If you change a voice's design or the server's narration settings, delete the book's cache directory to render it again.
+
+### 7. ElevenLabs-compatible API
 
 ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. If the server sets `api_key`, set the client's API key to the same value. See `python/README.md`.
 

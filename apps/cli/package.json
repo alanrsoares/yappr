@@ -1,7 +1,7 @@
 {
   "name": "@yappr/cli",
   "version": "0.0.1",
-  "description": "Yappr headless CLI: speak, transcribe, chat, a voice loop and meeting notes.",
+  "description": "Yappr headless CLI: speak, transcribe, chat, a voice loop, meeting notes and audiobooks.",
   "type": "module",
   "private": true,
   "bin": {
@@ -15,7 +15,8 @@
     "voice": "bun run src/index.ts voice",
     "voices": "bun run src/index.ts voices",
     "devices": "bun run src/index.ts devices",
-    "scribe": "bun run src/index.ts scribe"
+    "scribe": "bun run src/index.ts scribe",
+    "book": "bun run src/index.ts book"
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
