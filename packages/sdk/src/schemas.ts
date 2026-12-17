@@ -28,6 +28,14 @@ export const SynthesizeRequestSchema = z.object({
   reference: VoiceReferenceSchema.optional().describe(
     "Optional reference-audio voice clone. Honoured only by engines whose tts_features.cloning is true; others ignore it.",
   ),
+  design: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe(
+      "Natural-language voice description. Honoured only by engines whose tts_features.design is true; a reference wins over it.",
+    ),
 });
 export type SynthesizeRequestInput = z.input<typeof SynthesizeRequestSchema>;
 
@@ -42,6 +50,9 @@ export const HealthResponseSchema = z.object({
   stt: z.string().describe("ready or unavailable"),
   tts_backend: z.string().nullish(),
   stt_backend: z.string().nullish(),
+  tts_features: z
+    .object({ cloning: z.boolean(), design: z.boolean().default(false) })
+    .nullish(),
   tts_error: z.string().nullish(),
   stt_error: z.string().nullish(),
 });

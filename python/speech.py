@@ -62,6 +62,7 @@ def _render(
     speed: float | None,
     reference: VoiceReference | None,
     narration: Narration,
+    design: str | None = None,
 ) -> Result[Audio, Exception]:
     """Respell, synthesize and shape one clip (trim, then pace when set)."""
     spoken = narration.lexicon.respell(text)
@@ -73,6 +74,7 @@ def _render(
                 voice=resolved,
                 speed=_speed(engine, speed),
                 reference=reference if engine.features.cloning else None,
+                design=design if engine.features.design else None,
             )
         )
         .map(lambda audio: narration.shape(audio, spoken))
@@ -93,6 +95,7 @@ def synthesize(
     voice: str | None = None,
     speed: float | None = None,
     reference: VoiceReference | None = None,
+    design: str | None = None,
     fmt: OutputFormat | None = None,
     narration: Narration = _PLAIN,
 ) -> Result[bytes, Exception]:
@@ -100,12 +103,18 @@ def synthesize(
 
     ``speed`` defaults to 1.0 and is forced to 1.0 on engines without
     ``features.speed``; ``reference`` is dropped on engines without
-    ``features.cloning``. ``fmt=None`` means 16-bit WAV at the engine's own
+    ``features.cloning`` and ``design`` on engines without ``features.design``. ``fmt=None`` means 16-bit WAV at the engine's own
     sample rate (``POST /synthesize``). The clip is trimmed, then paced and
     leveled when ``narration`` sets a rate or a loudness.
     """
     return _render(
-        engine, text, voice=voice, speed=speed, reference=reference, narration=narration
+        engine,
+        text,
+        voice=voice,
+        speed=speed,
+        reference=reference,
+        narration=narration,
+        design=design,
     ).and_then(lambda audio: _finish(audio, fmt, narration))
 
 

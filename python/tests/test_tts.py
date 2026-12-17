@@ -78,6 +78,7 @@ def test_health_surfaces_backend_and_features(client: TestClient) -> None:
         "cloning": False,
         "speed": True,
         "named_voices": True,
+        "design": False,
     }
 
 
