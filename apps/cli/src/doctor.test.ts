@@ -29,7 +29,10 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     },
     env: {},
     which: (bin) => `/opt/homebrew/bin/${bin}`,
-    exists: (p) => p === `${repo}/python/.venv` || p === plist,
+    exists: (p) =>
+      p === `${repo}/python/.venv` ||
+      p === plist ||
+      p === "/opt/homebrew/bin/uv",
     isExecutable: (p) => p === `${repo}/python/.venv/bin/python`,
     readFile: (p) => (p === plist ? plistContent : ""),
     configPath: "/Users/me/.config/yappr/config.toml",
@@ -44,9 +47,10 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
         stt_backend: "whisper",
       },
     }),
-    checkLaunchctl: () => true,
-    checkOllama: async () => true,
+    launchctlState: () => "running",
+    ollamaModels: async () => ["qwen2.5:14b"],
     hasPythonModule: () => true,
+    portHolders: () => [],
     ...overrides,
   };
 }
@@ -57,7 +61,16 @@ describe("plistValue", () => {
     expect(plistValue(raw, "WorkingDirectory")).toBe("/a/b&c");
     expect(plistValue(raw, "Missing")).toBeUndefined();
   });
+
+  it("reads the first entry of an array", () => {
+    const raw =
+      "<key>ProgramArguments</key>\n  <array><string>/bin/uv</string><string>run</string></array>";
+    expect(plistValue(raw, "ProgramArguments")).toBe("/bin/uv");
+  });
 });
+
+const find = async (env: DoctorEnv, id: string) =>
+  (await runChecks(checks(env))).find((o) => o.id === id);
 
 describe("doctor", () => {
   it("reports healthy when all checks pass", async () => {
@@ -66,7 +79,7 @@ describe("doctor", () => {
     const out = report(outcomes);
     expect(out).toContain("Healthy");
     expect(out).toContain("kokoro");
-    expect(out).toContain("skipped: mcp");
+    expect(out).toContain("skipped: openrouter, mcp");
   });
 
   it("exits 1 and deduplicates fixes when uv, venv, and server fail", async () => {
@@ -79,7 +92,7 @@ describe("doctor", () => {
             ok: false,
             message: "No Yappr server at http://localhost:8000 (ECONNREFUSED).",
           }),
-          checkOllama: async () => false,
+          ollamaModels: async () => null,
         }),
       ),
     );
@@ -198,5 +211,102 @@ describe("doctor", () => {
     expect(server?.detail).toContain(
       "tts: ModuleNotFoundError: No module named 'mlx'",
     );
+  });
+
+  it("fails service when launchd has it loaded but not running", async () => {
+    const service = await find(
+      makeEnv({ launchctlState: () => "spawn scheduled" }),
+      "service",
+    );
+    expect(service?.status).toBe("fail");
+    expect(service?.detail).toContain("loaded but spawn scheduled");
+    expect(service?.fix).toBe("yappr logs");
+  });
+
+  it("fails service when the plist's uv is gone", async () => {
+    const service = await find(
+      makeEnv({ exists: (p) => !p.endsWith("/uv") }),
+      "service",
+    );
+    expect(service?.status).toBe("fail");
+    expect(service?.detail).toContain("uv (/opt/homebrew/bin/uv) is gone");
+  });
+
+  it("warns when the plist's uv sits in a brew Cellar", async () => {
+    const cellar = "/opt/homebrew/Cellar/uv/0.9.0/bin/uv";
+    const service = await find(
+      makeEnv({
+        exists: () => true,
+        readFile: (p) =>
+          p.endsWith(".plist")
+            ? launchAgent({
+                uv: cellar,
+                repo: "/Users/me/dev/yappr",
+                path: "",
+                log: "",
+              })
+            : "",
+      }),
+      "service",
+    );
+    expect(service?.status).toBe("warn");
+    expect(service?.detail).toContain("breaks on brew upgrade");
+  });
+
+  it.each([
+    [["qwen2.5:14b"], undefined, "ok"],
+    [["llama3:latest"], "llama3", "ok"],
+    [["bge-m3:latest"], undefined, "warn"],
+  ] as const)("ollama has %p, model %p: %s", async (models, model, status) => {
+    const ollama = await find(
+      makeEnv({
+        ollamaModels: async () => models,
+        loadConfig: async () => ({ ok: true, value: { cli: { model } } }),
+      }),
+      "ollama",
+    );
+    expect(ollama?.status).toBe(status);
+  });
+
+  it("suggests pulling a missing ollama model", async () => {
+    const ollama = await find(
+      makeEnv({ ollamaModels: async () => [] }),
+      "ollama",
+    );
+    expect(ollama?.fix).toBe("ollama pull qwen2.5:14b");
+  });
+
+  it.each([
+    [{ OPENROUTER_API_KEY: "k" }, "x/y", "ok"],
+    [{}, "x/y", "warn"],
+    [{ OPENROUTER_API_KEY: "k" }, undefined, "warn"],
+  ] as const)(
+    "openrouter with env %p, model %p: %s",
+    async (env, model, status) => {
+      const e = makeEnv({
+        env,
+        loadConfig: async () => ({
+          ok: true,
+          value: { cli: { provider: "openrouter", model } },
+        }),
+      });
+      expect((await find(e, "openrouter"))?.status).toBe(status);
+      expect((await find(e, "ollama"))?.status).toBe("skip");
+    },
+  );
+
+  it.each([
+    [[], "nothing listens on 8000"],
+    [["node"], "port 8000 held by node"],
+  ] as const)("names who holds the server port: %p", async (holders, note) => {
+    const server = await find(
+      makeEnv({
+        checkHealth: async () => ({ ok: false, message: "No Yappr server" }),
+        portHolders: () => holders,
+      }),
+      "server",
+    );
+    expect(server?.status).toBe("fail");
+    expect(server?.detail).toContain(note);
   });
 });

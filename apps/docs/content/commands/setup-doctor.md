@@ -30,9 +30,11 @@ yappr setup
 ## doctor
 
 Checks `uv`, the Python env and extras, `ffmpeg`, the audio player,
-`config.toml`, the LaunchAgent, the server's `/health` (with engine load
-errors), Ollama and `mcp.json`. Each problem prints the command that fixes
-it. The exit code is 1 when any check fails.
+`config.toml`, the LaunchAgent (its `uv` and whether launchd runs it), the
+server's `/health` (with engine load errors, and what holds the port when
+the server is down), Ollama and its chat model, the OpenRouter key when
+that is the provider, and `mcp.json`. Each problem prints the command that
+fixes it. The exit code is 1 when any check fails.
 
 ```sh
 yappr doctor
