@@ -14,6 +14,7 @@ import { resolveMcpConfigPath } from "@yappr/sdk/paths";
 import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
 import { bold, cyan, dim, green, red, yellow } from "./paint.js";
 import { LABEL, type ServicePaths } from "./service.js";
+import { DEFAULT_OLLAMA_MODEL } from "./services/yappr/chat/provider.js";
 
 /** fail: yappr is broken here. warn: an optional part (mic, service, ollama…) is off. */
 type Status = "ok" | "warn" | "fail" | "skip";
@@ -74,12 +75,24 @@ export interface DoctorEnv {
   ) => Promise<
     { ok: true; value: HealthResponse } | { ok: false; message: string }
   >;
-  readonly checkLaunchctl: (target: string, label: string) => boolean;
-  readonly checkOllama: (host: string) => Promise<boolean>;
+  /** The agent's launchd state (`running`, `waiting`…), or null when it is not loaded. */
+  readonly launchctlState: (target: string, label: string) => string | null;
+  /** The models Ollama has pulled, or null when no Ollama answers. */
+  readonly ollamaModels: (host: string) => Promise<readonly string[] | null>;
   readonly hasPythonModule: (venv: string, module: string) => boolean;
+  /** The commands listening on a TCP port, by name. */
+  readonly portHolders: (port: number) => readonly string[];
 }
 
 const DOCTOR_HEALTH_TIMEOUT_MS = 3000;
+
+/** Model names in Ollama's `/api/tags` body; anything malformed reads as none. */
+const tagNames = (body: unknown): string[] => {
+  const models = (body as { models?: unknown } | null)?.models;
+  return Array.isArray(models)
+    ? models.flatMap((m) => (typeof m?.name === "string" ? [m.name] : []))
+    : [];
+};
 
 function readOr(path: string): string {
   try {
@@ -123,17 +136,20 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
         ? { ok: false, message: r.error.message }
         : { ok: true, value: r.value };
     },
-    checkLaunchctl: (target, label) =>
-      Bun.spawnSync(["launchctl", "print", `${target}/${label}`]).exitCode ===
-      0,
-    checkOllama: async (host) => {
+    launchctlState: (target, label) => {
+      const r = Bun.spawnSync(["launchctl", "print", `${target}/${label}`]);
+      if (r.exitCode !== 0) return null;
+      return r.stdout.toString().match(/^\s*state = (.+)$/m)?.[1] ?? "unknown";
+    },
+    ollamaModels: async (host) => {
       try {
         const res = await fetch(`${host.replace(/\/+$/, "")}/api/tags`, {
           signal: AbortSignal.timeout(2000),
         });
-        return res.ok;
+        if (!res.ok) return null;
+        return tagNames(await res.json());
       } catch {
-        return false;
+        return null;
       }
     },
     hasPythonModule: (venv, module) =>
@@ -143,13 +159,34 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
         "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)",
         module,
       ]).exitCode === 0,
+    portHolders: (port) => {
+      const lsof = Bun.which("lsof") ?? "/usr/sbin/lsof";
+      try {
+        const out = Bun.spawnSync([
+          lsof,
+          "-nP",
+          `-iTCP:${port}`,
+          "-sTCP:LISTEN",
+          "-Fc",
+        ]).stdout.toString();
+        return [
+          ...new Set(
+            out
+              .split("\n")
+              .flatMap((l) => (l.startsWith("c") ? [l.slice(1)] : [])),
+          ),
+        ];
+      } catch {
+        return [];
+      }
+    },
   };
 }
 
-/** Extract `<key>k</key><string>v</string>` from a launchd plist. */
+/** A launchd plist's `<key>k</key><string>v</string>` value, or the first entry of an array. */
 export function plistValue(plist: string, key: string): string | undefined {
   const m = plist.match(
-    new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`),
+    new RegExp(`<key>${key}</key>\\s*(?:<array>)?\\s*<string>([^<]*)</string>`),
   );
   return m?.[1]
     ?.replace(/&lt;/g, "<")
@@ -157,16 +194,37 @@ export function plistValue(plist: string, key: string): string | undefined {
     .replace(/&amp;/g, "&");
 }
 
-function serverFix(url: string, platform: NodeJS.Platform): string {
+/** The URL's port when it names this machine, else null. */
+function localPort(url: string): number | null {
   try {
-    if (LOCAL_HOSTS.has(new URL(url).hostname)) {
-      return platform === "darwin" ? "yappr setup" : "yappr serve";
-    }
+    const u = new URL(url);
+    if (!LOCAL_HOSTS.has(u.hostname)) return null;
+    return Number(u.port) || (u.protocol === "https:" ? 443 : 80);
   } catch {
-    // invalid URL handled below
+    return null;
   }
-  return "check YAPPR_SERVER_URL or [cli] server in config.toml";
 }
+
+const serverFix = (url: string, platform: NodeJS.Platform) =>
+  localPort(url) === null
+    ? "check YAPPR_SERVER_URL or [cli] server in config.toml"
+    : platform === "darwin"
+      ? "yappr setup"
+      : "yappr serve";
+
+/** Who listens on the server's port, so a down server and a squatter read apart. */
+function portNote(url: string, env: DoctorEnv): string {
+  const port = localPort(url);
+  if (port === null) return "";
+  const holders = env.portHolders(port);
+  return holders.length === 0
+    ? ` (nothing listens on ${port})`
+    : ` (port ${port} held by ${holders.join(", ")})`;
+}
+
+/** Ollama lists a bare model name with its `:latest` tag. */
+const hasModel = (models: readonly string[], model: string) =>
+  models.some((m) => m === model || m === `${model}:latest`);
 
 export function checks(env: DoctorEnv): readonly Check[] {
   const loaded = env.loadConfig();
@@ -221,7 +279,7 @@ export function checks(env: DoctorEnv): readonly Check[] {
         return bin
           ? ok(bin)
           : warn(
-              "ffmpeg not found (needed for transcribe, voice, scribe)",
+              "ffmpeg not found (needed for transcribe, voice, scribe, book)",
               "brew install ffmpeg",
             );
       },
@@ -267,12 +325,30 @@ export function checks(env: DoctorEnv): readonly Check[] {
             "yappr service install",
           );
         }
-        return env.checkLaunchctl(env.paths.target, LABEL)
-          ? ok(`${LABEL} loaded (${env.paths.plist})`)
-          : fail(
-              `${LABEL} plist exists but is not loaded`,
-              "yappr service install",
-            );
+        const program = plistValue(raw, "ProgramArguments");
+        if (program === undefined || !env.exists(program)) {
+          return fail(
+            `the LaunchAgent's uv (${program ?? "none"}) is gone`,
+            "yappr service install",
+          );
+        }
+        const state = env.launchctlState(env.paths.target, LABEL);
+        if (state === null) {
+          return fail(
+            `${LABEL} plist exists but is not loaded`,
+            "yappr service install",
+          );
+        }
+        if (state !== "running") {
+          return fail(`${LABEL} is loaded but ${state}`, "yappr logs");
+        }
+        if (program.includes("/Cellar/")) {
+          return warn(
+            `${program} breaks on brew upgrade`,
+            "yappr service install",
+          );
+        }
+        return ok(`${LABEL} running (${env.paths.plist})`);
       },
     },
     {
@@ -288,7 +364,10 @@ export function checks(env: DoctorEnv): readonly Check[] {
         const apiKey = resolveApiKey(env.env.YAPPR_API_KEY, file);
         const health = await env.checkHealth(url, apiKey);
         if (!health.ok) {
-          return fail(health.message, serverFix(url, env.platform));
+          return fail(
+            `${health.message}${portNote(url, env)}`,
+            serverFix(url, env.platform),
+          );
         }
         const { tts, stt, tts_backend, stt_backend, tts_error, stt_error } =
           health.value;
@@ -313,14 +392,39 @@ export function checks(env: DoctorEnv): readonly Check[] {
       id: "ollama",
       run: async () => {
         const cfg = await loaded;
-        const provider = cfg.ok ? cfg.value.cli.provider : undefined;
-        if (provider === "openrouter") return skip("using openrouter");
+        const cli = cfg.ok ? cfg.value.cli : {};
+        if (cli.provider === "openrouter") return skip("using openrouter");
         const host = env.env.OLLAMA_HOST?.trim() || DEFAULT_OLLAMA_HOST;
-        return (await env.checkOllama(host))
-          ? ok(host)
+        const model = cli.model ?? DEFAULT_OLLAMA_MODEL;
+        const models = await env.ollamaModels(host);
+        if (models === null) {
+          return warn(
+            `no Ollama at ${host} (needed for chat, voice, scribe)`,
+            "ollama serve",
+          );
+        }
+        return hasModel(models, model)
+          ? ok(`${host} has ${model}`)
+          : warn(`${model} not pulled at ${host}`, `ollama pull ${model}`);
+      },
+    },
+    {
+      id: "openrouter",
+      run: async () => {
+        const cfg = await loaded;
+        const cli = cfg.ok ? cfg.value.cli : {};
+        if (cli.provider !== "openrouter") return skip("using ollama");
+        if (!env.env.OPENROUTER_API_KEY?.trim()) {
+          return warn(
+            "OPENROUTER_API_KEY not set (needed for chat, voice, scribe)",
+            "export OPENROUTER_API_KEY=…",
+          );
+        }
+        return cli.model
+          ? ok(cli.model)
           : warn(
-              `no Ollama at ${host} (needed for chat, voice, scribe)`,
-              "ollama serve",
+              "no model set for openrouter",
+              `set [cli] model in ${env.configPath}`,
             );
       },
     },

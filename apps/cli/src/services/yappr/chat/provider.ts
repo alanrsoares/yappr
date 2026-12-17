@@ -50,8 +50,10 @@ type Resolve = (
   factories: AdapterFactories,
 ) => Result<ChatProvider, ConfigError>;
 
+export const DEFAULT_OLLAMA_MODEL = "qwen2.5:14b";
+
 const PROVIDERS: Record<string, Resolve> = {
-  ollama: (model = "qwen2.5:14b", env, f) =>
+  ollama: (model = DEFAULT_OLLAMA_MODEL, env, f) =>
     ok({
       name: "ollama",
       model,
