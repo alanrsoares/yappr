@@ -5,7 +5,7 @@
 
 ## 1. Project overview
 
-**Yappr** is a local-first voice server plus a headless CLI. A **Python FastAPI** server runs **Kokoro TTS** (or Qwen3-TTS / Kyutai Pocket TTS / Ming-3.0-tts) and **Whisper STT** (or Parakeet) and also exposes an **ElevenLabs-compatible** TTS API. A small **TypeScript SDK** and CLI talk to it. Chat uses **Ollama** and/or **OpenRouter** with optional **MCP** tools (config cascade: `$YAPPR_MCP_CONFIG` → `~/.config/yappr/mcp.json` → `~/.cursor/mcp.json`; resolved in `packages/sdk/src/paths.ts`).
+**Yappr** is a local-first voice server plus a headless CLI. A **Python FastAPI** server runs **Kokoro TTS** (or Qwen3-TTS / Kyutai Pocket TTS / Ming-3.0-tts / Breeze TTS 2) and **Whisper STT** (or Parakeet) and also exposes an **ElevenLabs-compatible** TTS API. A small **TypeScript SDK** and CLI talk to it. Chat uses **Ollama** and/or **OpenRouter** with optional **MCP** tools (config cascade: `$YAPPR_MCP_CONFIG` → `~/.config/yappr/mcp.json` → `~/.cursor/mcp.json`; resolved in `packages/sdk/src/paths.ts`).
 
 There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
 
@@ -28,13 +28,13 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 
 ## 3. Repository layout
 
-| Path                | Role                                                                                                                                                                                                           |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, chat turn).                                                             |
-| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), CLI config (`config.ts`).                                                                                      |
-| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                                                                                           |
-| `python/`           | FastAPI server, Speech module, Narration policy (`narration.py`), Codec, engine ports/adapters (Kokoro, Qwen3, Pocket, Ming, Whisper, Parakeet), ElevenLabs-compatible routes, CPU `Dockerfile`, pytest suite. |
-| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                                                                                 |
+| Path                | Role                                                                                                                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, `services/yappr/chat` (Chat provider, chat turn).                                                                     |
+| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), CLI config (`config.ts`).                                                                                              |
+| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                                                                                                   |
+| `python/`           | FastAPI server, Speech module, Narration policy (`narration.py`), Codec, engine ports/adapters (Kokoro, Qwen3, Pocket, Ming, Breeze, Whisper, Parakeet), ElevenLabs-compatible routes, CPU `Dockerfile`, pytest suite. |
+| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                                                                                         |
 
 **Imports in TS**:
 
