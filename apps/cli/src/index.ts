@@ -20,6 +20,7 @@ import {
   bookSegments,
   markdownBook,
   withoutGutenberg,
+  withoutGutenbergText,
 } from "./book.js";
 import {
   checks,
@@ -67,6 +68,9 @@ interface RawStringFlags {
   model?: string;
   device?: string;
   out?: string;
+  ref?: string;
+  refText?: string;
+  design?: string;
 }
 
 const STRING_FLAG_MAP: Readonly<Record<string, keyof RawStringFlags>> = {
@@ -80,6 +84,9 @@ const STRING_FLAG_MAP: Readonly<Record<string, keyof RawStringFlags>> = {
   "--model": "model",
   "-o": "out",
   "--out": "out",
+  "--ref": "ref",
+  "--ref-text": "refText",
+  "--design": "design",
 };
 
 /** Capture raw string option operands before `cac`/`mri` coerces numeric strings (e.g. `007`, `2026`). */
@@ -112,17 +119,11 @@ interface SpeechFlags {
   readonly "--"?: readonly string[];
 }
 
-const withRawStrings = (
-  flags: SpeechFlags,
+// extractStringFlags sets only the flags it saw, so no key overwrites with undefined.
+const withRawStrings = <T extends SpeechFlags>(
+  flags: T,
   raw: RawStringFlags,
-): SpeechFlags => ({
-  ...flags,
-  ...(raw.voice !== undefined ? { voice: raw.voice } : {}),
-  ...(raw.device !== undefined ? { device: raw.device } : {}),
-  ...(raw.provider !== undefined ? { provider: raw.provider } : {}),
-  ...(raw.model !== undefined ? { model: raw.model } : {}),
-  ...(raw.out !== undefined ? { out: raw.out } : {}),
-});
+): T => ({ ...flags, ...raw });
 
 /** Join positional words plus any literal operands passed after `--`. */
 export const positionalText = (
@@ -500,7 +501,7 @@ async function runBook(file: string, flags: BookFlags) {
   const book = withoutGutenberg(
     ext === ".epub"
       ? await epubBook(file)
-      : markdownBook(await Bun.file(file).text(), name),
+      : markdownBook(withoutGutenbergText(await Bun.file(file).text()), name),
   );
   const health = await rt.exec(rt.speech.health());
   const engine = health.tts_backend ?? "the TTS engine";
@@ -538,8 +539,8 @@ async function runBook(file: string, flags: BookFlags) {
     book,
     out,
     cacheDir,
-    // shortcut: a named voice's server-side design and the narration settings are
-    // not in the key; after changing them, delete the cache dir to render again.
+    // shortcut: a named voice's server-side design, the lexicon, the narration settings
+    // and the model checkpoint are not in the key; after changing them, delete the cache dir.
     cacheKey: JSON.stringify([health.tts_backend, options]),
     synthesize: (text) => rt.speech.synthesize(text, options),
     progress: (done, total, cached) =>

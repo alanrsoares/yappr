@@ -36,6 +36,22 @@ describe("extractStringFlags", () => {
   });
 });
 
+describe("extractStringFlags for book", () => {
+  it("preserves numeric-looking --ref, --ref-text and --design operands", () => {
+    expect(
+      extractStringFlags([
+        "book",
+        "a.md",
+        "--ref",
+        "01",
+        "--ref-text",
+        "123",
+        "--design=7",
+      ]),
+    ).toEqual({ ref: "01", refText: "123", design: "7" });
+  });
+});
+
 describe("positionalText", () => {
   it("appends literal arguments passed after --", () => {
     expect(positionalText([], { "--": ["--hello", "world"] })).toBe(

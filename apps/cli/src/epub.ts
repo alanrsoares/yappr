@@ -94,6 +94,7 @@ interface Package {
 export function opfPackage(opf: string): Package {
   const hrefs = new Map<string, string>();
   const order: string[] = [];
+  const tocs = new Set<string>();
   let title: string | undefined;
   let titles = 0;
   let author: string | undefined;
@@ -118,7 +119,7 @@ export function opfPackage(opf: string): Package {
     .on("item", {
       element(e) {
         const id = e.getAttribute("id");
-        const href = e.getAttribute("href");
+        const href = decodeEntities(e.getAttribute("href") ?? "");
         const nav = e.getAttribute("properties")?.split(" ").includes("nav");
         if (id && href && !nav) hrefs.set(id, href);
       },
@@ -129,6 +130,15 @@ export function opfPackage(opf: string): Package {
         if (id && e.getAttribute("linear") !== "no") order.push(id);
       },
     })
+    // EPUB2 has no nav property; its guide names the TOC. A TOC inside a larger
+    // document (href with a fragment) stays, so no chapter text is dropped.
+    .on("reference", {
+      element(e) {
+        const href = decodeEntities(e.getAttribute("href") ?? "");
+        if (e.getAttribute("type") === "toc" && href && !href.includes("#"))
+          tocs.add(href);
+      },
+    })
     .transform(opf);
   const clean = (s: string | undefined) =>
     s ? decodeEntities(s).replace(/\s+/g, " ").trim() || undefined : undefined;
@@ -137,7 +147,9 @@ export function opfPackage(opf: string): Package {
     author: clean(author),
     spine: order.flatMap((id) => {
       const href = hrefs.get(id);
-      return href ? [decodeURIComponent(href.split("#")[0] ?? href)] : [];
+      return href && !tocs.has(href)
+        ? [decodeURIComponent(href.split("#")[0] ?? href)]
+        : [];
     }),
   };
 }
@@ -163,7 +175,7 @@ export async function epubBook(file: string): Promise<Book> {
   new HTMLRewriter()
     .on("rootfile", {
       element(e) {
-        opfPath ||= e.getAttribute("full-path") ?? "";
+        opfPath ||= decodeEntities(e.getAttribute("full-path") ?? "");
       },
     })
     .transform(container);

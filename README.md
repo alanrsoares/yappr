@@ -126,7 +126,7 @@ To capture a call's audio as well as your mic on macOS, install [BlackHole](http
 
 ### 6. Audiobooks (book)
 
-`book` narrates a Markdown, text or EPUB file into an M4B with chapter markers (`.m4a` and `.mp3` work too). In Markdown, the shallowest heading level splits chapters; a single top heading above deeper ones is the book title. EPUB chapters follow the spine. Project Gutenberg license headers and footers are skipped. Each chunk of a few sentences is rendered once and kept in `~/.yappr/books/`, so a rerun resumes after a failure or Ctrl+C. It also re-renders only the chunks whose text changed, for example after you fix a `[pronunciations]` entry.
+`book` narrates a Markdown, text or EPUB file into an M4B with chapter markers (`.m4a` and `.mp3` work too). In Markdown, the shallowest heading level splits chapters; a single top heading above deeper ones is the book title. EPUB chapters follow the spine. Project Gutenberg license headers and footers are skipped. Each chunk of a few sentences is rendered once and kept in `~/.yappr/books/`, so a rerun resumes after a failure or Ctrl+C. It also re-renders only the chunks whose text changed, for example after you fix a typo in the book.
 
 ```bash
 yappr book novel.epub                       # → novel.m4b, engine default voice
@@ -135,7 +135,7 @@ yappr book alice.epub --design "A warm, unhurried older woman with a soft Britis
 yappr book story.md --ref ~/me.wav --ref-text "Exact words in the clip." -o story.mp3
 ```
 
-For one narrator across the book, use Qwen3 Base or Breeze: both clone a seeded anchor clip, so the voice stays the same between runs. With Breeze, `--design` describes the narrator in words, with no config change. The server designs that voice once and then clones it for every chunk (Breeze weights are non-commercial only). Set `loudness_lufs` (about -19) in `config.toml` so every chunk has the same loudness. Rendering takes about as long as the audio on Qwen3 1.7B on an Apple silicon Mac. If you change a voice's design or the server's narration settings, delete the book's cache directory to render it again.
+For one narrator across the book, use Qwen3 Base or Breeze: both clone a seeded anchor clip, so the voice stays the same between runs. With Breeze, `--design` describes the narrator in words, with no config change. The server designs that voice once and then clones it for every chunk (Breeze weights are non-commercial only). Set `loudness_lufs` (about -19) in `config.toml` so every chunk has the same loudness. Rendering takes about as long as the audio on Qwen3 1.7B on an Apple silicon Mac. If you change a voice's design, a `[pronunciations]` entry or the server's narration settings, delete the book's cache directory to render it again.
 
 ### 7. ElevenLabs-compatible API
 
