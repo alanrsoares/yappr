@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     # ITU-R BS.1770), so clips from any engine match. Off when unset; -16 is typical.
     loudness_lufs: float | None = None
 
+    # Where ``POST /v1/voices/add`` saves cloned voices (reference clip + transcript).
+    voices_dir: str = "~/.yappr/voices"
+
     # Backend selection — must match a key in composition._TTS_LOADERS / _STT_LOADERS.
     tts_backend: str = "kokoro"
     stt_backend: str = "whisper"

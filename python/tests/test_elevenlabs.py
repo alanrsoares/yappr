@@ -7,6 +7,7 @@ real route → speech → adapter → codec path.
 from __future__ import annotations
 
 import io
+import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -18,9 +19,12 @@ from ports import Transcription
 from result import Err, Ok
 from server import app
 from tests.conftest import FakeKokoroPipeline, RaisingPipeline
+from tests.test_speech import FakeEngine
+from voices import VoiceStore
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
+    from pathlib import Path
 
     from fastapi.testclient import TestClient
 
@@ -321,3 +325,105 @@ def test_speech_to_text_failure_is_500(client: TestClient) -> None:
     response = _stt(client)
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
+
+
+def _wav(seconds: float = 0.5, rate: int = 16_000) -> bytes:
+    t = np.arange(int(seconds * rate)) / rate
+    buf = io.BytesIO()
+    sf.write(buf, (0.1 * np.sin(2 * np.pi * 220 * t)).astype(np.float32), rate, format="WAV")
+    return buf.getvalue()
+
+
+def _add_voice(client: TestClient, sample: bytes) -> Any:
+    return client.post(
+        "/v1/voices/add",
+        data={"name": "Ada", "description": "ignored", "remove_background_noise": "false"},
+        files=[("files", ("ada.wav", sample, "audio/wav"))],
+    )
+
+
+@pytest.fixture
+def cloning(client: TestClient) -> FakeEngine:
+    _ = client  # mount after the client fixture sets its own engines
+    engine = FakeEngine(speed=False, cloning=True)
+    app.state.tts = engine
+    app.state.stt = FakeStt(Ok(Transcription(text=" Hello, I am Ada. ", language="en")))
+    return engine
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1/text-to-speech/{id}", {"text": "hi"}),
+        ("/v1/text-to-speech/{id}/stream", {"text": "hi"}),
+        ("/v1/text-to-dialogue", {"inputs": [{"text": "hi", "voice_id": "{id}"}]}),
+    ],
+)
+def test_added_voice_speaks_through_its_reference(
+    client: TestClient, cloning: FakeEngine, path: str, body: dict[str, Any]
+) -> None:
+    added = _add_voice(client, _wav())
+    assert added.status_code == 200
+    voice_id = added.json()["voice_id"]
+    assert added.json() == {"voice_id": voice_id, "requires_verification": False}
+
+    payload = json.loads(json.dumps(body).replace("{id}", voice_id))
+    response = client.post(
+        f"{path.replace('{id}', voice_id)}?output_format=pcm_24000", json=payload
+    )
+    assert response.status_code == 200
+    [call] = cloning.calls
+    assert call["voice"] == "a"  # the engine default; the reference carries the voice
+    reference = call["reference"]
+    assert reference.transcript == "Hello, I am Ada."
+    info = sf.info(reference.audio_path)
+    assert (info.samplerate, info.channels) == (16_000, 1)
+
+
+def test_voices_lists_added_voices_after_engine_voices(
+    client: TestClient, cloning: FakeEngine
+) -> None:
+    _ = cloning
+    voice_id = _add_voice(client, _wav()).json()["voice_id"]
+    assert client.get("/v1/voices").json() == {
+        "voices": [
+            {"voice_id": "a", "name": "a"},
+            {"voice_id": "b", "name": "b"},
+            {"voice_id": voice_id, "name": "Ada"},
+        ]
+    }
+
+
+def test_add_voice_needs_a_cloning_engine(client: TestClient) -> None:
+    response = _add_voice(client, _wav())
+    assert response.status_code == 422
+    assert response.json() == {"detail": "The active TTS engine can't clone voices."}
+
+
+def test_add_voice_needs_stt(client: TestClient, cloning: FakeEngine) -> None:
+    _ = cloning
+    app.state.stt = None
+    assert _add_voice(client, _wav()).status_code == 503
+
+
+def test_add_voice_rejects_unreadable_audio(client: TestClient, cloning: FakeEngine) -> None:
+    _ = cloning
+    stt = app.state.stt
+    response = _add_voice(client, b"not audio")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Unreadable audio sample."}
+    assert stt.calls == []
+
+
+def test_add_voice_rejects_a_sample_without_speech(client: TestClient, cloning: FakeEngine) -> None:
+    _ = cloning
+    app.state.stt = FakeStt(Ok(Transcription(text="  ")))
+    response = _add_voice(client, _wav())
+    assert response.status_code == 422
+    assert response.json() == {"detail": "No speech found in the audio sample."}
+    assert client.get("/v1/voices").json()["voices"][-1]["voice_id"] == "b"
+
+
+@pytest.mark.parametrize("voice_id", ["../voices", "a" * 20, "ADA"])
+def test_unknown_or_unsafe_ids_are_not_cloned_voices(tmp_path: Path, voice_id: str) -> None:
+    assert VoiceStore(tmp_path).get(voice_id) is None

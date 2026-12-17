@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
+    from pathlib import Path
 
 FloatArray = np.ndarray[Any, np.dtype[np.float32]]
 
@@ -86,13 +87,15 @@ def raising_pipeline() -> RaisingPipeline:
 
 
 @pytest.fixture
-def client(fake_kokoro_pipeline: FakeKokoroPipeline) -> Iterator[TestClient]:
+def client(fake_kokoro_pipeline: FakeKokoroPipeline, tmp_path: Path) -> Iterator[TestClient]:
     """FastAPI test client with a fake Kokoro engine pre-mounted on app.state."""
     from adapters.kokoro_engine import KokoroEngine
     from server import app
+    from voices import VoiceStore
 
     with TestClient(app) as test_client:
         app.state.tts = KokoroEngine(fake_kokoro_pipeline)
         app.state.stt = None
+        app.state.voices = VoiceStore(tmp_path / "voices")  # never the real ~/.yappr/voices
         app.state.api_key = None  # a developer's configured key must not gate these tests
         yield test_client

@@ -58,6 +58,11 @@
       "default": null,
       "title": "Loudness Lufs"
     },
+    "voices_dir": {
+      "default": "~/.yappr/voices",
+      "title": "Voices Dir",
+      "type": "string"
+    },
     "tts_backend": {
       "default": "kokoro",
       "title": "Tts Backend",
