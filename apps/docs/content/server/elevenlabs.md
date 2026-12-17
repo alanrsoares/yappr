@@ -1,6 +1,6 @@
 +++
 title = "ElevenLabs-compatible API"
-description = "Point any ElevenLabs client at the local server: same routes, output formats, streaming and dialogue."
+description = "Point any ElevenLabs client at the local server: same routes, output formats, streaming, dialogue and speech to text."
 weight = 3
 
 [extra]
@@ -19,6 +19,7 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | `POST` | `/v1/text-to-speech/{voice_id}/stream`  | Send audio as the engine renders it. |
 | `POST` | `/v1/text-to-dialogue`                  | Several voices in one clip.          |
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
+| `POST` | `/v1/speech-to-text`                    | Transcribe an audio upload.          |
 
 ## Text to speech
 
@@ -95,3 +96,21 @@ curl -s 'http://127.0.0.1:8000/v1/text-to-dialogue?output_format=mp3_44100_128' 
   not loaded, and `500` when a turn fails.
 
 There is no streaming variant.
+
+## Speech to text
+
+`POST /v1/speech-to-text` transcribes a multipart `file` upload with the active
+STT engine.
+
+```sh
+curl -s http://127.0.0.1:8000/v1/speech-to-text \
+  -F file=@clip.wav -F model_id=scribe_v1
+```
+
+```json
+{ "text": "Hello from yappr.", "language_code": "en", "language_probability": 0.98, "words": [] }
+```
+
+- `model_id` and other form fields are accepted and ignored.
+- `words` is always empty: the server has no word timings.
+- Returns `503` when STT is not loaded and `500` when transcription fails.

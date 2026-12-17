@@ -305,6 +305,43 @@
         }
       }
     },
+    "/v1/speech-to-text": {
+      "post": {
+        "summary": "Elevenlabs Speech To Text",
+        "description": "ElevenLabs-compatible speech-to-text. Other form fields are ignored.\n\n**Response:** JSON ``{text, language_code, language_probability, words}``.\n``words`` is always empty: the STT port has no word timings. 503 when STT\nisn't loaded, 500 when transcription fails.",
+        "operationId": "elevenlabs_speech_to_text_v1_speech_to_text_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_elevenlabs_speech_to_text_v1_speech_to_text_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/shutdown": {
       "post": {
         "summary": "Shutdown",
@@ -325,6 +362,32 @@
   },
   "components": {
     "schemas": {
+      "Body_elevenlabs_speech_to_text_v1_speech_to_text_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Audio upload (e.g. WAV, MP3)."
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id",
+            "description": "Accepted for compatibility and ignored; the active engine is used."
+          }
+        },
+        "type": "object",
+        "required": ["file"],
+        "title": "Body_elevenlabs_speech_to_text_v1_speech_to_text_post"
+      },
       "Body_transcribe_transcribe_post": {
         "properties": {
           "file": {

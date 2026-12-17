@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -603,6 +603,37 @@ async def transcribe(
     return result.match(
         ok=lambda t: JSONResponse(
             content={"text": t.text, "language": t.language, "probability": t.confidence},
+        ),
+        err=_raise_internal_server_error,
+    )
+
+
+@app.post("/v1/speech-to-text")
+async def elevenlabs_speech_to_text(
+    request: Request,
+    file: Annotated[UploadFile, File(description="Audio upload (e.g. WAV, MP3).")],
+    model_id: Annotated[  # noqa: ARG001 - documented in OpenAPI, ignored
+        str | None,
+        Form(description="Accepted for compatibility and ignored; the active engine is used."),
+    ] = None,
+) -> Response:
+    """ElevenLabs-compatible speech-to-text. Other form fields are ignored.
+
+    **Response:** JSON ``{text, language_code, language_probability, words}``.
+    ``words`` is always empty: the STT port has no word timings. 503 when STT
+    isn't loaded, 500 when transcription fails.
+    """
+    engine = _stt(request)
+    content = await file.read()
+    result = await engine.transcribe(content, filename=file.filename)
+    return result.match(
+        ok=lambda t: JSONResponse(
+            content={
+                "text": t.text,
+                "language_code": t.language,
+                "language_probability": t.confidence,
+                "words": [],
+            },
         ),
         err=_raise_internal_server_error,
     )

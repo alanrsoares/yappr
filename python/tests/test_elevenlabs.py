@@ -1,4 +1,4 @@
-"""ElevenLabs-compatible routes (``/v1/text-to-speech/{voice_id}``, ``/v1/voices``).
+"""ElevenLabs-compatible routes (text-to-speech, dialogue, voices, speech-to-text).
 
 Uses the ``client`` fixture's fake Kokoro engine, so responses exercise the
 real route → speech → adapter → codec path.
@@ -14,6 +14,8 @@ import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.kokoro_engine import KokoroEngine
+from ports import Transcription
+from result import Err, Ok
 from server import app
 from tests.conftest import FakeKokoroPipeline, RaisingPipeline
 
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
+    from result import Result
     from tests.conftest import FloatArray
 
 _FAKE_SAMPLES_24K = 2 * 1_200  # two 50 ms chunks at 24 kHz (see conftest)
@@ -266,5 +269,55 @@ def test_dialogue_turn_failure_is_500(client: TestClient) -> None:
     response = client.post(
         "/v1/text-to-dialogue", json={"inputs": [{"text": "hi", "voice_id": "a"}]}
     )
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+
+
+class FakeStt:
+    name = "fake"
+
+    def __init__(self, result: Result[Transcription, Exception]) -> None:
+        self.result = result
+        self.calls: list[tuple[bytes, str | None]] = []
+
+    async def transcribe(
+        self, audio: bytes, *, filename: str | None = None
+    ) -> Result[Transcription, Exception]:
+        self.calls.append((audio, filename))
+        return self.result
+
+
+def _stt(client: TestClient) -> Any:
+    return client.post(
+        "/v1/speech-to-text",
+        files={"file": ("clip.wav", b"RIFFdata", "audio/wav")},
+        data={"model_id": "scribe_v1", "diarize": "true"},
+        headers={"xi-api-key": "ignored"},
+    )
+
+
+def test_speech_to_text_returns_elevenlabs_shape(client: TestClient) -> None:
+    engine = FakeStt(Ok(Transcription(text="hello there", language="en", confidence=0.97)))
+    app.state.stt = engine
+    response = _stt(client)
+    assert response.status_code == 200
+    assert response.json() == {
+        "text": "hello there",
+        "language_code": "en",
+        "language_probability": 0.97,
+        "words": [],
+    }
+    assert engine.calls == [(b"RIFFdata", "clip.wav")]
+
+
+def test_speech_to_text_503_when_stt_unavailable(client: TestClient) -> None:
+    response = _stt(client)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Speech-to-text is unavailable."}
+
+
+def test_speech_to_text_failure_is_500(client: TestClient) -> None:
+    app.state.stt = FakeStt(Err(RuntimeError("/private/path boom")))
+    response = _stt(client)
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
