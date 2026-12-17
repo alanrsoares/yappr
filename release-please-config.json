@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "4e92fadc42a923500c847829e75bafd5372a0ee8",
+  "bump-minor-pre-major": true,
+  "packages": {
+    "apps/cli": {
+      "release-type": "node",
+      "component": "cli"
+    },
+    "packages/sdk": {
+      "release-type": "node",
+      "component": "sdk"
+    },
+    "packages/lib": {
+      "release-type": "node",
+      "component": "lib"
+    },
+    "python": {
+      "release-type": "python",
+      "component": "server",
+      "package-name": "yappr-server",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='yappr-server')].version"
+        }
+      ]
+    }
+  }
+}
