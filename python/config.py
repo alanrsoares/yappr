@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 from pydantic import field_validator
 from pydantic_settings import (
@@ -25,6 +26,20 @@ def config_path() -> Path:
     """Global config file: ``$XDG_CONFIG_HOME/yappr/config.toml`` (default ``~/.config``)."""
     base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
     return Path(base) / "yappr" / "config.toml"
+
+
+class _TomlSource(TomlConfigSettingsSource):
+    """``config.toml``, except a table a higher source already set.
+
+    pydantic-settings merges a dict setting across sources. ``breeze_voices``
+    must come whole from one source, because its first key is the default voice.
+    """
+
+    def __call__(self) -> dict[str, Any]:
+        data = super().__call__()
+        if "breeze_voices" in self.current_state:
+            data.pop("breeze_voices", None)
+        return data
 
 
 class Settings(BaseSettings):
@@ -84,7 +99,8 @@ class Settings(BaseSettings):
     # ``…-mlx-4bit`` (3 GB) trade quality for memory. Weights are non-commercial only.
     breeze_model: str = "mlx-community/Breeze-TTS-2-mlx"
     # Voice id → design instruction, in English or Chinese to match the text. The
-    # first entry is the default. Setting this replaces the whole table.
+    # first entry is the default. Setting it replaces the whole table, and the
+    # YAPPR_BREEZE_VOICES JSON replaces the config.toml table.
     breeze_voices: dict[str, str] = {
         "narrator": "A warm, clear middle-aged man with a calm, even, measured narration voice.",
         "aria": "A bright, friendly young woman with a clear voice and a natural, upbeat delivery.",
@@ -117,7 +133,7 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         # Path resolved per call so tests (and XDG_CONFIG_HOME) take effect; missing file = {}.
-        toml = TomlConfigSettingsSource(settings_cls, toml_file=config_path())
+        toml = _TomlSource(settings_cls, toml_file=config_path())
         return (init_settings, env_settings, dotenv_settings, toml, file_secret_settings)
 
 
