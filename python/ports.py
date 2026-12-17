@@ -88,6 +88,10 @@ class TtsFeatures:
     """Exposes a catalog of named voice ids via :meth:`TtsEngine.voices`
     (vs. a single sentinel / reference-only voicing)."""
 
+    design: bool = False
+    """Honours a natural-language ``design`` instruction in
+    :meth:`TtsEngine.synthesize` that describes the voice to speak in."""
+
 
 @runtime_checkable
 class TtsEngine(Protocol):
@@ -114,13 +118,15 @@ class TtsEngine(Protocol):
         voice: str,
         speed: float = 1.0,
         reference: VoiceReference | None = None,
+        design: str | None = None,
     ) -> Result[Audio, Exception]:
         """Render ``text`` as :class:`Audio`.
 
         :mod:`speech` calls this with resolved arguments only: ``voice`` is
         always an id from :meth:`voices`, ``speed`` is 1.0 unless
-        :attr:`features.speed` is true, and ``reference`` is ``None`` unless
-        :attr:`features.cloning` is true.
+        :attr:`features.speed` is true, ``reference`` is ``None`` unless
+        :attr:`features.cloning` is true, and ``design`` is ``None`` unless
+        :attr:`features.design` is true. A ``reference`` wins over a ``design``.
         """
 
     def stream(

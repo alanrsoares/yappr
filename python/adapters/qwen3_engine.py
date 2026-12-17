@@ -103,6 +103,7 @@ class Qwen3TtsEngine(TtsEngine):
         voice: str,
         speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
         reference: VoiceReference | None = None,
+        design: str | None = None,  # noqa: ARG002 — features.design is False; speech passes None
     ) -> Result[Audio, Exception]:
         return collect(self._generate(text, voice, reference, stream=False))
 

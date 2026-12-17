@@ -203,13 +203,25 @@ class SynthesizeRequest(BaseModel):
             "whose ``tts_features.cloning`` is true; other engines ignore it."
         ),
     )
+    design: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=500,
+        description=(
+            "Natural-language description of the voice to speak in, e.g. "
+            '"A warm, unhurried older woman." Consumed only by engines whose '
+            "``tts_features.design`` is true; others ignore it. A ``reference`` "
+            "wins over it."
+        ),
+    )
 
 
 class TtsFeaturesResponse(BaseModel):
     """Capability flags the active TTS adapter advertises (see
-    :class:`ports.TtsFeatures`). Apps read these to render only the controls a
-    backend honours — the voice-reference panel keys off ``cloning``, the speed
-    slider off ``speed``, the voice picker off ``named_voices``."""
+        :class:`ports.TtsFeatures`). Apps read these to render only the controls a
+        backend honours — the voice-reference panel keys off ``cloning``, the speed
+        slider off ``speed``, the voice picker off ``named_voices``, a voice
+    description field off ``design``."""
 
     cloning: bool = Field(
         ...,
@@ -219,6 +231,10 @@ class TtsFeaturesResponse(BaseModel):
     named_voices: bool = Field(
         ...,
         description="Engine exposes a catalog of named voice ids via ``GET /voices``.",
+    )
+    design: bool = Field(
+        ...,
+        description="Engine honours the ``design`` field (a voice described in words).",
     )
 
 
@@ -275,6 +291,7 @@ def get_health(request: Request) -> HealthResponse:
                 cloning=tts.features.cloning,
                 speed=tts.features.speed,
                 named_voices=tts.features.named_voices,
+                design=tts.features.design,
             )
             if tts is not None
             else None
@@ -334,6 +351,7 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         voice=body.voice,
         speed=body.speed,
         reference=reference,
+        design=body.design,
         narration=_narration(request),
     )
     return result.match(

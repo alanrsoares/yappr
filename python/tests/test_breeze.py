@@ -38,6 +38,7 @@ def test_features_and_voices() -> None:
     engine = BreezeTtsEngine(FakeBreezeModel(), VOICES)
     assert engine.features.cloning
     assert engine.features.named_voices
+    assert engine.features.design
     assert not engine.features.speed
     assert engine.default_voice == "narrator"
     voices = engine.voices()
@@ -64,6 +65,25 @@ def test_voice_is_designed_once_then_cloned() -> None:
     assert all("instruct" not in c for c in renders)
     assert all(c["ref_text"] == design["text"] for c in renders)
     assert all(len(c["ref_audio"]) == 2_400 for c in renders)
+
+
+def test_request_design_overrides_the_voice_and_is_cached() -> None:
+    model = FakeBreezeModel()
+    engine = BreezeTtsEngine(model, VOICES)
+    engine.synthesize("one", voice="aria", design="A gravelly old sailor.")
+    engine.synthesize("two", voice="narrator", design="A gravelly old sailor.")
+    designs = [c["instruct"] for c in model.calls if "instruct" in c]
+    assert designs == ["A gravelly old sailor."]
+
+
+def test_design_anchors_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("adapters.breeze_engine._MAX_ANCHORS", 2)
+    model = FakeBreezeModel()
+    engine = BreezeTtsEngine(model, VOICES)
+    for design in ["a", "b", "c", "a"]:
+        engine.synthesize("x", voice="aria", design=design)
+    designs = [c["instruct"] for c in model.calls if "instruct" in c]
+    assert designs == ["a", "b", "c", "a"]
 
 
 def test_reference_skips_design() -> None:

@@ -6,7 +6,8 @@ Each named voice here is a design instruction. A designed voice changes with
 the text and the seed, so the first use of a voice renders one seeded anchor
 clip from its instruction, and every later line clones that clip. The voice
 then stays the same across sentences, requests and restarts. A request with a
-reference clones it and ignores the voice. Output is 24 kHz. ``speed`` is
+``design`` uses that instruction in place of the voice's, with its own anchor.
+A request with a reference clones it and ignores the voice and the design. Output is 24 kHz. ``speed`` is
 ignored. Inline vocal events such as ``(laugh)`` or ``(sigh)`` work in the text.
 
 The weights are for research and non-commercial use only (the code is Apache 2.0).
@@ -35,13 +36,15 @@ _CFG_SCALE = 4.0
 # Every generation is seeded, so a re-render of the same line repeats.
 _SEED = 0
 _STREAM_INTERVAL_S = 0.5
+# Request designs each keep an anchor clip; the oldest goes past this many.
+_MAX_ANCHORS = 32
 
 
 class BreezeTtsEngine(TtsEngine):
     """Adapter over an ``mlx_audio`` Breeze TTS 2 model."""
 
     name = "breeze"
-    features = TtsFeatures(cloning=True, speed=False, named_voices=True)
+    features = TtsFeatures(cloning=True, speed=False, named_voices=True, design=True)
 
     def __init__(self, model: Any, voices: Mapping[str, str]) -> None:
         if not voices:
@@ -50,7 +53,7 @@ class BreezeTtsEngine(TtsEngine):
         self._model = model
         self._voices = dict(voices)
         self.default_voice = next(iter(self._voices))
-        # voice id → (anchor samples, transcript), rendered on first use.
+        # design instruction → (anchor samples, transcript), rendered on first use.
         self._anchors: dict[str, tuple[Any, str]] = {}
 
     @classmethod
@@ -69,8 +72,10 @@ class BreezeTtsEngine(TtsEngine):
         voice: str,
         speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
         reference: VoiceReference | None = None,
+        design: str | None = None,
     ) -> Result[Audio, Exception]:
-        return collect(self._generate(text, voice, reference, stream=False))
+        instruction = design or self._voices[voice]
+        return collect(self._generate(text, instruction, reference, stream=False))
 
     def stream(
         self,
@@ -80,31 +85,33 @@ class BreezeTtsEngine(TtsEngine):
         speed: float = 1.0,  # noqa: ARG002 — features.speed is False; speech passes 1.0
         reference: VoiceReference | None = None,
     ) -> Iterator[Result[Audio, Exception]]:
-        return self._generate(text, voice, reference, stream=True)
+        return self._generate(text, self._voices[voice], reference, stream=True)
 
-    def _anchor(self, voice: str) -> tuple[Any, str]:
-        if voice not in self._anchors:
-            _log.info("Designing Breeze voice %r…", voice)
+    def _anchor(self, instruction: str) -> tuple[Any, str]:
+        if instruction not in self._anchors:
+            if len(self._anchors) >= _MAX_ANCHORS:
+                del self._anchors[next(iter(self._anchors))]
+            _log.info("Designing Breeze voice: %s", instruction)
             clips = [
                 np.asarray(r.audio, dtype=np.float32)
                 for r in self._model.generate(
                     text=_ANCHOR_TEXT,
-                    instruct=self._voices[voice],
+                    instruct=instruction,
                     cfg_scale=_CFG_SCALE,
                     seed=_SEED,
                 )
             ]
-            self._anchors[voice] = (np.concatenate(clips), _ANCHOR_TEXT)
-        return self._anchors[voice]
+            self._anchors[instruction] = (np.concatenate(clips), _ANCHOR_TEXT)
+        return self._anchors[instruction]
 
     def _generate(
-        self, text: str, voice: str, reference: VoiceReference | None, *, stream: bool
+        self, text: str, instruction: str, reference: VoiceReference | None, *, stream: bool
     ) -> Iterator[Result[Audio, Exception]]:
         try:
             if reference is not None:
                 ref_audio, ref_text = reference.audio_path, reference.transcript
             else:
-                ref_audio, ref_text = self._anchor(voice)
+                ref_audio, ref_text = self._anchor(instruction)
             kwargs: dict[str, Any] = {"ref_audio": ref_audio, "ref_text": ref_text, "seed": _SEED}
             if stream:
                 # About 0.5 s of audio per piece (12.5 codec frames/s) instead of the 2 s default.

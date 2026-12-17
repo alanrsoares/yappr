@@ -102,8 +102,8 @@ class FakeEngine:
     name = "fake"
     default_voice = "a"
 
-    def __init__(self, *, speed: bool, cloning: bool) -> None:
-        self.features = TtsFeatures(cloning=cloning, speed=speed, named_voices=True)
+    def __init__(self, *, speed: bool, cloning: bool, design: bool = False) -> None:
+        self.features = TtsFeatures(cloning=cloning, speed=speed, named_voices=True, design=design)
         self.calls: list[dict[str, Any]] = []
 
     def voices(self) -> Result[list[Voice], Exception]:
@@ -116,9 +116,12 @@ class FakeEngine:
         voice: str,
         speed: float = 1.0,
         reference: VoiceReference | None = None,
+        design: str | None = None,
     ) -> Result[Audio, Exception]:
         _ = text
         self.calls.append({"voice": voice, "speed": speed, "reference": reference})
+        if design is not None:
+            self.calls[-1]["design"] = design
         return Ok(Audio(samples=np.zeros(2_400, dtype=np.float32), sample_rate=24_000))
 
     def stream(
@@ -148,6 +151,13 @@ def test_synthesize_gates_unadvertised_features(
     engine = FakeEngine(speed=speed_feature, cloning=cloning)
     assert isinstance(speech.synthesize(engine, "x", voice="B", speed=1.3, reference=_REF), Ok)
     assert engine.calls == [{"voice": "b", "speed": expected_speed, "reference": expected_ref}]
+
+
+@pytest.mark.parametrize(("feature", "expected"), [(True, "A calm man."), (False, None)])
+def test_synthesize_gates_design(feature: bool, expected: str | None) -> None:
+    engine = FakeEngine(speed=False, cloning=False, design=feature)
+    assert isinstance(speech.synthesize(engine, "x", design="A calm man."), Ok)
+    assert engine.calls[0].get("design") == expected
 
 
 def test_synthesize_defaults_speed_to_one() -> None:
@@ -185,6 +195,7 @@ class TextRecordingEngine(FakeEngine):
         voice: str,
         speed: float = 1.0,
         reference: VoiceReference | None = None,
+        design: str | None = None,  # noqa: ARG002 — not under test here
     ) -> Result[Audio, Exception]:
         self.texts.append(text)
         self.calls.append({"voice": voice, "speed": speed, "reference": reference})

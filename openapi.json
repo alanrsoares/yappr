@@ -567,6 +567,20 @@
               }
             ],
             "description": "Optional reference-audio voice clone. Consumed only by engines whose ``tts_features.cloning`` is true; other engines ignore it."
+          },
+          "design": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design",
+            "description": "Natural-language description of the voice to speak in, e.g. \"A warm, unhurried older woman.\" Consumed only by engines whose ``tts_features.design`` is true; others ignore it. A ``reference`` wins over it."
           }
         },
         "type": "object",
@@ -590,12 +604,17 @@
             "type": "boolean",
             "title": "Named Voices",
             "description": "Engine exposes a catalog of named voice ids via ``GET /voices``."
+          },
+          "design": {
+            "type": "boolean",
+            "title": "Design",
+            "description": "Engine honours the ``design`` field (a voice described in words)."
           }
         },
         "type": "object",
-        "required": ["cloning", "speed", "named_voices"],
+        "required": ["cloning", "speed", "named_voices", "design"],
         "title": "TtsFeaturesResponse",
-        "description": "Capability flags the active TTS adapter advertises (see\n:class:`ports.TtsFeatures`). Apps read these to render only the controls a\nbackend honours \u2014 the voice-reference panel keys off ``cloning``, the speed\nslider off ``speed``, the voice picker off ``named_voices``."
+        "description": "Capability flags the active TTS adapter advertises (see\n    :class:`ports.TtsFeatures`). Apps read these to render only the controls a\n    backend honours \u2014 the voice-reference panel keys off ``cloning``, the speed\n    slider off ``speed``, the voice picker off ``named_voices``, a voice\ndescription field off ``design``."
       },
       "ValidationError": {
         "properties": {
