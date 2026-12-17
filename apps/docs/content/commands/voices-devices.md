@@ -1,7 +1,7 @@
 +++
 title = "voices & devices"
 description = "List the TTS voices the server offers and the mic ids the CLI can record from."
-weight = 6
+weight = 7
 
 [extra]
 icon = "voices-devices"

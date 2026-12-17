@@ -131,6 +131,26 @@ about real time. Streaming yields one piece for each fragment of about 24
 words. It has no speed control. Write numbers out as words. Set
 `YAPPR_MING_LANG` to `zh`, `de`, `es`, `fr`, `ko` or `ja` for other languages.
 
+`YAPPR_TTS_BACKEND=breeze` uses Breeze TTS 2 (3.5B, English and Chinese,
+Apple Silicon, through the `mlx` extra). **The weights are for research and
+non-commercial use only.** It has no preset speakers: each voice is a design
+instruction in `breeze_voices` (`narrator` is the default, then `aria`, `sage`
+and `max`). The first request for a voice designs it once (about 25 s), and
+every later line clones that clip, so the voice holds across requests and
+restarts. A `design` field on `/synthesize` describes a one-off voice the same
+way, and a `reference` clip clones a speaker instead. Inline events such as
+`(laugh)` and `(sigh)` work in the text. It has no speed control. Output is
+24 kHz. The default bf16 checkpoint (7.6 GB) renders at about 2x real time on
+an M-series Mac; `YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit`
+(4.6 GB) or `…-4bit` (3 GB) trade quality for speed and memory.
+
+```toml
+tts_backend = "breeze"
+
+[breeze_voices]  # replaces the whole default table; the first entry is the default
+host = "A calm, friendly woman in her thirties with a clear, warm podcast voice."
+```
+
 ## Swapping the STT engine
 
 `YAPPR_STT_BACKEND=parakeet` replaces Whisper with Parakeet TDT 0.6B v3, which
@@ -190,7 +210,7 @@ curl -s http://127.0.0.1:8000/health
   "stt": "ready",
   "tts_backend": "kokoro",
   "stt_backend": "whisper",
-  "tts_features": { "cloning": false, "speed": true, "named_voices": true }
+  "tts_features": { "cloning": false, "speed": true, "named_voices": true, "design": false }
 }
 ```
 
