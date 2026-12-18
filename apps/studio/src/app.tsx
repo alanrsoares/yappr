@@ -160,9 +160,12 @@ export const App: FC = () => {
     void refresh();
   }, [refresh]);
 
+  const activeJobRef = useRef(false);
+
   const { sseStatus, activeJob, liveElapsedMs, lastJob } = useStudioEvents({
     onServerUrl: setServerUrl,
     onHealth: (online, nextHealth) => {
+      if (!online && activeJobRef.current) return;
       setOffline(!online);
       setHealth(nextHealth);
       setLoading(false);
@@ -176,6 +179,14 @@ export const App: FC = () => {
       );
     },
   });
+
+  activeJobRef.current = activeJob !== null;
+
+  useEffect(() => {
+    if (activeJob || lastJob?.phase === "done") {
+      setOffline(false);
+    }
+  }, [activeJob, lastJob]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -272,6 +283,7 @@ export const App: FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeTab, handleTogglePlay, showShortcuts]);
 
+  const effectiveOffline = offline && !activeJob;
   const canClone = Boolean(health?.tts_features?.cloning);
   const canDesign = Boolean(health?.tts_features?.design);
   const sttReady = health?.stt === "ready";
@@ -295,7 +307,7 @@ export const App: FC = () => {
             health={health}
             liveElapsedMs={liveElapsedMs}
             loading={loading}
-            offline={offline}
+            offline={effectiveOffline}
             onRefresh={() => void refresh()}
             onSelectChassisTheme={setChassisTheme}
             onSelectTab={setActiveTab}
@@ -308,7 +320,7 @@ export const App: FC = () => {
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
             <VoiceLibrary
               canClone={canClone}
-              offline={offline}
+              offline={effectiveOffline}
               onDeleted={(deletedId) => {
                 setVoices((prev) =>
                   prev.filter((v) => v.voice_id !== deletedId),
@@ -331,7 +343,7 @@ export const App: FC = () => {
                   liveElapsedMs={liveElapsedMs}
                   sseStatus={sseStatus}
                 />
-                {offline && (
+                {effectiveOffline && (
                   <GuardrailBanner $tone="red">
                     <WarningCircleIcon
                       className="mt-0.5 shrink-0"
@@ -367,7 +379,7 @@ export const App: FC = () => {
                       canClone={canClone}
                       chassisTheme={chassisTheme}
                       engineName={engineName}
-                      offline={offline}
+                      offline={effectiveOffline}
                       onPlayTrack={handlePlayTrack}
                       onVoiceSaved={(voiceId) => void refresh(voiceId)}
                       registerShortcuts={registerCloneShortcuts}
@@ -381,7 +393,7 @@ export const App: FC = () => {
                       canDesign={canDesign}
                       engineName={engineName}
                       liveElapsedMs={liveElapsedMs}
-                      offline={offline}
+                      offline={effectiveOffline}
                       onAddTake={(take) => {
                         setDesignTakes((prev) => [take, ...prev]);
                         setActiveTakeId(take.id);

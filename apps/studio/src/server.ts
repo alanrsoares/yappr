@@ -94,6 +94,7 @@ function createSseHub(
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let polling = false;
+  let pollAbort: AbortController | null = null;
   let activeJobs = 0;
   let consecutiveFailures = 0;
   let lastHealthJson: string | null = null;
@@ -121,14 +122,17 @@ function createSseHub(
     // probing /health while a job is in flight would queue and falsely time out.
     if (polling || activeJobs > 0) return;
     polling = true;
+    const ac = new AbortController();
+    pollAbort = ac;
     try {
       const healthRes = await fetch(`${upstreamBase}/health`, {
         headers: authHeaders(),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
       });
+      if (ac.signal.aborted || activeJobs > 0) return;
       if (!healthRes.ok) {
         consecutiveFailures += 1;
-        if (!forceBroadcast && consecutiveFailures < 2 && lastHealthJson) {
+        if (consecutiveFailures < 2 && lastHealthJson) {
           return;
         }
         const next: StudioHealthEvent = {
@@ -160,8 +164,9 @@ function createSseHub(
 
       const voicesRes = await fetch(`${upstreamBase}/v1/voices?all=true`, {
         headers: authHeaders(),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
       });
+      if (ac.signal.aborted || activeJobs > 0) return;
       if (voicesRes.ok) {
         const voicesJson = (await voicesRes.json()) as { voices?: unknown[] };
         const list = Array.isArray(voicesJson.voices) ? voicesJson.voices : [];
@@ -177,9 +182,9 @@ function createSseHub(
         }
       }
     } catch {
-      if (activeJobs > 0) return;
+      if (ac.signal.aborted || activeJobs > 0) return;
       consecutiveFailures += 1;
-      if (!forceBroadcast && consecutiveFailures < 2 && lastHealthJson) {
+      if (consecutiveFailures < 2 && lastHealthJson) {
         return;
       }
       const next: StudioHealthEvent = {
@@ -193,6 +198,7 @@ function createSseHub(
         broadcast("health", next);
       }
     } finally {
+      if (pollAbort === ac) pollAbort = null;
       polling = false;
     }
   };
@@ -283,6 +289,11 @@ function createSseHub(
 
   const beginJob = () => {
     activeJobs += 1;
+    consecutiveFailures = 0;
+    if (pollAbort) {
+      pollAbort.abort();
+      pollAbort = null;
+    }
   };
 
   const endJob = () => {
