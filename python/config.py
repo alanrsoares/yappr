@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     # Breeze TTS 2 checkpoint (YAPPR_TTS_BACKEND=breeze). ``…-mlx-8bit`` (4.6 GB) or
     # ``…-mlx-4bit`` (3 GB) trade quality for memory. Weights are non-commercial only.
     breeze_model: str = "mlx-community/Breeze-TTS-2-mlx"
+    # Upstream Breeze PyTorch server (``python -m breeze_infer.api …``), e.g.
+    # ``http://127.0.0.1:7860``. When set, Breeze calls it over HTTP instead of
+    # loading MLX weights — use this on Linux/CUDA (or to point at a remote GPU).
+    breeze_url: str | None = None
     # Voice id → design instruction, in English or Chinese to match the text. The
     # first entry is the default. Setting it replaces the whole table, and the
     # YAPPR_BREEZE_VOICES JSON replaces the config.toml table.
@@ -121,11 +125,11 @@ class Settings(BaseSettings):
     stt_beam_size: int = 1
     stt_vad: bool = True
 
-    @field_validator("api_key")
+    @field_validator("api_key", "breeze_url")
     @classmethod
-    def _blank_key_is_unset(cls, key: str | None) -> str | None:
-        """Trim like the CLI does, so both sides compare the same key."""
-        return (key or "").strip() or None
+    def _blank_is_unset(cls, value: str | None) -> str | None:
+        """Trim like the CLI does, so blank values count as unset."""
+        return (value or "").strip() or None
 
     @classmethod
     def settings_customise_sources(

@@ -223,6 +223,84 @@ def test_streams_run_one_at_a_time() -> None:
     assert events == ["a0", "a1", "b0", "b1"]
 
 
+def test_nonstream_route_waits_for_suspended_stream_without_deadlock() -> None:
+    """A non-stream route awaiting _TTS_LOCK yields to a suspended stream holding a sync lock."""
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    import server
+    import speech
+    from adapters.breeze_engine import BreezeTtsEngine, _HttpBreeze
+    from codec import OutputFormat
+
+    pcm = np.array([16384, -16384], dtype="<i2").tobytes()
+
+    class _Resp:
+        status_code = 200
+        headers = {"X-Sample-Rate": "24000"}  # noqa: RUF012
+
+        def __enter__(self) -> _Resp:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_content(self, chunk_size: int = 4096) -> Iterator[bytes]:  # noqa: ARG002
+            yield pcm
+            yield pcm
+
+    class _Session:
+        def post(self, _url: str, **_kwargs: object) -> _Resp:
+            return _Resp()
+
+    engine = BreezeTtsEngine(_HttpBreeze("http://gpu:7860", _Session()), {"narrator": "calm"})
+    fake_request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(tts=engine, narration=None, voices=None))
+    )
+    stream_primed = asyncio.Event()
+
+    async def run_stream() -> int:
+        stream = server._serialized_stream(
+            lambda: speech.synthesize_stream(
+                engine, "streaming", voice="narrator", fmt=OutputFormat("pcm", 24_000)
+            )
+        )
+        await anext(stream)  # primes generator; _HttpBreeze._lock is now held
+        stream_primed.set()
+        chunks = 0
+        async for chunk in stream:
+            if chunk:
+                chunks += 1
+            await asyncio.sleep(0)  # simulate write backpressure between chunks
+        return chunks
+
+    async def run_nonstream() -> int:
+        await stream_primed.wait()
+        resp = await server.synthesize(
+            fake_request,  # type: ignore[arg-type]
+            server.SynthesizeRequest(text="nonstream", voice="narrator"),
+        )
+        return resp.status_code
+
+    async def both() -> tuple[int, int]:
+        return await asyncio.wait_for(
+            asyncio.gather(run_stream(), run_nonstream()),
+            timeout=2.0,
+        )
+
+    assert isinstance(engine._runtime, _HttpBreeze)
+    assert isinstance(engine._runtime._lock, type(threading.Lock()))
+    chunks, status = asyncio.run(both())
+    assert chunks >= 1
+    assert status == 200
+
+
 def test_stream_encoder_failure_raises_before_response_starts() -> None:
     """The first piece (and the encoder it opens) is pulled before the readiness sentinel."""
     import asyncio

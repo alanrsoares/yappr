@@ -23,6 +23,7 @@ import warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
+from weakref import WeakKeyDictionary
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -357,15 +358,16 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         if body.reference is not None
         else None
     )
-    result = speech.synthesize(
-        engine,
-        body.text,
-        voice=body.voice,
-        speed=body.speed,
-        reference=reference,
-        design=body.design,
-        narration=_narration(request),
-    )
+    async with _tts_lock():
+        result = speech.synthesize(
+            engine,
+            body.text,
+            voice=body.voice,
+            speed=body.speed,
+            reference=reference,
+            design=body.design,
+            narration=_narration(request),
+        )
     return result.match(
         ok=lambda data: Response(content=data, media_type="audio/wav"),
         err=_raise_internal_server_error,
@@ -459,15 +461,16 @@ async def elevenlabs_text_to_speech(
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
     voice, reference = _voice(request, voice_id)
-    result = speech.synthesize(
-        engine,
-        body.text,
-        voice=voice,
-        speed=speed,
-        reference=reference,
-        fmt=fmt,
-        narration=_narration(request),
-    )
+    async with _tts_lock():
+        result = speech.synthesize(
+            engine,
+            body.text,
+            voice=voice,
+            speed=speed,
+            reference=reference,
+            fmt=fmt,
+            narration=_narration(request),
+        )
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
@@ -513,15 +516,16 @@ async def elevenlabs_text_to_speech_with_timestamps(
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
     voice, reference = _voice(request, voice_id)
-    result = speech.synthesize_with_alignment(
-        engine,
-        body.text,
-        voice=voice,
-        speed=speed,
-        reference=reference,
-        fmt=fmt,
-        narration=_narration(request),
-    )
+    async with _tts_lock():
+        result = speech.synthesize_with_alignment(
+            engine,
+            body.text,
+            voice=voice,
+            speed=speed,
+            reference=reference,
+            fmt=fmt,
+            narration=_narration(request),
+        )
     data, timings = result.match(ok=lambda r: r, err=_raise_internal_server_error)
     alignment = ElevenLabsAlignment(
         characters=timings.characters,
@@ -574,15 +578,26 @@ async def elevenlabs_text_to_speech_stream(
     return StreamingResponse(stream, media_type=fmt.media_type)
 
 
-# One stream at a time: Qwen3's streaming decoder keeps state on the shared model,
-# so two interleaved streams would corrupt each other.
-_STREAM_LOCK = asyncio.Lock()
+# One TTS synthesis/stream at a time per event loop: Qwen3's streaming decoder
+# keeps state on the shared model, and HTTP-backed engines (Breeze) hold a sync
+# lock across a stream, so interleaving a non-stream route with a suspended
+# stream on the same event loop would corrupt state or deadlock.
+_TTS_LOCKS: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+
+
+def _tts_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _TTS_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _TTS_LOCKS[loop] = lock
+    return lock
 
 
 async def _serialized_stream(
     start: Callable[[], Result[Iterator[bytes], Exception]],
 ) -> AsyncIterator[bytes]:
-    """Hold :data:`_STREAM_LOCK` from the first piece to the end of the stream.
+    """Hold the per-loop TTS lock from the first piece to the end of the stream.
 
     Yields ``b""`` once the first piece is ready, so the route can turn an
     up-front failure into a 500 before the response starts. Pieces are pulled
@@ -590,7 +605,7 @@ async def _serialized_stream(
     thread, which MLX engines cannot use (see ``/synthesize``). If the client
     disconnects, closing this generator releases the lock.
     """
-    async with _STREAM_LOCK:
+    async with _tts_lock():
         chunks = start().match(ok=lambda c: c, err=_raise_internal_server_error)
         first = next(chunks, b"")  # opens the encoder, so its failure is a 500 too
         yield b""
@@ -647,7 +662,8 @@ async def elevenlabs_text_to_dialogue(
     fmt = _output_format(output_format)
     engine = _tts(request)
     turns = [(turn.text, *_voice(request, turn.voice_id)) for turn in body.inputs]
-    result = speech.dialogue(engine, turns, fmt=fmt, narration=_narration(request))
+    async with _tts_lock():
+        result = speech.dialogue(engine, turns, fmt=fmt, narration=_narration(request))
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,

@@ -149,6 +149,41 @@ describe("requiredPythonExtras", () => {
       { YAPPR_TTS_BACKEND: "pocket" },
       [],
     ],
+    [
+      "breeze without url needs mlx",
+      {},
+      { cli: {}, ttsBackend: "breeze" },
+      {},
+      ["mlx"],
+    ],
+    [
+      "breeze with url skips mlx",
+      {},
+      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
+      {},
+      [],
+    ],
+    [
+      "breeze with env url skips mlx",
+      { YAPPR_BREEZE_URL: "http://gpu:7860" },
+      { cli: {}, ttsBackend: "breeze" },
+      {},
+      [],
+    ],
+    [
+      "blank env breeze url overrides config and needs mlx",
+      { YAPPR_BREEZE_URL: "  " },
+      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
+      {},
+      ["mlx"],
+    ],
+    [
+      "blank dotenv breeze url overrides config and needs mlx",
+      {},
+      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
+      { YAPPR_BREEZE_URL: "" },
+      ["mlx"],
+    ],
   ])("%s", (_, env, file, dotenv, expected) => {
     expect(requiredPythonExtras(env, file, dotenv)).toEqual(expected);
   });

@@ -6,8 +6,9 @@ options and returns a :class:`ports.TtsEngine` or :class:`ports.SttEngine`.
 Adapters never import :mod:`config`, and routes never import adapters
 (``tests/test_architecture.py`` checks both).
 
-Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default; ``qwen3``, ``ming`` or ``breeze`` on
-Apple Silicon; ``pocket`` for Kyutai Pocket TTS on CPU) and
+Reads ``YAPPR_TTS_BACKEND`` (``kokoro`` default; ``qwen3`` or ``ming`` on Apple
+Silicon; ``breeze`` via MLX on Apple Silicon or over HTTP via ``YAPPR_BREEZE_URL``
+on Linux/CUDA; ``pocket`` for Kyutai Pocket TTS on CPU) and
 ``YAPPR_STT_BACKEND`` (``whisper`` default, or ``parakeet``) and
 returns concrete adapters that satisfy the ports in :mod:`ports`. The server
 keeps the returned values on ``app.state`` and routes call port methods only.
@@ -86,7 +87,9 @@ def _load_ming(settings: Settings) -> TtsEngine:
 def _load_breeze(settings: Settings) -> TtsEngine:
     from adapters.breeze_engine import BreezeTtsEngine
 
-    return BreezeTtsEngine.load(settings.breeze_model, settings.breeze_voices)
+    return BreezeTtsEngine.load(
+        settings.breeze_model, settings.breeze_voices, url=settings.breeze_url
+    )
 
 
 # Backend id → factory. Adding a new TTS engine = one line here + one adapter file.

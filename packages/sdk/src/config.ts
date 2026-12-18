@@ -48,6 +48,7 @@ const ConfigFileSchema = z.object({
   host: z.string().optional(),
   tts_backend: z.string().optional(),
   stt_backend: z.string().optional(),
+  breeze_url: z.string().optional(),
 });
 
 /** What the CLI reads from `config.toml`: its `[cli]` table and shared server keys. */
@@ -57,6 +58,7 @@ export interface ConfigFile {
   host?: string;
   ttsBackend?: string;
   sttBackend?: string;
+  breezeUrl?: string;
 }
 
 /** The config file exists but is not valid TOML or has bad `[cli]` values. */
@@ -79,12 +81,14 @@ export const loadConfig = (
       const host = parsed.data.host?.trim();
       const ttsBackend = parsed.data.tts_backend?.trim();
       const sttBackend = parsed.data.stt_backend?.trim();
+      const breezeUrl = parsed.data.breeze_url?.trim();
       return {
         cli: parsed.data.cli,
         ...(apiKey ? { apiKey } : {}),
         ...(host ? { host } : {}),
         ...(ttsBackend ? { ttsBackend } : {}),
         ...(sttBackend ? { sttBackend } : {}),
+        ...(breezeUrl ? { breezeUrl } : {}),
       };
     },
     (cause) => {
@@ -186,8 +190,15 @@ export function requiredPythonExtras(
     dotenv.YAPPR_STT_BACKEND?.trim() ||
     file.sttBackend
   )?.toLowerCase();
+  const breezeUrl = (
+    env.YAPPR_BREEZE_URL ??
+    dotenv.YAPPR_BREEZE_URL ??
+    file.breezeUrl
+  )?.trim();
   const extras = new Set<string>();
-  if (tts && BACKEND_EXTRA[tts]) extras.add(BACKEND_EXTRA[tts]);
+  if (tts && BACKEND_EXTRA[tts] && !(tts === "breeze" && breezeUrl)) {
+    extras.add(BACKEND_EXTRA[tts]);
+  }
   if (stt && BACKEND_EXTRA[stt]) extras.add(BACKEND_EXTRA[stt]);
   return [...extras];
 }

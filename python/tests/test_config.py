@@ -48,6 +48,14 @@ def test_api_key_is_trimmed_and_blank_means_unset(raw: str | None, expected: str
     assert Settings(api_key=raw).api_key == expected
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(" http://127.0.0.1:7860 ", "http://127.0.0.1:7860"), ("   ", None), (None, None)],
+)
+def test_breeze_url_is_trimmed_and_blank_means_unset(raw: str | None, expected: str | None) -> None:
+    assert Settings(breeze_url=raw).breeze_url == expected
+
+
 def test_config_schema_lists_every_setting() -> None:
     """config.schema.json is stale: run `bun run config:schema`."""
     schema = json.loads((Path(__file__).parents[2] / "config.schema.json").read_text())

@@ -116,16 +116,18 @@ It has 27 preset voices from the package catalog (`alba` is the default; others 
 
 `YAPPR_TTS_BACKEND=ming` uses Ming-3.0-tts 0.5B through mlx-audio (the `mlx` extra). It has five English voices (`US_James` default, `US_Emma`, `UK_George`, `UK_Charlotte`, `US_Stella`) and clones from a reference clip plus its exact transcript. Output is 44.1 kHz at about real time; streaming yields one piece per fragment of about 24 words. `speed` is ignored, and numbers must be written as words. `YAPPR_MING_LANG` (`zh`, `de`, `es`, `fr`, `ko`, `ja`) picks another language; `YAPPR_MING_MODEL` the checkpoint.
 
-## Breeze TTS 2 (Apple Silicon)
+## Breeze TTS 2 (Apple Silicon or Linux/CUDA)
 
-`YAPPR_TTS_BACKEND=breeze` uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) (3.5B, English and Chinese) through mlx-audio (the `mlx` extra). **The weights are for research and non-commercial use only**; the code is Apache 2.0.
+`YAPPR_TTS_BACKEND=breeze` uses [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) (3.5B, English and Chinese). **The weights are for research and non-commercial use only**; the code is Apache 2.0.
 
-It has no preset speakers. Each voice is a design instruction in `breeze_voices` (`narrator` default, `aria`, `sage`, `max`). The first request for a voice designs it once from the instruction (about 25 s), then every line clones that clip, so the voice holds across sentences, requests and restarts. A reference clip plus its exact transcript clones that speaker instead. Inline events such as `(laugh)` and `(sigh)` work in the text. `speed` is ignored. Output is 24 kHz.
+- **Apple Silicon**: runs in-process through mlx-audio (the `mlx` extra). On an M-series Mac with 32 GB, the default bf16 checkpoint (7.6 GB) renders at about 2x real time, with about 1.3 s to the first streamed piece (expect gaps when streaming). `YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit` (4.6 GB) or `…-4bit` (3 GB) trade quality for speed and memory.
+- **Linux / CUDA (or remote GPU)**: run the upstream PyTorch streaming server from [`breezeblue-ai/breeze-tts`](https://github.com/breezeblue-ai/breeze-tts) (e.g. `python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host 127.0.0.1 --port 7860`, add `--fast-all` on 16+ GB GPUs, or use its Docker image with `FLASH_ATTN_CUDA_ARCHS=120` for RTX 5090 / Blackwell) and set `breeze_url` / `YAPPR_BREEZE_URL=http://127.0.0.1:7860`. No `mlx` extra is needed when `breeze_url` is set.
 
-On an M-series Mac with 32 GB, the default bf16 checkpoint (7.6 GB) renders at about 2x real time, with about 1.3 s to the first streamed piece. A stream plays faster than it renders, so expect gaps. `YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit` (4.6 GB) or `…-4bit` (3 GB) trade quality for speed and memory.
+It has no preset speakers. Each voice is a design instruction in `breeze_voices` (`narrator` default, `aria`, `sage`, `max`). The first request for a voice designs it once from the instruction (about 25 s on Apple Silicon), then every line clones that clip, so the voice holds across sentences, requests and restarts. A reference clip plus its exact transcript clones that speaker instead. Inline events such as `(laugh)` and `(sigh)` work in the text. `speed` is ignored. Output is 24 kHz.
 
 ```toml
 tts_backend = "breeze"
+# breeze_url = "http://127.0.0.1:7860"  # Linux/CUDA or remote breeze_infer.api
 
 [breeze_voices]  # replaces the whole default table; the first entry is the default
 host = "A calm, friendly woman in her thirties with a clear, warm podcast voice."
