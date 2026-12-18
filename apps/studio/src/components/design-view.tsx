@@ -41,6 +41,7 @@ interface DesignViewProps {
   offline: boolean;
   engineName: string;
   synthSpeed: number;
+  liveElapsedMs?: number;
   takes: readonly DesignTake[];
   activeTakeId: string | null;
   onAddTake: (take: DesignTake) => void;
@@ -70,6 +71,7 @@ export const DesignView: FC<DesignViewProps> = ({
   offline,
   engineName,
   synthSpeed,
+  liveElapsedMs = 0,
   takes,
   activeTakeId,
   onAddTake,
@@ -291,7 +293,9 @@ export const DesignView: FC<DesignViewProps> = ({
             type="button"
           >
             <SparkleIcon size={15} weight="fill" />
-            {generating ? "GENERATING…" : "GENERATE TAKE [⌘⏎]"}
+            {generating
+              ? `GENERATING… ${(liveElapsedMs / 1000).toFixed(1)}s`
+              : "GENERATE TAKE [⌘⏎]"}
           </HardwareButton>
         </div>
 

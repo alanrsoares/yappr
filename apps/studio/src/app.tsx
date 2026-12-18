@@ -380,6 +380,7 @@ export const App: FC = () => {
                       canClone={canClone}
                       canDesign={canDesign}
                       engineName={engineName}
+                      liveElapsedMs={liveElapsedMs}
                       offline={offline}
                       onAddTake={(take) => {
                         setDesignTakes((prev) => [take, ...prev]);

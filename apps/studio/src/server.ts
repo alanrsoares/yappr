@@ -94,6 +94,8 @@ function createSseHub(
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let polling = false;
+  let activeJobs = 0;
+  let consecutiveFailures = 0;
   let lastHealthJson: string | null = null;
   let lastVoicesJson: string | null = null;
   let lastHealthPayload: StudioHealthEvent | null = null;
@@ -115,14 +117,20 @@ function createSseHub(
   };
 
   const pollNow = async (forceBroadcast = false) => {
-    if (polling) return;
+    // FastAPI runs GPU synthesis synchronously on its event loop thread, so
+    // probing /health while a job is in flight would queue and falsely time out.
+    if (polling || activeJobs > 0) return;
     polling = true;
     try {
       const healthRes = await fetch(`${upstreamBase}/health`, {
         headers: authHeaders(),
-        signal: AbortSignal.timeout(4_000),
+        signal: AbortSignal.timeout(8_000),
       });
       if (!healthRes.ok) {
+        consecutiveFailures += 1;
+        if (!forceBroadcast && consecutiveFailures < 2 && lastHealthJson) {
+          return;
+        }
         const next: StudioHealthEvent = {
           online: false,
           health: null,
@@ -136,6 +144,7 @@ function createSseHub(
         }
         return;
       }
+      consecutiveFailures = 0;
       const healthData = await healthRes.json();
       const healthDigest = JSON.stringify(healthData);
       const healthPayload: StudioHealthEvent = {
@@ -151,7 +160,7 @@ function createSseHub(
 
       const voicesRes = await fetch(`${upstreamBase}/v1/voices?all=true`, {
         headers: authHeaders(),
-        signal: AbortSignal.timeout(4_000),
+        signal: AbortSignal.timeout(8_000),
       });
       if (voicesRes.ok) {
         const voicesJson = (await voicesRes.json()) as { voices?: unknown[] };
@@ -168,6 +177,11 @@ function createSseHub(
         }
       }
     } catch {
+      if (activeJobs > 0) return;
+      consecutiveFailures += 1;
+      if (!forceBroadcast && consecutiveFailures < 2 && lastHealthJson) {
+        return;
+      }
       const next: StudioHealthEvent = {
         online: false,
         health: null,
@@ -267,7 +281,15 @@ function createSseHub(
     broadcast("job", event);
   };
 
-  return { subscribe, emitJob, pollNow };
+  const beginJob = () => {
+    activeJobs += 1;
+  };
+
+  const endJob = () => {
+    activeJobs = Math.max(0, activeJobs - 1);
+  };
+
+  return { subscribe, emitJob, beginJob, endJob, pollNow };
 }
 
 function createServer(
@@ -275,7 +297,7 @@ function createServer(
   hostname: string,
   upstreamBase: string,
   apiKey?: string,
-  pollIntervalMs = 2_500,
+  pollIntervalMs = 5_000,
 ) {
   const hub = createSseHub(upstreamBase, apiKey, pollIntervalMs);
   let jobCounter = 0;
@@ -302,15 +324,55 @@ function createServer(
       const upstreamPath = url.pathname.slice("/api".length);
       const target = `${upstreamBase}${upstreamPath}${url.search}`;
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      const jobMeta = classifyJob(
+      let forwardBody: Request["body"] | string | undefined = hasBody
+        ? req.body
+        : undefined;
+      let jobMeta = classifyJob(
         req.method,
         upstreamPath,
         req.headers.get("x-studio-job"),
       );
+
+      // Peek at JSON /synthesize payload so Voice Design jobs get a live descriptive label.
+      if (
+        req.method === "POST" &&
+        upstreamPath === "/synthesize" &&
+        req.headers.get("content-type")?.includes("application/json")
+      ) {
+        const rawText = await req.text();
+        forwardBody = rawText;
+        try {
+          const parsed = JSON.parse(rawText) as { design?: unknown };
+          if (typeof parsed.design === "string" && parsed.design.trim()) {
+            const snippet = parsed.design.trim().slice(0, 48);
+            jobMeta = {
+              kind: "design",
+              label: `Designing voice: "${snippet}${parsed.design.trim().length > 48 ? "…" : ""}"`,
+            };
+          }
+        } catch {
+          // keep default classifyJob label
+        }
+      }
+
       const jobId = jobMeta ? `job-${Date.now()}-${++jobCounter}` : null;
       const startedAt = Date.now();
+      let jobTickTimer: ReturnType<typeof setInterval> | null = null;
+      let jobReleased = false;
+
+      const releaseJob = () => {
+        if (jobTickTimer) {
+          clearInterval(jobTickTimer);
+          jobTickTimer = null;
+        }
+        if (jobMeta && !jobReleased) {
+          jobReleased = true;
+          hub.endJob();
+        }
+      };
 
       if (jobMeta && jobId) {
+        hub.beginJob();
         hub.emitJob({
           id: jobId,
           kind: jobMeta.kind,
@@ -319,13 +381,24 @@ function createServer(
           elapsedMs: 0,
           ts: startedAt,
         });
+        jobTickTimer = setInterval(() => {
+          const now = Date.now();
+          hub.emitJob({
+            id: jobId,
+            kind: jobMeta.kind,
+            label: jobMeta.label,
+            phase: "running",
+            elapsedMs: now - startedAt,
+            ts: now,
+          });
+        }, 500);
       }
 
       try {
         const res = await fetch(target, {
           method: req.method,
           headers: copyProxyHeaders(req.headers, apiKey),
-          body: hasBody ? req.body : undefined,
+          body: forwardBody,
         });
         const responseHeaders = copyProxyHeaders(res.headers);
 
@@ -335,6 +408,11 @@ function createServer(
             statusText: res.statusText,
             headers: responseHeaders,
           });
+        }
+
+        if (jobTickTimer) {
+          clearInterval(jobTickTimer);
+          jobTickTimer = null;
         }
 
         if (!res.ok) {
@@ -356,6 +434,7 @@ function createServer(
             detail,
             ts: Date.now(),
           });
+          releaseJob();
           return new Response(text, {
             status: res.status,
             statusText: res.statusText,
@@ -374,6 +453,7 @@ function createServer(
             status: res.status,
             ts: Date.now(),
           });
+          releaseJob();
           if (
             jobMeta.kind === "save-voice" ||
             jobMeta.kind === "delete-voice"
@@ -405,6 +485,7 @@ function createServer(
                   status: res.status,
                   ts: Date.now(),
                 });
+                releaseJob();
                 if (
                   jobMeta.kind === "save-voice" ||
                   jobMeta.kind === "delete-voice"
@@ -440,10 +521,12 @@ function createServer(
                 detail: err instanceof Error ? err.message : String(err),
                 ts: Date.now(),
               });
+              releaseJob();
               controller.error(err);
             }
           },
           cancel() {
+            releaseJob();
             void upstreamReader.cancel();
           },
         });
@@ -470,6 +553,7 @@ function createServer(
             ts: Date.now(),
           });
         }
+        releaseJob();
         return Response.json({ detail }, { status: 502 });
       }
     },
@@ -481,7 +565,7 @@ function createServer(
 export function startStudioServer(options: StudioServerOptions) {
   const upstreamBase = options.serverUrl.replace(/\/+$/, "");
   const hostname = options.hostname ?? "127.0.0.1";
-  const pollIntervalMs = options.pollIntervalMs ?? 2_500;
+  const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   if (options.port !== undefined) {
     return createServer(
       options.port,

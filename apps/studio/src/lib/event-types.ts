@@ -1,7 +1,8 @@
 export type StudioJobKind =
   "design" | "synthesize" | "transcribe" | "save-voice" | "delete-voice";
 
-export type StudioJobPhase = "started" | "streaming" | "done" | "error";
+export type StudioJobPhase =
+  "started" | "running" | "streaming" | "done" | "error";
 
 export interface StudioJobEvent {
   id: string;

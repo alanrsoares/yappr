@@ -92,7 +92,7 @@ export function useStudioEvents(options: UseStudioEventsOptions) {
             ...job,
             startedClientAt: Date.now() - job.elapsedMs,
           });
-        } else if (job.phase === "streaming") {
+        } else if (job.phase === "running" || job.phase === "streaming") {
           setActiveJob((prev) => ({
             ...job,
             startedClientAt:
