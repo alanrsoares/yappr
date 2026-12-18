@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
+  breezeVenvPython,
+  isLocalBreezeInstalled,
   isLocalhostUrl,
   type PlatformInfo,
+  parseLocalHttpEndpoint,
   qwen3ModelOptions,
   selectionToTomlUpdates,
   sttOptions,
@@ -146,5 +153,85 @@ describe("updateConfigToml", () => {
       tts_backend: "breeze",
       breeze_model: "mlx-community/Breeze-TTS-2-mlx-8bit",
     });
+  });
+
+  it("ignores bracketed lines inside multiline strings when locating tables", () => {
+    const existing = [
+      'qwen3_instruct = """',
+      "[calm]",
+      "Read at an even pace.",
+      '"""',
+      'tts_backend = "qwen3"',
+      "",
+    ].join("\n");
+    const out = updateConfigToml(existing, {
+      tts_backend: "kokoro",
+      stt_backend: "whisper",
+    });
+    expect(Bun.TOML.parse(out)).toEqual({
+      qwen3_instruct: "[calm]\nRead at an even pace.\n",
+      tts_backend: "kokoro",
+      stt_backend: "whisper",
+    });
+  });
+
+  it("updates quoted TOML keys instead of duplicating them", () => {
+    const existing = '"tts_backend" = "kokoro"\n\'stt_backend\' = "whisper"\n';
+    const out = updateConfigToml(existing, {
+      tts_backend: "qwen3",
+      stt_backend: "parakeet",
+    });
+    expect(Bun.TOML.parse(out)).toEqual({
+      tts_backend: "qwen3",
+      stt_backend: "parakeet",
+    });
+  });
+
+  it("preserves trailing inline comments when replacing values", () => {
+    const existing =
+      'tts_backend = "kokoro" # low-memory choice\nbreeze_url = "http://127.0.0.1:7860#frag" # local\n';
+    const out = updateConfigToml(existing, {
+      tts_backend: "qwen3",
+      breeze_url: "http://127.0.0.1:8000",
+    });
+    expect(out).toContain('tts_backend = "qwen3" # low-memory choice');
+    expect(out).toContain('breeze_url = "http://127.0.0.1:8000" # local');
+    expect(Bun.TOML.parse(out)).toEqual({
+      tts_backend: "qwen3",
+      breeze_url: "http://127.0.0.1:8000",
+    });
+  });
+});
+
+describe("parseLocalHttpEndpoint", () => {
+  it("normalizes IPv6 bind hosts and defaults HTTP port to 80", () => {
+    expect(parseLocalHttpEndpoint("http://[::1]:7860")).toEqual({
+      url: "http://[::1]:7860",
+      host: "::1",
+      port: "7860",
+    });
+    expect(parseLocalHttpEndpoint("http://localhost")).toEqual({
+      url: "http://localhost",
+      host: "localhost",
+      port: "80",
+    });
+  });
+
+  it("returns null for https:// and non-localhost URLs", () => {
+    expect(parseLocalHttpEndpoint("https://localhost:7860")).toBeNull();
+    expect(parseLocalHttpEndpoint("http://gpu-box:7860")).toBeNull();
+  });
+});
+
+describe("isLocalBreezeInstalled", () => {
+  it("requires both the venv interpreter and the completion marker", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "yappr-breeze-"));
+    const py = breezeVenvPython(dir);
+    mkdirSync(path.dirname(py), { recursive: true });
+    writeFileSync(py, "");
+    expect(isLocalBreezeInstalled(dir)).toBe(false);
+
+    writeFileSync(path.join(dir, ".venv", ".yappr-installed"), "");
+    expect(isLocalBreezeInstalled(dir)).toBe(true);
   });
 });

@@ -54,8 +54,16 @@ export interface SystemdSpec {
   readonly log: string;
 }
 
+const systemdEscapeSpecifiers = (s: string) => s.replace(/%/g, "%%");
+
 const systemdQuote = (s: string) =>
-  `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  `"${systemdEscapeSpecifiers(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+const systemdExecArg = (s: string) =>
+  `"${systemdEscapeSpecifiers(s)
+    .replace(/\$/g, "$$$$")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')}"`;
 
 export const systemdUnit = ({ bun, repo, path, log }: SystemdSpec) =>
   `[Unit]
@@ -64,14 +72,14 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=${repo}
+WorkingDirectory=${systemdEscapeSpecifiers(repo)}
 Environment=${systemdQuote(`PATH=${path}`)}
-ExecStart=${systemdQuote(bun)} ${systemdQuote(join(repo, "apps/cli/src/index.ts"))} serve
+ExecStart=${systemdExecArg(bun)} ${systemdExecArg(join(repo, "apps/cli/src/index.ts"))} serve
 Restart=on-failure
 RestartSec=3
 KillMode=control-group
-StandardOutput=append:${log}
-StandardError=append:${log}
+StandardOutput=append:${systemdEscapeSpecifiers(log)}
+StandardError=append:${systemdEscapeSpecifiers(log)}
 
 [Install]
 WantedBy=default.target
@@ -86,10 +94,46 @@ export interface ServicePaths {
   readonly log: string;
 }
 
+/**
+ * Resolve the config directory systemd's user manager searches for user units.
+ * Queries `systemctl --user show-environment` so a CLI-only `XDG_CONFIG_HOME`
+ * mismatch doesn't write the unit where the user manager won't look.
+ */
+export function systemdUserConfigDir(
+  home: string,
+  cliXdgConfig: string | undefined = process.env.XDG_CONFIG_HOME,
+  showEnv?: () => { readonly exitCode: number; readonly stdout: string },
+): string {
+  const probe =
+    showEnv ??
+    (() => {
+      if (process.platform !== "linux" || Bun.which("systemctl") === null) {
+        return { exitCode: 1, stdout: "" };
+      }
+      const res = Bun.spawnSync(["systemctl", "--user", "show-environment"], {
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      return {
+        exitCode: res.exitCode,
+        stdout: new TextDecoder().decode(res.stdout),
+      };
+    });
+
+  const res = probe();
+  if (res.exitCode === 0) {
+    const line = res.stdout
+      .split(/\r?\n/)
+      .find((l) => l.startsWith("XDG_CONFIG_HOME="));
+    const managerXdg = line?.slice("XDG_CONFIG_HOME=".length).trim();
+    return managerXdg || join(home, ".config");
+  }
+  return cliXdgConfig?.trim() || join(home, ".config");
+}
+
 export function servicePaths(): ServicePaths {
   const home = userHomeDir();
-  const xdgConfig =
-    process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
+  const xdgConfig = systemdUserConfigDir(home);
   return {
     home,
     repo: resolve(import.meta.dir, "../../.."),

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as p from "@clack/prompts";
 import { isErr } from "@onrails/result";
@@ -167,7 +167,153 @@ export function isLocalhostUrl(url: string): boolean {
   }
 }
 
+export function parseLocalHttpEndpoint(
+  url: string,
+): { url: string; host: string; port: string } | null {
+  if (!isLocalhostUrl(url)) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:") return null;
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+    return {
+      url,
+      host,
+      port: parsed.port || "80",
+    };
+  } catch {
+    return null;
+  }
+}
+
 const tomlString = (value: string): string => JSON.stringify(value);
+
+/**
+ * Scan TOML lines tracking multiline string boundaries (`"""` / `'''`).
+ * Returns whether each line begins inside a multiline string and the index
+ * of the first real `[table]` header (or `-1` if none).
+ */
+function scanTopLevelToml(lines: readonly string[]): {
+  firstTableIdx: number;
+  inMultilineAtStart: boolean[];
+} {
+  let delim: '"""' | "'''" | null = null;
+  const inMultilineAtStart: boolean[] = [];
+  let firstTableIdx = -1;
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx] ?? "";
+    const startsInMultiline = delim !== null;
+    inMultilineAtStart.push(startsInMultiline);
+
+    if (!startsInMultiline && /^\s*\[/.test(line)) {
+      firstTableIdx = idx;
+      break;
+    }
+
+    let i = 0;
+    while (i < line.length) {
+      if (delim === '"""') {
+        if (line[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (line.startsWith('"""', i)) {
+          delim = null;
+          i += 3;
+          continue;
+        }
+        i += 1;
+      } else if (delim === "'''") {
+        if (line.startsWith("'''", i)) {
+          delim = null;
+          i += 3;
+          continue;
+        }
+        i += 1;
+      } else {
+        const ch = line[i];
+        if (ch === "#") break;
+        if (line.startsWith('"""', i)) {
+          delim = '"""';
+          i += 3;
+          continue;
+        }
+        if (line.startsWith("'''", i)) {
+          delim = "'''";
+          i += 3;
+          continue;
+        }
+        if (ch === '"') {
+          i += 1;
+          while (i < line.length) {
+            if (line[i] === "\\") {
+              i += 2;
+              continue;
+            }
+            if (line[i] === '"') {
+              i += 1;
+              break;
+            }
+            i += 1;
+          }
+          continue;
+        }
+        if (ch === "'") {
+          i += 1;
+          while (i < line.length && line[i] !== "'") i += 1;
+          i += 1;
+          continue;
+        }
+        i += 1;
+      }
+    }
+  }
+
+  return { firstTableIdx, inMultilineAtStart };
+}
+
+/** Extract a trailing `# ...` comment (with its leading whitespace) from a single-line TOML assignment. */
+function extractTrailingComment(line: string): string {
+  const eq = line.indexOf("=");
+  if (eq === -1) return "";
+  let i = eq + 1;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "#") {
+      let start = i;
+      while (
+        start > eq + 1 &&
+        (line[start - 1] === " " || line[start - 1] === "\t")
+      ) {
+        start -= 1;
+      }
+      return line.slice(start);
+    }
+    if (ch === '"') {
+      i += 1;
+      while (i < line.length) {
+        if (line[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (line[i] === '"') {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      i += 1;
+      while (i < line.length && line[i] !== "'") i += 1;
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return "";
+}
 
 /**
  * Update top-level backend keys in a `config.toml` string without clobbering
@@ -179,10 +325,11 @@ export function updateConfigToml(
   updates: Readonly<Record<string, string | null | undefined>>,
 ): string {
   const lines = existing ? existing.split(/\r?\n/) : [];
-  // Locate the start of the first `[table]` header so top-level keys always stay above it.
-  const firstTableIdx = lines.findIndex((l) => /^\s*\[/.test(l));
+  // Locate the start of the first real `[table]` header so top-level keys always stay above it.
+  const { firstTableIdx, inMultilineAtStart } = scanTopLevelToml(lines);
   const topEnd = firstTableIdx === -1 ? lines.length : firstTableIdx;
   const topLines = lines.slice(0, topEnd);
+  const topInMultiline = inMultilineAtStart.slice(0, topEnd);
   const restLines = lines.slice(topEnd);
 
   const entries = Object.entries(updates).filter(
@@ -190,22 +337,38 @@ export function updateConfigToml(
   );
 
   for (const [key, value] of entries) {
-    const keyRe = new RegExp(`^\\s*${key}\\s*=`);
-    const idx = topLines.findIndex((l) => keyRe.test(l));
-    if (value === null) {
-      if (idx !== -1) topLines.splice(idx, 1);
-      continue;
-    }
-    const rendered = `${key} = ${tomlString(value)}`;
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const keyRe = new RegExp(
+      `^\\s*(?:${escapedKey}|"${escapedKey}"|'${escapedKey}')\\s*=`,
+    );
+    const idx = topLines.findIndex(
+      (l, i) => !topInMultiline[i] && keyRe.test(l),
+    );
     if (idx !== -1) {
-      topLines[idx] = rendered;
-    } else {
+      // Find how many lines this assignment spans (in case its old value was multiline).
+      let endIdx = idx + 1;
+      while (endIdx < topLines.length && topInMultiline[endIdx]) {
+        endIdx += 1;
+      }
+      if (value === null) {
+        topLines.splice(idx, endIdx - idx);
+        topInMultiline.splice(idx, endIdx - idx);
+        continue;
+      }
+      const trailingComment =
+        endIdx === idx + 1 ? extractTrailingComment(topLines[idx] ?? "") : "";
+      const rendered = `${key} = ${tomlString(value)}${trailingComment}`;
+      topLines.splice(idx, endIdx - idx, rendered);
+      topInMultiline.splice(idx, endIdx - idx, false);
+    } else if (value !== null) {
+      const rendered = `${key} = ${tomlString(value)}`;
       // Insert before trailing blank lines in the top-level section.
       let insertAt = topLines.length;
       while (insertAt > 0 && topLines[insertAt - 1]?.trim() === "") {
         insertAt -= 1;
       }
       topLines.splice(insertAt, 0, rendered);
+      topInMultiline.splice(insertAt, 0, false);
     }
   }
 
@@ -236,10 +399,23 @@ export function selectionToTomlUpdates(
   };
 }
 
+const BREEZE_INSTALLED_MARKER = ".yappr-installed";
+
+export const breezeVenvPython = (targetDir: string) =>
+  path.join(targetDir, ".venv", "bin", "python");
+
+const breezeInstalledMarker = (targetDir: string) =>
+  path.join(targetDir, ".venv", BREEZE_INSTALLED_MARKER);
+
+/** True only when the Breeze venv exists and dependency installation completed. */
+export const isLocalBreezeInstalled = (targetDir: string) =>
+  existsSync(breezeVenvPython(targetDir)) &&
+  existsSync(breezeInstalledMarker(targetDir));
+
 /** Clone and install the upstream `breezeblue-ai/breeze-tts` PyTorch server into `targetDir`. */
 function setupLocalBreezeServer(targetDir: string): boolean {
-  const venvPython = path.join(targetDir, ".venv", "bin", "python");
-  if (existsSync(venvPython)) {
+  const venvPython = breezeVenvPython(targetDir);
+  if (isLocalBreezeInstalled(targetDir)) {
     p.log.info(`Breeze server already installed at ${dim(targetDir)}`);
     return true;
   }
@@ -271,7 +447,7 @@ function setupLocalBreezeServer(targetDir: string): boolean {
     return false;
   }
   const install = Bun.spawnSync(
-    ["uv", "pip", "install", "-r", "requirements.txt"],
+    ["uv", "pip", "install", "--python", venvPython, "-r", "requirements.txt"],
     {
       cwd: targetDir,
       stdout: "inherit",
@@ -282,6 +458,7 @@ function setupLocalBreezeServer(targetDir: string): boolean {
     p.log.error("Failed to install Breeze dependencies.");
     return false;
   }
+  writeFileSync(breezeInstalledMarker(targetDir), "");
   return true;
 }
 
@@ -400,8 +577,8 @@ export async function runBackendWizard(
       breezeUrl = urlInput.trim();
 
       if (
-        isLocalhostUrl(breezeUrl) &&
-        !existsSync(path.join(breezeDir, ".venv", "bin", "python"))
+        parseLocalHttpEndpoint(breezeUrl) !== null &&
+        !isLocalBreezeInstalled(breezeDir)
       ) {
         const installLocal = await p.confirm({
           message: `Clone and set up breezeblue-ai/breeze-tts in ${breezeDir}?`,
@@ -524,10 +701,12 @@ export async function runBackendWizard(
   await Bun.write(cfgPath, updated);
   p.log.success(`Saved backend settings to ${cfgPath}`);
 
-  if (ttsChoice === "breeze" && breezeUrl && isLocalhostUrl(breezeUrl)) {
-    const parsed = new URL(breezeUrl);
-    const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
-    const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host 127.0.0.1 --port ${port} --fast-all`;
+  const localBreeze =
+    ttsChoice === "breeze" && breezeUrl
+      ? parseLocalHttpEndpoint(breezeUrl)
+      : null;
+  if (localBreeze) {
+    const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host ${localBreeze.host} --port ${localBreeze.port} --fast-all`;
     p.note(
       `Start the Breeze server before \`yappr serve\`:\n\n${startCmd}`,
       installedLocalBreeze ? "Breeze server ready" : "Breeze server",
