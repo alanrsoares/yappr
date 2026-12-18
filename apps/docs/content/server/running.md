@@ -136,7 +136,7 @@ words. It has no speed control. Write numbers out as words. Set
 it runs in-process through the `mlx` extra; on Linux/CUDA (or to target a
 remote GPU), run the upstream PyTorch streaming server from
 `breezeblue-ai/breeze-tts` (`python -m breeze_infer.api BreezeBlue/breeze-tts-2
---host 127.0.0.1 --port 7860 --fast-all`, or its Docker image with
+--host 127.0.0.1 --port 7860`, add `--fast-all` on 16+ GB GPUs, or use its Docker image with
 `FLASH_ATTN_CUDA_ARCHS=120` for RTX 5090 / Blackwell) and set `breeze_url` /
 `YAPPR_BREEZE_URL`.
 
