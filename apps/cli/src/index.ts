@@ -359,17 +359,18 @@ export async function waitUntilHealthy(
   }
 }
 
-/** Wait for the server's `/health` endpoint after a service (re)start: up to 30 s. */
-async function waitForHealth() {
+/** Wait for the server's `/health` endpoint after a service (re)start: up to 60 s. */
+async function waitForHealth(): Promise<boolean> {
   const loaded = await loadConfig();
   const file = isErr(loaded) ? { cli: {} } : loaded.value;
   const resolved = resolveServerUrl(Bun.env.YAPPR_SERVER_URL, file.cli);
-  if (isErr(resolved)) return;
+  if (isErr(resolved)) return false;
   const speech = createSpeechClient(resolved.value, {
     apiKey: resolveApiKey(Bun.env.YAPPR_API_KEY, file),
   });
-  await waitUntilHealthy(
+  return waitUntilHealthy(
     async (signal) => !isErr(await speech.health({ signal })),
+    60_000,
   );
 }
 
@@ -473,7 +474,19 @@ async function runServiceAction(
     );
     return 1;
   }
-  if (action === "install") return installService(paths);
+  if (action === "install") {
+    const code = await installService(paths);
+    if (code !== 0) return code;
+    console.log("Waiting for yappr server to become ready…");
+    const ready = await waitForHealth();
+    if (!ready) {
+      console.error(
+        "Timed out waiting for /health. Check `yappr logs` or run `yappr doctor`.",
+      );
+      return 1;
+    }
+    return 0;
+  }
   if (action === "uninstall") return uninstallService(paths);
   console.error(`Unknown service action '${action}'. Use: install | uninstall`);
   return 2;
