@@ -256,3 +256,7 @@ def test_dialogue_stops_at_the_first_failing_turn() -> None:
 def test_dialogue_without_turns_is_err() -> None:
     result = speech.dialogue(TextRecordingEngine(), [], fmt=OUTPUT_FORMATS["pcm_24000"])
     assert isinstance(result, Err)
+
+
+def test_estimate_alignment_without_text_is_empty() -> None:
+    assert speech.estimate_alignment("", 1.0) == speech.Alignment([], [], [])

@@ -6,6 +6,7 @@ real route → speech → adapter → codec path.
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 from typing import TYPE_CHECKING, Any
@@ -356,6 +357,7 @@ def cloning(client: TestClient) -> FakeEngine:
     [
         ("/v1/text-to-speech/{id}", {"text": "hi"}),
         ("/v1/text-to-speech/{id}/stream", {"text": "hi"}),
+        ("/v1/text-to-speech/{id}/with-timestamps", {"text": "hi"}),
         ("/v1/text-to-dialogue", {"inputs": [{"text": "hi", "voice_id": "{id}"}]}),
     ],
 )
@@ -441,3 +443,22 @@ def test_delete_unknown_voice_is_404(client: TestClient, voice_id: str) -> None:
 @pytest.mark.parametrize("voice_id", ["../voices", "a" * 20, "ADA"])
 def test_unknown_or_unsafe_ids_are_not_cloned_voices(tmp_path: Path, voice_id: str) -> None:
     assert VoiceStore(tmp_path).get(voice_id) is None
+
+
+def test_with_timestamps_returns_audio_and_even_character_timings(client: TestClient) -> None:
+    response = _tts(client, "/v1/text-to-speech/af_sky/with-timestamps?output_format=pcm_24000")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(base64.b64decode(body["audio_base64"])) == _FAKE_SAMPLES_24K * 2
+    alignment = body["alignment"]
+    assert alignment["characters"] == list("hello")
+    assert alignment["character_start_times_seconds"] == [0.0, 0.02, 0.04, 0.06, 0.08]
+    assert alignment["character_end_times_seconds"] == [0.02, 0.04, 0.06, 0.08, 0.1]
+    assert body["normalized_alignment"] == alignment
+
+
+def test_with_timestamps_failure_is_500(client: TestClient) -> None:
+    app.state.tts = KokoroEngine(RaisingPipeline())
+    response = _tts(client, "/v1/text-to-speech/af_sky/with-timestamps")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}

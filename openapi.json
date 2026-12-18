@@ -140,6 +140,68 @@
         }
       }
     },
+    "/v1/text-to-speech/{voice_id}/with-timestamps": {
+      "post": {
+        "summary": "Elevenlabs Text To Speech With Timestamps",
+        "description": "``POST /v1/text-to-speech/{voice_id}`` with character timings: same body,\nvoices, formats and errors, but the audio comes base64-encoded in JSON.\n\nThe timings are **estimates**: characters are spread evenly over the clip,\nso they drift around pauses. Good enough for rough captions or highlighting.",
+        "operationId": "elevenlabs_text_to_speech_with_timestamps_v1_text_to_speech__voice_id__with_timestamps_post",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Voice Id"
+            }
+          },
+          {
+            "name": "output_format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192).",
+              "default": "mp3_44100_128",
+              "title": "Output Format"
+            },
+            "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevenLabsTtsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElevenLabsTimestampsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/text-to-speech/{voice_id}/stream": {
       "post": {
         "summary": "Elevenlabs Text To Speech Stream",
@@ -519,6 +581,39 @@
         "title": "DialogueInput",
         "description": "One turn of a dialogue: the text and the voice that speaks it."
       },
+      "ElevenLabsAlignment": {
+        "properties": {
+          "characters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Characters"
+          },
+          "character_start_times_seconds": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Character Start Times Seconds"
+          },
+          "character_end_times_seconds": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Character End Times Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "characters",
+          "character_start_times_seconds",
+          "character_end_times_seconds"
+        ],
+        "title": "ElevenLabsAlignment",
+        "description": "Per-character timings, in seconds. yappr estimates them by spreading the\ncharacters evenly over the clip: no engine reports real timings."
+      },
       "ElevenLabsDialogueRequest": {
         "properties": {
           "inputs": {
@@ -547,6 +642,27 @@
         "required": ["inputs"],
         "title": "ElevenLabsDialogueRequest",
         "description": "JSON body for ``POST /v1/text-to-dialogue`` (ElevenLabs wire format).\nUnknown fields (``settings``, ``seed``, \u2026) are ignored."
+      },
+      "ElevenLabsTimestampsResponse": {
+        "properties": {
+          "audio_base64": {
+            "type": "string",
+            "title": "Audio Base64",
+            "description": "Audio in ``output_format``, base64-encoded."
+          },
+          "alignment": {
+            "$ref": "#/components/schemas/ElevenLabsAlignment",
+            "description": "Timings of the request text."
+          },
+          "normalized_alignment": {
+            "$ref": "#/components/schemas/ElevenLabsAlignment",
+            "description": "Same as ``alignment``: yappr speaks the text as given."
+          }
+        },
+        "type": "object",
+        "required": ["audio_base64", "alignment", "normalized_alignment"],
+        "title": "ElevenLabsTimestampsResponse",
+        "description": "JSON body of ``POST /v1/text-to-speech/{voice_id}/with-timestamps``."
       },
       "ElevenLabsTtsRequest": {
         "properties": {
