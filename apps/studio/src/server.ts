@@ -1,6 +1,12 @@
 import { isErr } from "@onrails/result";
 import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
 import indexHtml from "./index.html";
+import type {
+  StudioHealthEvent,
+  StudioJobEvent,
+  StudioJobKind,
+  StudioVoicesEvent,
+} from "./lib/event-types.js";
 
 export const DEFAULT_STUDIO_PORT = 4321;
 
@@ -13,6 +19,8 @@ export interface StudioServerOptions {
   port?: number;
   /** Hostname to bind (defaults to 127.0.0.1). */
   hostname?: string;
+  /** Health/voices poll interval while SSE clients are connected (ms). */
+  pollIntervalMs?: number;
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -25,7 +33,10 @@ const HOP_BY_HOP_HEADERS = new Set([
   "transfer-encoding",
   "upgrade",
   "host",
+  "x-studio-job",
 ]);
+
+const encoder = new TextEncoder();
 
 function copyProxyHeaders(source: Headers, apiKey?: string): Headers {
   const out = new Headers();
@@ -44,15 +55,235 @@ function isAddrInUse(err: unknown): boolean {
   return code === "EADDRINUSE" || err.message.includes("EADDRINUSE");
 }
 
+function classifyJob(
+  method: string,
+  upstreamPath: string,
+  hint: string | null,
+): { kind: StudioJobKind; label: string } | null {
+  if (method === "POST" && upstreamPath === "/synthesize") {
+    if (hint === "design") {
+      return { kind: "design", label: "Synthesizing voice design take" };
+    }
+    return { kind: "synthesize", label: "Synthesizing speech" };
+  }
+  if (method === "POST" && upstreamPath.startsWith("/v1/text-to-speech/")) {
+    return { kind: "synthesize", label: "Auditioning voice sample" };
+  }
+  if (method === "POST" && upstreamPath === "/transcribe") {
+    return { kind: "transcribe", label: "Transcribing reference clip" };
+  }
+  if (method === "POST" && upstreamPath === "/v1/voices/add") {
+    return { kind: "save-voice", label: "Saving voice to bank" };
+  }
+  if (method === "DELETE" && upstreamPath.startsWith("/v1/voices/")) {
+    return { kind: "delete-voice", label: "Removing voice from bank" };
+  }
+  return null;
+}
+
+function encodeSse(event: string, data: unknown): Uint8Array {
+  return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function createSseHub(
+  upstreamBase: string,
+  apiKey: string | undefined,
+  pollIntervalMs: number,
+) {
+  const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let polling = false;
+  let lastHealthJson: string | null = null;
+  let lastVoicesJson: string | null = null;
+  let lastHealthPayload: StudioHealthEvent | null = null;
+  let lastVoicesPayload: StudioVoicesEvent | null = null;
+
+  const authHeaders = (): Record<string, string> =>
+    apiKey ? { "xi-api-key": apiKey } : {};
+
+  const broadcast = (event: string, data: unknown) => {
+    if (clients.size === 0) return;
+    const frame = encodeSse(event, data);
+    for (const ctrl of clients) {
+      try {
+        ctrl.enqueue(frame);
+      } catch {
+        clients.delete(ctrl);
+      }
+    }
+  };
+
+  const pollNow = async (forceBroadcast = false) => {
+    if (polling) return;
+    polling = true;
+    try {
+      const healthRes = await fetch(`${upstreamBase}/health`, {
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!healthRes.ok) {
+        const next: StudioHealthEvent = {
+          online: false,
+          health: null,
+          ts: Date.now(),
+        };
+        const digest = "offline";
+        lastHealthPayload = next;
+        if (forceBroadcast || lastHealthJson !== digest) {
+          lastHealthJson = digest;
+          broadcast("health", next);
+        }
+        return;
+      }
+      const healthData = await healthRes.json();
+      const healthDigest = JSON.stringify(healthData);
+      const healthPayload: StudioHealthEvent = {
+        online: true,
+        health: healthData,
+        ts: Date.now(),
+      };
+      lastHealthPayload = healthPayload;
+      if (forceBroadcast || lastHealthJson !== healthDigest) {
+        lastHealthJson = healthDigest;
+        broadcast("health", healthPayload);
+      }
+
+      const voicesRes = await fetch(`${upstreamBase}/v1/voices?all=true`, {
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (voicesRes.ok) {
+        const voicesJson = (await voicesRes.json()) as { voices?: unknown[] };
+        const list = Array.isArray(voicesJson.voices) ? voicesJson.voices : [];
+        const voicesDigest = JSON.stringify(list);
+        const voicesPayload: StudioVoicesEvent = {
+          voices: list,
+          ts: Date.now(),
+        };
+        lastVoicesPayload = voicesPayload;
+        if (forceBroadcast || lastVoicesJson !== voicesDigest) {
+          lastVoicesJson = voicesDigest;
+          broadcast("voices", voicesPayload);
+        }
+      }
+    } catch {
+      const next: StudioHealthEvent = {
+        online: false,
+        health: null,
+        ts: Date.now(),
+      };
+      lastHealthPayload = next;
+      if (forceBroadcast || lastHealthJson !== "offline") {
+        lastHealthJson = "offline";
+        broadcast("health", next);
+      }
+    } finally {
+      polling = false;
+    }
+  };
+
+  const ensureLoops = () => {
+    if (!pollTimer) {
+      pollTimer = setInterval(() => {
+        void pollNow(false);
+      }, pollIntervalMs);
+    }
+    if (!heartbeatTimer) {
+      heartbeatTimer = setInterval(() => {
+        const ping = encoder.encode(": keepalive\n\n");
+        for (const ctrl of clients) {
+          try {
+            ctrl.enqueue(ping);
+          } catch {
+            clients.delete(ctrl);
+          }
+        }
+      }, 15_000);
+    }
+  };
+
+  const maybeStopLoops = () => {
+    if (clients.size > 0) return;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+
+  const subscribe = (req: Request): Response => {
+    let controllerRef: ReadableStreamDefaultController<Uint8Array> | null =
+      null;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controllerRef = controller;
+        clients.add(controller);
+        ensureLoops();
+
+        controller.enqueue(
+          encodeSse("connected", {
+            serverUrl: upstreamBase,
+            ts: Date.now(),
+          }),
+        );
+        if (lastHealthPayload) {
+          controller.enqueue(encodeSse("health", lastHealthPayload));
+        }
+        if (lastVoicesPayload) {
+          controller.enqueue(encodeSse("voices", lastVoicesPayload));
+        }
+        void pollNow(true);
+
+        req.signal.addEventListener("abort", () => {
+          if (controllerRef) {
+            clients.delete(controllerRef);
+            maybeStopLoops();
+          }
+        });
+      },
+      cancel() {
+        if (controllerRef) {
+          clients.delete(controllerRef);
+          maybeStopLoops();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  };
+
+  const emitJob = (event: StudioJobEvent) => {
+    broadcast("job", event);
+  };
+
+  return { subscribe, emitJob, pollNow };
+}
+
 function createServer(
   port: number,
   hostname: string,
   upstreamBase: string,
   apiKey?: string,
+  pollIntervalMs = 2_500,
 ) {
+  const hub = createSseHub(upstreamBase, apiKey, pollIntervalMs);
+  let jobCounter = 0;
+
   return Bun.serve({
     hostname,
     port,
+    idleTimeout: 120,
     routes: {
       "/": indexHtml,
     },
@@ -61,12 +292,35 @@ function createServer(
       if (url.pathname === "/api/_studio") {
         return Response.json({ serverUrl: upstreamBase });
       }
+      if (url.pathname === "/api/_events") {
+        return hub.subscribe(req);
+      }
       if (!url.pathname.startsWith("/api/")) {
         return new Response("Not Found", { status: 404 });
       }
+
       const upstreamPath = url.pathname.slice("/api".length);
       const target = `${upstreamBase}${upstreamPath}${url.search}`;
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
+      const jobMeta = classifyJob(
+        req.method,
+        upstreamPath,
+        req.headers.get("x-studio-job"),
+      );
+      const jobId = jobMeta ? `job-${Date.now()}-${++jobCounter}` : null;
+      const startedAt = Date.now();
+
+      if (jobMeta && jobId) {
+        hub.emitJob({
+          id: jobId,
+          kind: jobMeta.kind,
+          label: jobMeta.label,
+          phase: "started",
+          elapsedMs: 0,
+          ts: startedAt,
+        });
+      }
+
       try {
         const res = await fetch(target, {
           method: req.method,
@@ -74,7 +328,127 @@ function createServer(
           body: hasBody ? req.body : undefined,
         });
         const responseHeaders = copyProxyHeaders(res.headers);
-        return new Response(res.body, {
+
+        if (!jobMeta || !jobId) {
+          return new Response(res.body, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: responseHeaders,
+          });
+        }
+
+        if (!res.ok) {
+          const text = await res.text();
+          let detail = text.slice(0, 180) || `HTTP ${res.status}`;
+          try {
+            const parsed = JSON.parse(text) as { detail?: unknown };
+            if (typeof parsed.detail === "string") detail = parsed.detail;
+          } catch {
+            // keep raw detail snippet
+          }
+          hub.emitJob({
+            id: jobId,
+            kind: jobMeta.kind,
+            label: jobMeta.label,
+            phase: "error",
+            elapsedMs: Date.now() - startedAt,
+            status: res.status,
+            detail,
+            ts: Date.now(),
+          });
+          return new Response(text, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: responseHeaders,
+          });
+        }
+
+        if (!res.body) {
+          hub.emitJob({
+            id: jobId,
+            kind: jobMeta.kind,
+            label: jobMeta.label,
+            phase: "done",
+            elapsedMs: Date.now() - startedAt,
+            bytes: 0,
+            status: res.status,
+            ts: Date.now(),
+          });
+          if (
+            jobMeta.kind === "save-voice" ||
+            jobMeta.kind === "delete-voice"
+          ) {
+            void hub.pollNow(true);
+          }
+          return new Response(null, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: responseHeaders,
+          });
+        }
+
+        let totalBytes = 0;
+        let lastEmitAt = 0;
+        const upstreamReader = res.body.getReader();
+        const monitored = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const { done, value } = await upstreamReader.read();
+              if (done) {
+                hub.emitJob({
+                  id: jobId,
+                  kind: jobMeta.kind,
+                  label: jobMeta.label,
+                  phase: "done",
+                  elapsedMs: Date.now() - startedAt,
+                  bytes: totalBytes,
+                  status: res.status,
+                  ts: Date.now(),
+                });
+                if (
+                  jobMeta.kind === "save-voice" ||
+                  jobMeta.kind === "delete-voice"
+                ) {
+                  void hub.pollNow(true);
+                }
+                controller.close();
+                return;
+              }
+              totalBytes += value.byteLength;
+              const now = Date.now();
+              if (now - lastEmitAt >= 120) {
+                lastEmitAt = now;
+                hub.emitJob({
+                  id: jobId,
+                  kind: jobMeta.kind,
+                  label: jobMeta.label,
+                  phase: "streaming",
+                  elapsedMs: now - startedAt,
+                  bytes: totalBytes,
+                  ts: now,
+                });
+              }
+              controller.enqueue(value);
+            } catch (err) {
+              hub.emitJob({
+                id: jobId,
+                kind: jobMeta.kind,
+                label: jobMeta.label,
+                phase: "error",
+                elapsedMs: Date.now() - startedAt,
+                status: 502,
+                detail: err instanceof Error ? err.message : String(err),
+                ts: Date.now(),
+              });
+              controller.error(err);
+            }
+          },
+          cancel() {
+            void upstreamReader.cancel();
+          },
+        });
+
+        return new Response(monitored, {
           status: res.status,
           statusText: res.statusText,
           headers: responseHeaders,
@@ -84,6 +458,18 @@ function createServer(
           err instanceof Error
             ? `Yappr server unreachable at ${upstreamBase}: ${err.message}`
             : `Yappr server unreachable at ${upstreamBase}.`;
+        if (jobMeta && jobId) {
+          hub.emitJob({
+            id: jobId,
+            kind: jobMeta.kind,
+            label: jobMeta.label,
+            phase: "error",
+            elapsedMs: Date.now() - startedAt,
+            status: 502,
+            detail,
+            ts: Date.now(),
+          });
+        }
         return Response.json({ detail }, { status: 502 });
       }
     },
@@ -91,12 +477,19 @@ function createServer(
   });
 }
 
-/** Start the local Bun Studio server with `/api/*` proxying to `serverUrl`. */
+/** Start the local Bun Studio server with `/api/*` proxying and `/api/_events` SSE telemetry. */
 export function startStudioServer(options: StudioServerOptions) {
   const upstreamBase = options.serverUrl.replace(/\/+$/, "");
   const hostname = options.hostname ?? "127.0.0.1";
+  const pollIntervalMs = options.pollIntervalMs ?? 2_500;
   if (options.port !== undefined) {
-    return createServer(options.port, hostname, upstreamBase, options.apiKey);
+    return createServer(
+      options.port,
+      hostname,
+      upstreamBase,
+      options.apiKey,
+      pollIntervalMs,
+    );
   }
   try {
     return createServer(
@@ -104,10 +497,17 @@ export function startStudioServer(options: StudioServerOptions) {
       hostname,
       upstreamBase,
       options.apiKey,
+      pollIntervalMs,
     );
   } catch (err) {
     if (!isAddrInUse(err)) throw err;
-    return createServer(0, hostname, upstreamBase, options.apiKey);
+    return createServer(
+      0,
+      hostname,
+      upstreamBase,
+      options.apiKey,
+      pollIntervalMs,
+    );
   }
 }
 

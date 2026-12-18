@@ -6,6 +6,7 @@ import {
 import type { HealthResponse } from "@yappr/sdk/speech";
 import type { FC } from "react";
 import { useState } from "react";
+import type { ActiveStudioJob, SseStatus } from "../lib/events.js";
 import { SlideLever } from "./analog-controls.js";
 import { SevenSegmentDisplay } from "./seven-segment.js";
 import {
@@ -30,6 +31,9 @@ interface TopDeckBarProps {
   serverUrl: string;
   offline: boolean;
   loading: boolean;
+  sseStatus: SseStatus;
+  activeJob: ActiveStudioJob | null;
+  liveElapsedMs: number;
   onRefresh: () => void;
   onToggleShortcuts: () => void;
 }
@@ -54,6 +58,9 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
   serverUrl,
   offline,
   loading,
+  sseStatus,
+  activeJob,
+  liveElapsedMs,
   onRefresh,
   onToggleShortcuts,
 }) => {
@@ -64,17 +71,21 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
     ? "OFFLINE"
     : (health?.tts_backend ?? "UNAVAILABLE");
 
-  const sevenSegValue = offline
-    ? "OFFL"
-    : readoutMode === "bank"
-      ? `V${String(Math.min(voiceCount, 999)).padStart(3, "0")}`
-      : activeTab === "clone"
-        ? "CLON"
-        : "DSGN";
+  const sevenSegValue = activeJob
+    ? `${Math.min(99.9, liveElapsedMs / 1000)
+        .toFixed(1)
+        .padStart(4, "0")}`
+    : offline
+      ? "OFFL"
+      : readoutMode === "bank"
+        ? `V${String(Math.min(voiceCount, 999)).padStart(3, "0")}`
+        : activeTab === "clone"
+          ? "CLON"
+          : "DSGN";
 
   const sevenSegTone = offline
     ? "red"
-    : activeTab === "design"
+    : activeJob || activeTab === "design"
       ? "cyan"
       : "lime";
 
@@ -193,8 +204,21 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
           <span aria-hidden="true" className="hidden text-zinc-700 xl:inline">
             |
           </span>
-          <div className="hidden items-center gap-1.5 xl:flex">
-            <LedDot $color={offline ? "red" : "green"} />
+          <div
+            className="hidden items-center gap-1.5 xl:flex"
+            title={`SSE telemetry: ${sseStatus}`}
+          >
+            <LedDot
+              $color={
+                offline
+                  ? "red"
+                  : sseStatus === "live"
+                    ? "green"
+                    : sseStatus === "reconnecting"
+                      ? "amber"
+                      : "red"
+              }
+            />
             <span className="max-w-[150px] truncate text-[10px] text-zinc-400">
               {serverUrl.replace(/^https?:\/\//, "")}
             </span>

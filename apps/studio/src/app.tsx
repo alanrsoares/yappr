@@ -4,6 +4,7 @@ import { WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import type { ElevenLabsVoice, HealthResponse } from "@yappr/sdk/speech";
 import type { FC } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityStrip } from "./components/activity-strip.js";
 import {
   BottomFrontEdge,
   BottomThumbwheels,
@@ -31,6 +32,7 @@ import {
 } from "./components/tui-frame.js";
 import { VoiceLibrary } from "./components/voice-library.js";
 import { fetchStudioMeta, studioClient } from "./lib/api.js";
+import { useStudioEvents } from "./lib/events.js";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -158,6 +160,23 @@ export const App: FC = () => {
     void refresh();
   }, [refresh]);
 
+  const { sseStatus, activeJob, liveElapsedMs, lastJob } = useStudioEvents({
+    onServerUrl: setServerUrl,
+    onHealth: (online, nextHealth) => {
+      setOffline(!online);
+      setHealth(nextHealth);
+      setLoading(false);
+    },
+    onVoices: (list) => {
+      setVoices(list);
+      setSelectedVoiceId((curr) =>
+        curr && list.some((v) => v.voice_id === curr)
+          ? curr
+          : (list[0]?.voice_id ?? null),
+      );
+    },
+  });
+
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -270,9 +289,11 @@ export const App: FC = () => {
           <ChassisScrew className="absolute right-1.5 bottom-1.5 z-20" />
 
           <TopDeckBar
+            activeJob={activeJob}
             activeTab={activeTab}
             chassisTheme={chassisTheme}
             health={health}
+            liveElapsedMs={liveElapsedMs}
             loading={loading}
             offline={offline}
             onRefresh={() => void refresh()}
@@ -280,6 +301,7 @@ export const App: FC = () => {
             onSelectTab={setActiveTab}
             onToggleShortcuts={() => setShowShortcuts((v) => !v)}
             serverUrl={serverUrl}
+            sseStatus={sseStatus}
             voiceCount={voices.length}
           />
 
@@ -303,6 +325,12 @@ export const App: FC = () => {
 
             <main className="flex min-w-0 flex-1 flex-col justify-between gap-4 bg-linear-to-b from-[#202328] via-[#1a1d22] to-[#16181d] p-4 shadow-[inset_1px_0_0_rgba(0,0,0,0.65)] transition-colors duration-300 group-data-[chassis=kpv]/chassis:from-[#e4e7eb] group-data-[chassis=kpv]/chassis:via-[#dcdfe5] group-data-[chassis=kpv]/chassis:to-[#e8ebef] group-data-[chassis=kpv]/chassis:shadow-[inset_1px_0_0_rgba(15,23,42,0.08)]">
               <div className="flex flex-col gap-3.5">
+                <ActivityStrip
+                  activeJob={activeJob}
+                  lastJob={lastJob}
+                  liveElapsedMs={liveElapsedMs}
+                  sseStatus={sseStatus}
+                />
                 {offline && (
                   <GuardrailBanner $tone="red">
                     <WarningCircleIcon
