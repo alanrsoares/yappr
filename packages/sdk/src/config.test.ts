@@ -8,9 +8,11 @@ import {
   cliJsonSchema,
   loadConfig,
   parseDotEnv,
+  plexJsonSchema,
   readDotEnv,
   requiredPythonExtras,
   resolveApiKey,
+  resolvePlexToken,
   resolveServerUrl,
 } from "./config.js";
 import { DEFAULT_SERVER_URL } from "./speech.js";
@@ -55,11 +57,27 @@ describe("loadConfig", () => {
     expect(isOk(blank) && blank.value).toEqual({ cli: {} });
   });
 
+  it("reads the [plex] table with numeric or string section_id", async () => {
+    const r = await loadConfig(
+      await write(
+        '[plex]\nssh = "alan@nas.local"\nlibrary_path = "/mnt/audiobooks"\nurl = "http://nas.local:32400"\nsection_id = 4\n',
+      ),
+    );
+    expect(isOk(r) && r.value.plex).toEqual({
+      ssh: "alan@nas.local",
+      library_path: "/mnt/audiobooks",
+      url: "http://nas.local:32400",
+      section_id: "4",
+    });
+  });
+
   it.each([
     ["bad TOML", "[cli\n"],
     ["bad provider", '[cli]\nprovider = "gpt"\n'],
     ["unknown key", '[cli]\nvoce = "Ryan"\n'],
     ["bad server URL", '[cli]\nserver = "mac-mini:8000"\n'],
+    ["bad plex URL", '[plex]\nurl = "nas.local:32400"\n'],
+    ["unknown plex key", '[plex]\nhost = "nas.local"\n'],
   ])("is an error for %s", async (_, toml) => {
     const file = await write(toml);
     const r = await loadConfig(file);
@@ -76,11 +94,29 @@ describe("resolveApiKey", () => {
   });
 });
 
-it("config.schema.json matches CliConfigSchema (bun run config:schema)", async () => {
+describe("resolvePlexToken", () => {
+  it("prefers YAPPR_PLEX_TOKEN, then PLEX_TOKEN, then [plex] token", () => {
+    const plex = { token: "from-file" };
+    expect(
+      resolvePlexToken(
+        { YAPPR_PLEX_TOKEN: "from-yappr", PLEX_TOKEN: "from-plex" },
+        plex,
+      ),
+    ).toBe("from-yappr");
+    expect(resolvePlexToken({ PLEX_TOKEN: "from-plex" }, plex)).toBe(
+      "from-plex",
+    );
+    expect(resolvePlexToken({}, plex)).toBe("from-file");
+    expect(resolvePlexToken({}, undefined)).toBeUndefined();
+  });
+});
+
+it("config.schema.json matches CliConfigSchema and PlexConfigSchema (bun run config:schema)", async () => {
   const committed = await Bun.file(
     path.join(import.meta.dir, "../../../config.schema.json"),
   ).json();
   expect(committed.properties.cli).toEqual(cliJsonSchema());
+  expect(committed.properties.plex).toEqual(plexJsonSchema());
 });
 
 describe("parseDotEnv", () => {

@@ -6,7 +6,7 @@
  */
 import { $ } from "bun";
 
-import { cliJsonSchema } from "../packages/sdk/src/config.ts";
+import { cliJsonSchema, plexJsonSchema } from "../packages/sdk/src/config.ts";
 
 const py =
   "import json; from config import Settings; print(json.dumps(Settings.model_json_schema()))";
@@ -22,7 +22,11 @@ const schema = {
   title: "yappr config.toml",
   type: "object",
   additionalProperties: false,
-  properties: { ...serverProperties, cli: cliJsonSchema() },
+  properties: {
+    ...serverProperties,
+    cli: cliJsonSchema(),
+    plex: plexJsonSchema(),
+  },
 };
 
 await Bun.write("config.schema.json", `${JSON.stringify(schema, null, 2)}\n`);

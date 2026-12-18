@@ -10,6 +10,7 @@ import {
   readDotEnv,
   requiredPythonExtras,
   resolveApiKey,
+  resolvePlexToken,
   resolveServerUrl,
 } from "@yappr/sdk/config";
 import { type ChatTool, openMcpTools } from "@yappr/sdk/mcp";
@@ -35,6 +36,7 @@ import {
 import { epubBook } from "./epub.js";
 import { createLocalAudio } from "./local-audio.js";
 import { bold, cyan, dim } from "./paint.js";
+import { probeBookMetadata, publishToPlex } from "./plex.js";
 import { scribe } from "./scribe.js";
 import {
   installService,
@@ -74,6 +76,8 @@ interface RawStringFlags {
   ref?: string;
   refText?: string;
   design?: string;
+  author?: string;
+  title?: string;
 }
 
 const STRING_FLAG_MAP: Readonly<Record<string, keyof RawStringFlags>> = {
@@ -90,6 +94,8 @@ const STRING_FLAG_MAP: Readonly<Record<string, keyof RawStringFlags>> = {
   "--ref": "ref",
   "--ref-text": "refText",
   "--design": "design",
+  "--author": "author",
+  "--title": "title",
 };
 
 /** Capture raw string option operands before `cac`/`mri` coerces numeric strings (e.g. `007`, `2026`). */
@@ -259,6 +265,7 @@ async function serve(paths: ServicePaths): Promise<number> {
           breeze.host,
           "--port",
           breeze.port,
+          "--fast-all",
         ],
         {
           cwd: breezeDir,
@@ -671,6 +678,53 @@ interface BookFlags extends SpeechFlags {
   readonly ref?: string;
   readonly refText?: string;
   readonly design?: string;
+  readonly author?: string;
+  readonly publish?: boolean;
+}
+
+interface PublishFlags {
+  readonly author?: string;
+  readonly title?: string;
+  readonly refresh?: boolean;
+}
+
+async function publishBookFile(
+  file: string,
+  meta: { readonly title: string; readonly author?: string },
+  refresh = true,
+) {
+  const cfg = await loadConfig();
+  if (isErr(cfg)) throw new Error(cfg.error.message);
+  step("plex", `publishing "${meta.title}"`);
+  const res = await publishToPlex({
+    file,
+    meta,
+    plex: cfg.value.plex,
+    token: resolvePlexToken(Bun.env, cfg.value.plex),
+    refresh,
+  });
+  if (isErr(res)) throw new Error(res.error.message);
+  console.error(
+    `Published to ${res.value.destination}${res.value.refreshed ? " (Plex library scan triggered)" : ""}.`,
+  );
+  return res.value;
+}
+
+/** `yappr publish`: upload an existing audiobook to the configured Plex library. */
+async function runPublish(file: string, flags: PublishFlags) {
+  const resolved = path.resolve(file);
+  if (!existsSync(resolved)) throw new Error(`File not found: ${file}`);
+  const probed = await probeBookMetadata(resolved);
+  const embedded = isErr(probed) ? {} : probed.value;
+  const fallbackTitle = path.basename(resolved, path.extname(resolved));
+  const title = flags.title?.trim() || embedded.title || fallbackTitle;
+  const author = flags.author?.trim() || embedded.author;
+  const res = await publishBookFile(
+    resolved,
+    { title, ...(author ? { author } : {}) },
+    flags.refresh !== false,
+  );
+  console.log(res.destination);
 }
 
 /** `yappr book`: narrate a Markdown, text or EPUB file into an audiobook. */
@@ -683,11 +737,14 @@ async function runBook(file: string, flags: BookFlags) {
   const ext = path.extname(file).toLowerCase();
   const name = path.basename(file, ext);
   const out = flags.out ?? `${name}.m4b`;
-  const book = withoutGutenberg(
+  const parsedBook = withoutGutenberg(
     ext === ".epub"
       ? await epubBook(file)
       : markdownBook(withoutGutenbergText(await Bun.file(file).text()), name),
   );
+  const book = flags.author?.trim()
+    ? { ...parsedBook, author: flags.author.trim() }
+    : parsedBook;
   const health = await rt.exec(rt.speech.health());
   const engine = health.tts_backend ?? "the TTS engine";
   if (flags.design && !health.tts_features?.design)
@@ -735,6 +792,12 @@ async function runBook(file: string, flags: BookFlags) {
   });
   console.error("Encoding done.");
   console.log(out);
+  if (flags.publish) {
+    await publishBookFile(path.resolve(out), {
+      title: book.title,
+      ...(book.author ? { author: book.author } : {}),
+    });
+  }
 }
 
 type MenuChoice =
@@ -994,9 +1057,28 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
       "--design <text>",
       'Describe the narrator, e.g. "A warm, unhurried older woman" (Breeze)',
     )
+    .option("--author <name>", "Author metadata (also used for Plex layout)")
+    .option(
+      "--publish",
+      "Upload the finished audiobook to your configured [plex] library",
+    )
     .action(
       track(async (file: string, flags: BookFlags) =>
         runBook(file, withRawStrings(flags, rawStrings)),
+      ),
+    );
+
+  cli
+    .command(
+      "publish <file>",
+      "Upload an audiobook to your configured [plex] library via SSH/rsync",
+    )
+    .option("--author <name>", "Override embedded author metadata")
+    .option("--title <title>", "Override embedded title metadata")
+    .option("--no-refresh", "Skip triggering a Plex library scan")
+    .action(
+      track(async (file: string, flags: PublishFlags) =>
+        runPublish(file, { ...flags, ...rawStrings }),
       ),
     );
 
