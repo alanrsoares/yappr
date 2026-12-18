@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    background:
+      radial-gradient(
+        ellipse 70% 42% at 50% -5%,
+        rgba(74, 222, 128, 0.055),
+        transparent 62%
+      ),
+      radial-gradient(
+        ellipse 55% 40% at 85% 100%,
+        rgba(56, 189, 248, 0.05),
+        transparent 58%
+      ),
+      radial-gradient(circle at 50% 50%, #13161b 0%, #0b0d10 72%, #07080a 100%);
+    transition:
+      background-color 250ms ease,
+      color 250ms ease;
+  }
+
+  html[data-chassis="kpv"] body {
+    background:
+      radial-gradient(
+        ellipse 75% 45% at 50% -5%,
+        rgba(56, 189, 248, 0.14),
+        transparent 62%
+      ),
+      radial-gradient(
+        ellipse 55% 40% at 85% 100%,
+        rgba(129, 140, 248, 0.1),
+        transparent 58%
+      ),
+      radial-gradient(circle at 50% 50%, #eef1f5 0%, #dde2e9 70%, #cfd5df 100%);
+    color: #27272a;
+  }
+}
+
+/* Subtle anodized brushed-metal texture for the Pro+ gunmetal chassis */
+.chassis-brushed {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #35383e 0%, #282b30 48%, #1d1f24 100%);
+}
+
+/* Brushed satin-aluminum texture for the KPV light chassis */
+[data-chassis="kpv"].chassis-brushed {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.28) 0px,
+      rgba(255, 255, 255, 0.28) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #f3f5f7 0%, #e5e8ed 48%, #d6dbe2 100%);
+}
+
+/* Subtle CRT / OLED horizontal scanline sheen */
+.oled-scanlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.14) 0px,
+    rgba(0, 0, 0, 0.14) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.45;
+}
+
+/* Subtle custom scrollbars for OLED / Bank list */
+.oled-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.oled-scroll::-webkit-scrollbar-track {
+  background: #06080a;
+}
+
+.oled-scroll::-webkit-scrollbar-thumb {
+  background: #272b32;
+  border-radius: 3px;
+}
+
+.oled-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3a404a;
+}
+
+html[data-chassis="kpv"] .oled-scroll::-webkit-scrollbar-track {
+  background: #edf0f4;
+}
+
+html[data-chassis="kpv"] .oled-scroll::-webkit-scrollbar-thumb {
+  background: #c5cbd5;
+}
+
+html[data-chassis="kpv"] .oled-scroll::-webkit-scrollbar-thumb:hover {
+  background: #9ca5b4;
+}

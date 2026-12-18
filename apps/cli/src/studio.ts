@@ -1,0 +1,74 @@
+import { isErr } from "@onrails/result";
+import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
+import { startStudioServer } from "@yappr/studio/server";
+import { bold, cyan, dim } from "./paint.js";
+
+export interface StudioCommandOptions {
+  port?: number | string;
+  open?: boolean;
+}
+
+function parsePort(raw: number | string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const n = typeof raw === "number" ? raw : Number.parseInt(raw, 10);
+  if (!Number.isInteger(n) || n < 0 || n > 65535) {
+    throw new Error(`Invalid --port value: ${String(raw)}`);
+  }
+  return n;
+}
+
+function openBrowser(url: string) {
+  const cmd =
+    process.platform === "darwin"
+      ? ["open", url]
+      : process.platform === "win32"
+        ? ["cmd", "/c", "start", "", url]
+        : ["xdg-open", url];
+  try {
+    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+  } catch {
+    // Non-fatal: headless / SSH environments may have no browser opener.
+  }
+}
+
+/** Launch the local Yappr Studio Bun server and wait until SIGINT/SIGTERM. */
+export async function runStudio(
+  options: StudioCommandOptions = {},
+): Promise<number> {
+  const loaded = await loadConfig();
+  if (isErr(loaded)) throw new Error(loaded.error.message);
+  const serverRes = resolveServerUrl(
+    Bun.env.YAPPR_SERVER_URL,
+    loaded.value.cli,
+  );
+  if (isErr(serverRes)) throw new Error(serverRes.error.message);
+
+  const serverUrl = serverRes.value;
+  const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, loaded.value);
+  const port = parsePort(options.port);
+
+  const server = startStudioServer({ serverUrl, apiKey, port });
+  const studioUrl = server.url.toString().replace(/\/$/, "");
+
+  console.log(
+    `\n${cyan("›")} ${bold("yappr studio")} ${dim("voice clone & design deck")}`,
+  );
+  console.log(`  Studio   ${bold(studioUrl)}`);
+  console.log(`  Server   ${dim(serverUrl)}`);
+  console.log(`  ${dim("Press Ctrl+C to stop.")}\n`);
+
+  if (options.open !== false) {
+    openBrowser(studioUrl);
+  }
+
+  return new Promise<number>((resolve) => {
+    const shutdown = () => {
+      process.off("SIGINT", shutdown);
+      process.off("SIGTERM", shutdown);
+      void server.stop(true);
+      resolve(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  });
+}
