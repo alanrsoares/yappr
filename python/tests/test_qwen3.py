@@ -137,3 +137,63 @@ def test_base_checkpoint_never_gets_instruct() -> None:
         "a", voice=DEFAULT_VOICE_ID
     )
     assert "instruct" not in model.calls[0]
+
+
+class FakeTorchQwen3:
+    def __init__(self, speakers: list[str] | None = None) -> None:
+        self._speakers = speakers
+        self.custom_calls: list[dict[str, Any]] = []
+        self.clone_calls: list[dict[str, Any]] = []
+        self.prompt_calls: list[dict[str, Any]] = []
+
+    def get_supported_speakers(self) -> list[str] | None:
+        return self._speakers
+
+    def create_voice_clone_prompt(
+        self, ref_audio: Any, ref_text: str | None = None
+    ) -> dict[str, Any]:
+        self.prompt_calls.append({"ref_audio": ref_audio, "ref_text": ref_text})
+        return {"prompt_for": (ref_audio, ref_text)}
+
+    def generate_custom_voice(self, **kwargs: Any) -> tuple[list[np.ndarray], int]:
+        self.custom_calls.append(kwargs)
+        return ([np.zeros(2400, dtype=np.float32)], 24_000)
+
+    def generate_voice_clone(self, **kwargs: Any) -> tuple[list[np.ndarray], int]:
+        self.clone_calls.append(kwargs)
+        return ([np.zeros(2400, dtype=np.float32)], 24_000)
+
+
+def test_torch_custom_voice_passes_speaker_and_options() -> None:
+    from adapters.qwen3_engine import _TorchQwen3Model
+
+    raw = FakeTorchQwen3(speakers=["ryan", "serena"])
+    engine = Qwen3TtsEngine(
+        _TorchQwen3Model(raw),
+        options=Qwen3Options(lang="english", temperature=0.6, instruct="Warm."),
+    )
+    res = engine.synthesize("hello", voice="ryan")
+    assert isinstance(res, Ok)
+    assert _frames(res.value) == 2400
+    assert raw.custom_calls == [
+        {
+            "text": "hello",
+            "speaker": "ryan",
+            "language": "english",
+            "instruct": "Warm.",
+            "temperature": 0.6,
+        }
+    ]
+
+
+def test_torch_voice_clone_caches_prompt_per_reference() -> None:
+    from adapters.qwen3_engine import _TorchQwen3Model
+
+    raw = FakeTorchQwen3(speakers=None)
+    engine = Qwen3TtsEngine(_TorchQwen3Model(raw), options=Qwen3Options(lang="english"))
+    ref = VoiceReference(audio_path="/tmp/ref.wav", transcript="hi there")
+    assert isinstance(engine.synthesize("one", voice=DEFAULT_VOICE_ID, reference=ref), Ok)
+    assert isinstance(engine.synthesize("two", voice=DEFAULT_VOICE_ID, reference=ref), Ok)
+    assert len(raw.prompt_calls) == 1
+    assert len(raw.clone_calls) == 2
+    assert raw.clone_calls[0]["voice_clone_prompt"] == {"prompt_for": ("/tmp/ref.wav", "hi there")}

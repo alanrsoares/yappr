@@ -179,6 +179,8 @@ export function requiredPythonExtras(
   env: Readonly<Record<string, string | undefined>>,
   file: ConfigFile,
   dotenv: Readonly<Record<string, string | undefined>> = {},
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
 ): string[] {
   const tts = (
     env.YAPPR_TTS_BACKEND?.trim() ||
@@ -196,7 +198,9 @@ export function requiredPythonExtras(
     file.breezeUrl
   )?.trim();
   const extras = new Set<string>();
-  if (tts && BACKEND_EXTRA[tts] && !(tts === "breeze" && breezeUrl)) {
+  if (tts === "qwen3") {
+    extras.add(platform === "darwin" && arch === "arm64" ? "mlx" : "qwen3");
+  } else if (tts && BACKEND_EXTRA[tts] && !(tts === "breeze" && breezeUrl)) {
     extras.add(BACKEND_EXTRA[tts]);
   }
   if (stt && BACKEND_EXTRA[stt]) extras.add(BACKEND_EXTRA[stt]);

@@ -125,6 +125,7 @@ describe("doctor", () => {
             ok: true,
             value: { cli: {}, ttsBackend: "qwen3" },
           }),
+          arch: "arm64",
           hasPythonModule: () => false,
         }),
       ),

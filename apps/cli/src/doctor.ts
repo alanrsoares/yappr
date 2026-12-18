@@ -52,12 +52,14 @@ const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434";
 /** Importable module(s) proving each optional Python extra is installed (any match suffices). */
 const EXTRA_MODULES: Readonly<Record<string, readonly string[]>> = {
   mlx: ["mlx_audio"],
+  qwen3: ["qwen_tts"],
   pocket: ["pocket_tts"],
   parakeet: ["parakeet_mlx", "onnx_asr"],
 };
 
 export interface DoctorEnv {
   readonly platform: NodeJS.Platform;
+  readonly arch?: string;
   readonly paths: ServicePaths;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly which: (bin: string) => string | null;
@@ -114,6 +116,7 @@ function isExecutableFile(path: string): boolean {
 export function doctorEnv(paths: ServicePaths): DoctorEnv {
   return {
     platform: process.platform,
+    arch: process.arch,
     paths,
     env: Bun.env,
     which: (bin) => Bun.which(bin),
@@ -254,6 +257,8 @@ export function checks(env: DoctorEnv): readonly Check[] {
           env.env,
           cfg.ok ? cfg.value : { cli: {} },
           dotenv,
+          env.platform,
+          env.arch,
         );
         const missing = extras.filter((extra) => {
           const mods = EXTRA_MODULES[extra] ?? [];

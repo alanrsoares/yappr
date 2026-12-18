@@ -10,16 +10,24 @@ call sites get validated values instead of raw strings. Construct once at the bo
 from __future__ import annotations
 
 import os
+import platform
+import sys
 from pathlib import Path
 from typing import Any
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
     TomlConfigSettingsSource,
 )
+
+
+def _default_qwen3_model() -> str:
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
+    return "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 
 
 def config_path() -> Path:
@@ -81,9 +89,9 @@ class Settings(BaseSettings):
     stt_backend: str = "whisper"
 
     # Qwen3-TTS checkpoint (YAPPR_TTS_BACKEND=qwen3). Base clones from a reference;
-    # a ``…-CustomVoice-bf16`` checkpoint has preset speakers instead. 1.7B is the
-    # better voice; ``…-0.6B-Base-bf16`` is faster than real time.
-    qwen3_model: str = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16"
+    # a ``…-CustomVoice`` checkpoint has preset speakers instead. Defaults to the
+    # MLX checkpoint on Apple Silicon and the Hugging Face PyTorch checkpoint elsewhere.
+    qwen3_model: str = Field(default_factory=_default_qwen3_model)
     # mlx-audio's default ``auto`` guesses the language per clip and bends the intonation.
     qwen3_lang: str = "english"
     # Lower than the model default, so lines vary less.
