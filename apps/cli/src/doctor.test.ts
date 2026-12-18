@@ -7,15 +7,22 @@ import {
   report,
   runChecks,
 } from "./doctor.js";
-import { launchAgent } from "./service.js";
+import { launchAgent, SYSTEMD_UNIT, systemdUnit } from "./service.js";
 
 function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
   const repo = "/Users/me/dev/yappr";
   const plist = "/Users/me/Library/LaunchAgents/local.yappr.plist";
+  const systemd = `/Users/me/.config/systemd/user/${SYSTEMD_UNIT}`;
   const plistContent = launchAgent({
     uv: "/opt/homebrew/bin/uv",
     repo,
     path: "/opt/homebrew/bin:/usr/bin",
+    log: "/Users/me/.yappr/yappr.log",
+  });
+  const systemdContent = systemdUnit({
+    bun: "/Users/me/.bun/bin/bun",
+    repo,
+    path: "/Users/me/.bun/bin:/usr/bin",
     log: "/Users/me/.yappr/yappr.log",
   });
   return {
@@ -24,6 +31,7 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
       home: "/Users/me",
       repo,
       plist,
+      systemd,
       target: "gui/501",
       log: "/Users/me/.yappr/yappr.log",
     },
@@ -32,9 +40,11 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     exists: (p) =>
       p === `${repo}/python/.venv` ||
       p === plist ||
+      p === systemd ||
       p === "/opt/homebrew/bin/uv",
     isExecutable: (p) => p === `${repo}/python/.venv/bin/python`,
-    readFile: (p) => (p === plist ? plistContent : ""),
+    readFile: (p) =>
+      p === plist ? plistContent : p === systemd ? systemdContent : "",
     configPath: "/Users/me/.config/yappr/config.toml",
     mcpPath: "/Users/me/.config/yappr/mcp.json",
     loadConfig: async () => ({ ok: true, value: { cli: {} } }),
@@ -48,6 +58,7 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
       },
     }),
     launchctlState: () => "running",
+    systemdState: () => "active",
     ollamaModels: async () => ["qwen2.5:14b"],
     hasPythonModule: () => true,
     portHolders: () => [],
@@ -107,14 +118,20 @@ describe("doctor", () => {
     expect(out).toContain("(service)");
   });
 
-  it("skips launchd service on linux", async () => {
-    const outcomes = await runChecks(
+  it("checks systemd user service on linux", async () => {
+    const active = await runChecks(checks(makeEnv({ platform: "linux" })));
+    expect(active.find((o) => o.id === "service")?.status).toBe("ok");
+    expect(exitCode(active)).toBe(0);
+
+    const missing = await runChecks(
       checks(
         makeEnv({ platform: "linux", exists: (p) => p.endsWith(".venv") }),
       ),
     );
-    expect(outcomes.find((o) => o.id === "service")?.status).toBe("skip");
-    expect(exitCode(outcomes)).toBe(0);
+    expect(missing.find((o) => o.id === "service")?.status).toBe("warn");
+    expect(missing.find((o) => o.id === "service")?.fix).toBe(
+      "yappr service install",
+    );
   });
 
   it("fails python check when configured backend extra is missing", async () => {

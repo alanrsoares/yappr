@@ -434,8 +434,12 @@ async function setup(
     step("service", "LaunchAgent");
     if ((await installService(paths)) !== 0) return 1;
     await waitForHealth();
+  } else if (process.platform === "linux" && Bun.which("systemctl")) {
+    step("service", "systemd user unit");
+    if ((await installService(paths)) !== 0) return 1;
+    await waitForHealth();
   } else {
-    step("service", "macOS LaunchAgent only: skipped (use `yappr serve`)");
+    step("service", "background service unavailable here (use `yappr serve`)");
   }
 
   step("doctor", "checking setup");
@@ -463,8 +467,10 @@ async function runServiceAction(
   action: string,
   paths: ServicePaths,
 ): Promise<number> {
-  if (process.platform !== "darwin") {
-    console.error("yappr's background service is a macOS LaunchAgent.");
+  if (process.platform !== "darwin" && process.platform !== "linux") {
+    console.error(
+      "yappr's background service is supported on macOS (launchd) and Linux (systemd).",
+    );
     return 1;
   }
   if (action === "install") return installService(paths);
@@ -755,12 +761,12 @@ async function menu(paths: ServicePaths) {
       {
         value: "install",
         label: "service install",
-        hint: "(re)start the background LaunchAgent",
+        hint: "(re)start the background service",
       },
       {
         value: "uninstall",
         label: "service uninstall",
-        hint: "stop and remove the LaunchAgent",
+        hint: "stop and remove the background service",
       },
       { value: "voices", label: "voices", hint: "list TTS voices" },
       { value: "devices", label: "devices", hint: "list audio input devices" },
@@ -777,7 +783,7 @@ async function menu(paths: ServicePaths) {
   }
   if (choice === "uninstall") {
     const sure = await p.confirm({
-      message: "Stop yappr and remove its LaunchAgent?",
+      message: "Stop yappr and remove its background service?",
       initialValue: false,
     });
     if (sure !== true) return p.cancel("Cancelled.");
@@ -833,7 +839,7 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
   cli
     .command(
       "service <action>",
-      "install: (re)start the LaunchAgent | uninstall: remove it",
+      "install: (re)start the background service | uninstall: remove it",
     )
     .action(
       track(async (action: string) =>

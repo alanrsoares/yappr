@@ -5,12 +5,15 @@ import { type ConfigFile, loadConfig, readDotEnv } from "@yappr/sdk/config";
 import { userHomeDir } from "@yappr/sdk/paths";
 
 /**
- * Yappr inference server as a macOS login service (launchd LaunchAgent):
+ * Yappr inference server as a login service:
+ * - macOS: launchd LaunchAgent (`~/Library/LaunchAgents/local.yappr.plist`)
+ * - Linux: systemd user unit (`~/.config/systemd/user/yappr.service`)
  *
- *   yappr service install    write the plist and (re)start the server
- *   yappr service uninstall  stop it and remove the agent
+ *   yappr service install    write the service definition and (re)start the server
+ *   yappr service uninstall  stop it and remove the service
  */
 export const LABEL = "local.yappr";
+export const SYSTEMD_UNIT = "yappr.service";
 
 const xml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -44,20 +47,54 @@ export const launchAgent = ({ uv, repo, path, log }: AgentSpec) =>
 </plist>
 `;
 
+export interface SystemdSpec {
+  readonly bun: string;
+  readonly repo: string;
+  readonly path: string;
+  readonly log: string;
+}
+
+const systemdQuote = (s: string) =>
+  `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+export const systemdUnit = ({ bun, repo, path, log }: SystemdSpec) =>
+  `[Unit]
+Description=Yappr TTS/STT inference server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${repo}
+Environment=${systemdQuote(`PATH=${path}`)}
+ExecStart=${systemdQuote(bun)} ${systemdQuote(join(repo, "apps/cli/src/index.ts"))} serve
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+StandardOutput=append:${log}
+StandardError=append:${log}
+
+[Install]
+WantedBy=default.target
+`;
+
 export interface ServicePaths {
   readonly home: string;
   readonly repo: string;
   readonly plist: string;
+  readonly systemd: string;
   readonly target: string;
   readonly log: string;
 }
 
 export function servicePaths(): ServicePaths {
   const home = userHomeDir();
+  const xdgConfig =
+    process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
   return {
     home,
     repo: resolve(import.meta.dir, "../../.."),
     plist: join(home, "Library/LaunchAgents", `${LABEL}.plist`),
+    systemd: join(xdgConfig, "systemd/user", SYSTEMD_UNIT),
     target: `gui/${process.getuid?.()}`,
     log: join(home, ".yappr/yappr.log"),
   };
@@ -153,7 +190,63 @@ export function stopService(
 const run = (cmd: readonly string[]) =>
   Bun.spawnSync([...cmd], { stdout: "inherit", stderr: "inherit" }).exitCode;
 
-export async function installService(paths: ServicePaths): Promise<number> {
+type SystemctlRunner = (args: readonly string[]) => LaunchctlResult;
+
+const defaultSystemctl: SystemctlRunner = (args) => {
+  const res = Bun.spawnSync(["systemctl", "--user", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    exitCode: res.exitCode,
+    stderr: new TextDecoder().decode(res.stderr),
+  };
+};
+
+async function installLinuxService(
+  paths: ServicePaths,
+  cleanPath: string,
+): Promise<number> {
+  if (Bun.which("systemctl") === null) {
+    console.error("Error: systemctl not found. Run `yappr serve` instead.");
+    return 1;
+  }
+  const bun = Bun.which("bun", { PATH: cleanPath }) ?? process.execPath;
+  mkdirSync(dirname(paths.log), { recursive: true });
+  mkdirSync(dirname(paths.systemd), { recursive: true });
+  writeFileSync(
+    paths.systemd,
+    systemdUnit({ bun, repo: paths.repo, path: cleanPath, log: paths.log }),
+  );
+  if (run(["systemctl", "--user", "daemon-reload"]) !== 0) return 1;
+  if (run(["systemctl", "--user", "enable", SYSTEMD_UNIT]) !== 0) return 1;
+  if (run(["systemctl", "--user", "restart", SYSTEMD_UNIT]) !== 0) return 1;
+  console.log(`yappr service registered (${paths.systemd}). Log: ${paths.log}`);
+  return 0;
+}
+
+export function uninstallLinuxService(
+  paths: ServicePaths,
+  systemctl: SystemctlRunner = defaultSystemctl,
+): number {
+  const disable = systemctl(["disable", "--now", SYSTEMD_UNIT]);
+  const absent = /not loaded|does not exist|no such file/i.test(disable.stderr);
+  if (disable.exitCode !== 0 && !absent) {
+    console.error(
+      `Error: systemctl disable failed (exit ${disable.exitCode}): ${disable.stderr.trim() || "unknown error"}`,
+    );
+    return 1;
+  }
+  rmSync(paths.systemd, { force: true });
+  systemctl(["daemon-reload"]);
+  console.log("yappr service removed.");
+  return 0;
+}
+
+export async function installService(
+  paths: ServicePaths,
+  platform: NodeJS.Platform = process.platform,
+): Promise<number> {
   const loaded = await loadConfig();
   if (isErr(loaded)) {
     console.error(`Error: ${loaded.error.message}`);
@@ -164,8 +257,17 @@ export async function installService(paths: ServicePaths): Promise<number> {
     console.error(`Error: ${authErr}`);
     return 1;
   }
-  const path = servicePath(process.env.PATH ?? "", paths.home);
-  const uv = Bun.which("uv", { PATH: path });
+  const cleanPath = servicePath(process.env.PATH ?? "", paths.home);
+  if (platform === "linux") {
+    return installLinuxService(paths, cleanPath);
+  }
+  if (platform !== "darwin") {
+    console.error(
+      "yappr's background service is supported on macOS (launchd) and Linux (systemd).",
+    );
+    return 1;
+  }
+  const uv = Bun.which("uv", { PATH: cleanPath });
   if (uv === null) {
     console.error("Error: uv not found on PATH. Install uv first.");
     return 1;
@@ -179,7 +281,7 @@ export async function installService(paths: ServicePaths): Promise<number> {
   mkdirSync(dirname(paths.plist), { recursive: true });
   writeFileSync(
     paths.plist,
-    launchAgent({ uv, repo: paths.repo, path, log: paths.log }),
+    launchAgent({ uv, repo: paths.repo, path: cleanPath, log: paths.log }),
   );
   if (run(["launchctl", "bootstrap", paths.target, paths.plist]) !== 0)
     return 1;
@@ -191,7 +293,11 @@ export function uninstallService(
   paths: ServicePaths,
   launchctl: LaunchctlRunner = defaultLaunchctl,
   sleep: (ms: number) => void = Bun.sleepSync,
+  platform: NodeJS.Platform = process.platform,
 ): number {
+  if (platform === "linux") {
+    return uninstallLinuxService(paths);
+  }
   const stopped = stopService(paths.target, launchctl, sleep);
   if (!stopped.ok) {
     console.error(`Error: ${stopped.message}`);

@@ -6,8 +6,11 @@ import path from "node:path";
 import {
   LABEL,
   launchAgent,
+  SYSTEMD_UNIT,
   servicePath,
   stopService,
+  systemdUnit,
+  uninstallLinuxService,
   uninstallService,
   validateServiceAuth,
 } from "./service.js";
@@ -119,13 +122,62 @@ describe("stopService", () => {
         home: dir,
         repo: dir,
         plist,
+        systemd: path.join(dir, SYSTEMD_UNIT),
         target: "gui/501",
         log: path.join(dir, "yappr.log"),
       },
       alwaysLoaded,
       () => {},
+      "darwin",
     );
     expect(code).toBe(1);
     expect(existsSync(plist)).toBe(true);
+  });
+});
+
+describe("systemdUnit", () => {
+  it("renders a valid systemd user unit pointing at yappr serve", () => {
+    const unit = systemdUnit({
+      bun: "/home/me/.bun/bin/bun",
+      repo: "/home/me/dev/yappr",
+      path: "/home/me/.bun/bin:/usr/bin",
+      log: "/home/me/.yappr/yappr.log",
+    });
+    expect(unit).toContain("WorkingDirectory=/home/me/dev/yappr");
+    expect(unit).toContain(
+      'ExecStart="/home/me/.bun/bin/bun" "/home/me/dev/yappr/apps/cli/src/index.ts" serve',
+    );
+    expect(unit).toContain("KillMode=control-group");
+    expect(unit).toContain("StandardOutput=append:/home/me/.yappr/yappr.log");
+    expect(unit).toContain("WantedBy=default.target");
+  });
+});
+
+describe("uninstallLinuxService", () => {
+  it("disables the unit, removes the unit file, and reloads systemd", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "yappr-systemd-"));
+    const unit = path.join(dir, SYSTEMD_UNIT);
+    await Bun.write(unit, "[Unit]\n");
+    const calls: string[][] = [];
+    const code = uninstallLinuxService(
+      {
+        home: dir,
+        repo: dir,
+        plist: path.join(dir, `${LABEL}.plist`),
+        systemd: unit,
+        target: "gui/1000",
+        log: path.join(dir, "yappr.log"),
+      },
+      (args) => {
+        calls.push([...args]);
+        return { exitCode: 0, stderr: "" };
+      },
+    );
+    expect(code).toBe(0);
+    expect(existsSync(unit)).toBe(false);
+    expect(calls).toEqual([
+      ["disable", "--now", SYSTEMD_UNIT],
+      ["daemon-reload"],
+    ]);
   });
 });
