@@ -13,7 +13,7 @@ import {
 import { resolveMcpConfigPath } from "@yappr/sdk/paths";
 import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
 import { bold, cyan, dim, green, red, yellow } from "./paint.js";
-import { LABEL, type ServicePaths } from "./service.js";
+import { LABEL, type ServicePaths, SYSTEMD_UNIT } from "./service.js";
 import { DEFAULT_OLLAMA_MODEL } from "./services/yappr/chat/provider.js";
 
 /** fail: yappr is broken here. warn: an optional part (mic, service, ollama…) is off. */
@@ -52,12 +52,14 @@ const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434";
 /** Importable module(s) proving each optional Python extra is installed (any match suffices). */
 const EXTRA_MODULES: Readonly<Record<string, readonly string[]>> = {
   mlx: ["mlx_audio"],
+  qwen3: ["qwen_tts"],
   pocket: ["pocket_tts"],
   parakeet: ["parakeet_mlx", "onnx_asr"],
 };
 
 export interface DoctorEnv {
   readonly platform: NodeJS.Platform;
+  readonly arch?: string;
   readonly paths: ServicePaths;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly which: (bin: string) => string | null;
@@ -77,6 +79,8 @@ export interface DoctorEnv {
   >;
   /** The agent's launchd state (`running`, `waiting`…), or null when it is not loaded. */
   readonly launchctlState: (target: string, label: string) => string | null;
+  /** The systemd user unit state (`active`, `inactive`, `failed`…), or null when unavailable. */
+  readonly systemdState?: (unit: string) => string | null;
   /** The models Ollama has pulled, or null when no Ollama answers. */
   readonly ollamaModels: (host: string) => Promise<readonly string[] | null>;
   readonly hasPythonModule: (venv: string, module: string) => boolean;
@@ -114,6 +118,7 @@ function isExecutableFile(path: string): boolean {
 export function doctorEnv(paths: ServicePaths): DoctorEnv {
   return {
     platform: process.platform,
+    arch: process.arch,
     paths,
     env: Bun.env,
     which: (bin) => Bun.which(bin),
@@ -140,6 +145,11 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
       const r = Bun.spawnSync(["launchctl", "print", `${target}/${label}`]);
       if (r.exitCode !== 0) return null;
       return r.stdout.toString().match(/^\s*state = (.+)$/m)?.[1] ?? "unknown";
+    },
+    systemdState: (unit) => {
+      const r = Bun.spawnSync(["systemctl", "--user", "is-active", unit]);
+      const state = r.stdout.toString().trim();
+      return state || null;
     },
     ollamaModels: async (host) => {
       try {
@@ -208,7 +218,7 @@ function localPort(url: string): number | null {
 const serverFix = (url: string, platform: NodeJS.Platform) =>
   localPort(url) === null
     ? "check YAPPR_SERVER_URL or [cli] server in config.toml"
-    : platform === "darwin"
+    : platform === "darwin" || platform === "linux"
       ? "yappr setup"
       : "yappr serve";
 
@@ -254,6 +264,8 @@ export function checks(env: DoctorEnv): readonly Check[] {
           env.env,
           cfg.ok ? cfg.value : { cli: {} },
           dotenv,
+          env.platform,
+          env.arch,
         );
         const missing = extras.filter((extra) => {
           const mods = EXTRA_MODULES[extra] ?? [];
@@ -310,7 +322,32 @@ export function checks(env: DoctorEnv): readonly Check[] {
     {
       id: "service",
       run: () => {
-        if (env.platform !== "darwin") return skip("macOS LaunchAgent only");
+        if (env.platform === "linux") {
+          if (!env.which("systemctl")) return skip("systemd not available");
+          if (!env.exists(env.paths.systemd)) {
+            return warn(
+              "systemd service not installed (run `yappr serve` or install service)",
+              "yappr service install",
+            );
+          }
+          const raw = env.readFile(env.paths.systemd);
+          const wd = raw.match(/^\s*WorkingDirectory=(.+)$/m)?.[1]?.trim();
+          if (wd && wd !== env.paths.repo) {
+            return fail(
+              `unit points to ${wd}, expected ${env.paths.repo}`,
+              "yappr service install",
+            );
+          }
+          const state = env.systemdState?.(SYSTEMD_UNIT) ?? null;
+          if (state !== "active") {
+            return fail(
+              `${SYSTEMD_UNIT} is ${state ?? "inactive"}`,
+              "yappr logs",
+            );
+          }
+          return ok(`${SYSTEMD_UNIT} active (${env.paths.systemd})`);
+        }
+        if (env.platform !== "darwin") return skip("macOS/Linux service only");
         if (!env.exists(env.paths.plist)) {
           return warn(
             "LaunchAgent not installed (run `yappr serve` or install service)",

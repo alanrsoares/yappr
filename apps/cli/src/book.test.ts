@@ -12,6 +12,8 @@ import {
   chunkText,
   ffmetadata,
   markdownBook,
+  polishPcm,
+  trimBounds,
   wavInfo,
   withoutGutenberg,
   withoutGutenbergText,
@@ -130,10 +132,15 @@ describe("chunkText", () => {
     ]);
   });
 
-  it("keeps an over-long sentence whole", () => {
+  it("splits an over-long sentence at clause or word boundaries", () => {
+    expect(chunkText("First clause; second clause, third bit. B.", 20)).toEqual(
+      ["First clause;", "second clause,", "third bit. B."],
+    );
     expect(chunkText("A very long sentence here. B.", 10)).toEqual([
-      "A very long sentence here.",
-      "B.",
+      "A very",
+      "long",
+      "sentence",
+      "here. B.",
     ]);
   });
 });
@@ -148,12 +155,43 @@ describe("bookSegments", () => {
       ],
     };
     expect(bookSegments(book, 2)).toEqual([
-      { text: "One", pause: 1.2, chapter: 0 },
-      { text: "A.", pause: 0.3, chapter: 0 },
-      { text: "B.", pause: 0.75, chapter: 0 },
-      { text: "C.", pause: 2, chapter: 0 },
-      { text: "D.", pause: 2, chapter: 1 },
+      { text: "One", pause: 1.4, chapter: 0 },
+      { text: "A.", pause: 0.5, chapter: 0 },
+      { text: "B.", pause: 0.95, chapter: 0 },
+      { text: "C.", pause: 2.2, chapter: 0 },
+      { text: "D.", pause: 2.2, chapter: 1 },
     ]);
+  });
+
+  it("uses a shorter pause after mid-sentence clause splits", () => {
+    const book: Book = {
+      title: "t",
+      chapters: [{ title: "", paragraphs: ["First clause; second clause."] }],
+    };
+    expect(bookSegments(book, 15)).toEqual([
+      { text: "First clause;", pause: 0.28, chapter: 0 },
+      { text: "second clause.", pause: 2.2, chapter: 0 },
+    ]);
+  });
+});
+
+describe("trimBounds and polishPcm", () => {
+  it("trims excess leading/trailing silence while keeping a 45ms margin", () => {
+    const rate = 1000; // 45ms = 45 samples
+    const pcm = new Int16Array(200);
+    for (let i = 80; i < 120; i++) pcm[i] = 4000;
+    expect(trimBounds(pcm, rate)).toEqual({ start: 35, end: 165 });
+  });
+
+  it("levels RMS toward target without clipping and fades edges to near zero", () => {
+    const rate = 1000;
+    const pcm = new Int16Array(200);
+    pcm.fill(1000);
+    const out = polishPcm(pcm, rate);
+    expect(out.length).toBe(200);
+    expect(Math.abs(out[0] ?? 0)).toBeLessThan(100);
+    expect(Math.abs(out[out.length - 1] ?? 0)).toBeLessThan(100);
+    expect(out[100]).toBeGreaterThan(2000);
   });
 });
 
@@ -240,8 +278,8 @@ describe("audiobook", () => {
       expect(
         probe.chapters.map((c: { tags: { title: string } }) => c.tags.title),
       ).toEqual(["One", "Two"]);
-      // 2 s of speech + 1.2 s and 2 s of pauses before chapter two.
-      expect(Number(probe.chapters[1].start_time)).toBeCloseTo(5.2, 1);
+      // 2 s of speech + 1.4 s and 2.2 s of pauses before chapter two.
+      expect(Number(probe.chapters[1].start_time)).toBeCloseTo(5.6, 1);
 
       said.length = 0;
       await audiobook({ ...opts, synthesize });

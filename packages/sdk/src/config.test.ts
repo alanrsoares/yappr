@@ -113,7 +113,6 @@ describe("parseDotEnv", () => {
 describe("requiredPythonExtras", () => {
   it.each([
     ["defaults", {}, { cli: {} }, {}, []],
-    ["qwen3 from config", {}, { cli: {}, ttsBackend: "qwen3" }, {}, ["mlx"]],
     [
       "ming + parakeet",
       {},
@@ -186,6 +185,16 @@ describe("requiredPythonExtras", () => {
     ],
   ])("%s", (_, env, file, dotenv, expected) => {
     expect(requiredPythonExtras(env, file, dotenv)).toEqual(expected);
+  });
+
+  it("picks mlx for qwen3 on Apple Silicon and qwen3 elsewhere", () => {
+    const cfg = { cli: {}, ttsBackend: "qwen3" };
+    expect(requiredPythonExtras({}, cfg, {}, "darwin", "arm64")).toEqual([
+      "mlx",
+    ]);
+    expect(requiredPythonExtras({}, cfg, {}, "linux", "x64")).toEqual([
+      "qwen3",
+    ]);
   });
 });
 
