@@ -706,7 +706,7 @@ export async function runBackendWizard(
       ? parseLocalHttpEndpoint(breezeUrl)
       : null;
   if (localBreeze) {
-    const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host ${localBreeze.host} --port ${localBreeze.port} --fast-all`;
+    const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host ${localBreeze.host} --port ${localBreeze.port} --fast-text-encoder --fast-backbone-decode --fast-depth-decoder --fast-codec`;
     p.note(
       `Start the Breeze server before \`yappr serve\`:\n\n${startCmd}`,
       installedLocalBreeze ? "Breeze server ready" : "Breeze server",

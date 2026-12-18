@@ -262,7 +262,12 @@ async function serve(paths: ServicePaths): Promise<number> {
           breeze.host,
           "--port",
           breeze.port,
-          "--fast-all",
+          // Keep decode/depth/codec/encoder acceleration without frozen prefill
+          // CUDA graphs, which fail on longer design/clone prompts (e.g. bucket 384).
+          "--fast-text-encoder",
+          "--fast-backbone-decode",
+          "--fast-depth-decoder",
+          "--fast-codec",
         ],
         {
           cwd: breezeDir,
