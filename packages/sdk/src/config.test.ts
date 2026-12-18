@@ -170,6 +170,20 @@ describe("requiredPythonExtras", () => {
       {},
       [],
     ],
+    [
+      "blank env breeze url overrides config and needs mlx",
+      { YAPPR_BREEZE_URL: "  " },
+      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
+      {},
+      ["mlx"],
+    ],
+    [
+      "blank dotenv breeze url overrides config and needs mlx",
+      {},
+      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
+      { YAPPR_BREEZE_URL: "" },
+      ["mlx"],
+    ],
   ])("%s", (_, env, file, dotenv, expected) => {
     expect(requiredPythonExtras(env, file, dotenv)).toEqual(expected);
   });

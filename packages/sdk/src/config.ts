@@ -190,10 +190,11 @@ export function requiredPythonExtras(
     dotenv.YAPPR_STT_BACKEND?.trim() ||
     file.sttBackend
   )?.toLowerCase();
-  const breezeUrl =
-    env.YAPPR_BREEZE_URL?.trim() ||
-    dotenv.YAPPR_BREEZE_URL?.trim() ||
-    file.breezeUrl;
+  const breezeUrl = (
+    env.YAPPR_BREEZE_URL ??
+    dotenv.YAPPR_BREEZE_URL ??
+    file.breezeUrl
+  )?.trim();
   const extras = new Set<string>();
   if (tts && BACKEND_EXTRA[tts] && !(tts === "breeze" && breezeUrl)) {
     extras.add(BACKEND_EXTRA[tts]);
