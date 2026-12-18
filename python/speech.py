@@ -5,13 +5,14 @@ module owns everything in between: respelling through the :mod:`narration`
 lexicon, Voice resolution, dropping the parameters an engine doesn't advertise
 in :class:`ports.TtsFeatures`, shaping non-streamed audio (trim, pace,
 loudness), and encoding the engine's samples once through :mod:`codec`. A new
-TTS route calls :func:`synthesize`, :func:`synthesize_stream` or
-:func:`dialogue` and stays thin.
+TTS route calls :func:`synthesize`, :func:`synthesize_with_alignment`,
+:func:`synthesize_stream` or :func:`dialogue` and stays thin.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from codec import OutputFormat, StreamEncoder, encode
@@ -116,6 +117,52 @@ def synthesize(
         narration=narration,
         design=design,
     ).and_then(lambda audio: _finish(audio, fmt, narration))
+
+
+@dataclass(frozen=True, slots=True)
+class Alignment:
+    """Per-character timings, in seconds from the start of the clip."""
+
+    characters: list[str]
+    starts: list[float]
+    ends: list[float]
+
+
+def estimate_alignment(text: str, seconds: float) -> Alignment:
+    """Spread ``text``'s characters evenly over a clip of ``seconds``.
+
+    shortcut: no engine reports timings, so pauses and slow words drift; upgrade
+    to forced alignment (e.g. Whisper word timestamps) when captions need it.
+    """
+    step = seconds / len(text) if text else 0.0
+    return Alignment(
+        characters=list(text),
+        starts=[round(i * step, 3) for i in range(len(text))],
+        ends=[round((i + 1) * step, 3) for i in range(len(text))],
+    )
+
+
+def synthesize_with_alignment(
+    engine: TtsEngine,
+    text: str,
+    *,
+    voice: str | None = None,
+    speed: float | None = None,
+    reference: VoiceReference | None = None,
+    fmt: OutputFormat,
+    narration: Narration = _PLAIN,
+) -> Result[tuple[bytes, Alignment], Exception]:
+    """:func:`synthesize`, plus an estimated :class:`Alignment` of ``text``
+    (the caller's spelling, not the respelled one) over the final clip."""
+
+    def finish(audio: Audio) -> Result[tuple[bytes, Alignment], Exception]:
+        leveled = narration.level(audio)
+        seconds = len(leveled.samples) / leveled.sample_rate
+        return encode(leveled, fmt).map(lambda data: (data, estimate_alignment(text, seconds)))
+
+    return _render(
+        engine, text, voice=voice, speed=speed, reference=reference, narration=narration
+    ).and_then(finish)
 
 
 def dialogue(

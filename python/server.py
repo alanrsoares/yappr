@@ -13,6 +13,7 @@ checks).
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import logging
 import os
@@ -470,6 +471,67 @@ async def elevenlabs_text_to_speech(
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
+    )
+
+
+class ElevenLabsAlignment(BaseModel):
+    """Per-character timings, in seconds. yappr estimates them by spreading the
+    characters evenly over the clip: no engine reports real timings."""
+
+    characters: list[str]
+    character_start_times_seconds: list[float]
+    character_end_times_seconds: list[float]
+
+
+class ElevenLabsTimestampsResponse(BaseModel):
+    """JSON body of ``POST /v1/text-to-speech/{voice_id}/with-timestamps``."""
+
+    audio_base64: str = Field(..., description="Audio in ``output_format``, base64-encoded.")
+    alignment: ElevenLabsAlignment = Field(..., description="Timings of the request text.")
+    normalized_alignment: ElevenLabsAlignment = Field(
+        ..., description="Same as ``alignment``: yappr speaks the text as given."
+    )
+
+
+@app.post(
+    "/v1/text-to-speech/{voice_id}/with-timestamps",
+    response_model=ElevenLabsTimestampsResponse,
+)
+async def elevenlabs_text_to_speech_with_timestamps(
+    request: Request,
+    voice_id: str,
+    body: ElevenLabsTtsRequest,
+    output_format: Annotated[str, _OUTPUT_FORMAT_QUERY] = DEFAULT_OUTPUT_FORMAT,
+) -> ElevenLabsTimestampsResponse:
+    """``POST /v1/text-to-speech/{voice_id}`` with character timings: same body,
+    voices, formats and errors, but the audio comes base64-encoded in JSON.
+
+    The timings are **estimates**: characters are spread evenly over the clip,
+    so they drift around pauses. Good enough for rough captions or highlighting.
+    """
+    fmt = _output_format(output_format)
+    engine = _tts(request)
+    speed = body.voice_settings.speed if body.voice_settings else None
+    voice, reference = _voice(request, voice_id)
+    result = speech.synthesize_with_alignment(
+        engine,
+        body.text,
+        voice=voice,
+        speed=speed,
+        reference=reference,
+        fmt=fmt,
+        narration=_narration(request),
+    )
+    data, timings = result.match(ok=lambda r: r, err=_raise_internal_server_error)
+    alignment = ElevenLabsAlignment(
+        characters=timings.characters,
+        character_start_times_seconds=timings.starts,
+        character_end_times_seconds=timings.ends,
+    )
+    return ElevenLabsTimestampsResponse(
+        audio_base64=base64.b64encode(data).decode("ascii"),
+        alignment=alignment,
+        normalized_alignment=alignment,
     )
 
 

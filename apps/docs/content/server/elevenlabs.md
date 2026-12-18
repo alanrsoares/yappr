@@ -17,6 +17,7 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | :----- | :-------------------------------------- | :----------------------------------- |
 | `POST` | `/v1/text-to-speech/{voice_id}`         | Render the whole clip, then respond. |
 | `POST` | `/v1/text-to-speech/{voice_id}/stream`  | Send audio as the engine renders it. |
+| `POST` | `/v1/text-to-speech/{voice_id}/with-timestamps` | Audio plus estimated character timings. |
 | `POST` | `/v1/text-to-dialogue`                  | Several voices in one clip.          |
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
 | `POST` | `/v1/speech-to-text`                    | Transcribe an audio upload.          |
@@ -73,6 +74,28 @@ curl -sN 'http://127.0.0.1:8000/v1/text-to-speech/af_sky/stream?output_format=pc
 ```
 
 (`play` comes with `sox`.)
+
+## Timestamps
+
+`POST /v1/text-to-speech/{voice_id}/with-timestamps` takes the same body,
+voices and formats, and returns the audio base64-encoded in JSON with a timing
+for each character:
+
+```json
+{
+  "audio_base64": "…",
+  "alignment": {
+    "characters": ["H", "i"],
+    "character_start_times_seconds": [0.0, 0.21],
+    "character_end_times_seconds": [0.21, 0.42]
+  },
+  "normalized_alignment": { "…": "same as alignment" }
+}
+```
+
+The timings are estimates. No engine reports real timings, so the characters
+are spread evenly over the clip and drift around pauses. They suit rough
+captions or highlighting, not lip sync.
 
 ## Text to dialogue
 
