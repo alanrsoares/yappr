@@ -131,22 +131,30 @@ about real time. Streaming yields one piece for each fragment of about 24
 words. It has no speed control. Write numbers out as words. Set
 `YAPPR_MING_LANG` to `zh`, `de`, `es`, `fr`, `ko` or `ja` for other languages.
 
-`YAPPR_TTS_BACKEND=breeze` uses Breeze TTS 2 (3.5B, English and Chinese,
-Apple Silicon, through the `mlx` extra). **The weights are for research and
-non-commercial use only.** It has no preset speakers: each voice is a design
-instruction in `breeze_voices` (`narrator` is the default, then `aria`, `sage`
-and `max`). The first request for a voice designs a seeded anchor clip (about 25 s),
+`YAPPR_TTS_BACKEND=breeze` uses Breeze TTS 2 (3.5B, English and Chinese).
+**The weights are for research and non-commercial use only.** On Apple Silicon
+it runs in-process through the `mlx` extra; on Linux/CUDA (or to target a
+remote GPU), run the upstream PyTorch streaming server from
+`breezeblue-ai/breeze-tts` (`python -m breeze_infer.api BreezeBlue/breeze-tts-2
+--host 127.0.0.1 --port 7860 --fast-all`, or its Docker image with
+`FLASH_ATTN_CUDA_ARCHS=120` for RTX 5090 / Blackwell) and set `breeze_url` /
+`YAPPR_BREEZE_URL`.
+
+It has no preset speakers: each voice is a design instruction in `breeze_voices`
+(`narrator` is the default, then `aria`, `sage` and `max`). The first request
+for a voice designs a seeded anchor clip (about 25 s on Apple Silicon),
 and every later line clones that clip, so the voice holds across requests.
 Anchors live in memory, at most 32: a restart or an eviction designs the
 voice again, with the same seed. A `design` field on `/synthesize` describes a one-off voice the same
 way, and a `reference` clip clones a speaker instead. Inline events such as
 `(laugh)` and `(sigh)` work in the text. It has no speed control. Output is
-24 kHz. The default bf16 checkpoint (7.6 GB) renders at about 2x real time on
-an M-series Mac; `YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit`
+24 kHz. On an M-series Mac, the default bf16 checkpoint (7.6 GB) renders at about 2x real time;
+`YAPPR_BREEZE_MODEL=mlx-community/Breeze-TTS-2-mlx-8bit`
 (4.6 GB) or `…-4bit` (3 GB) trade quality for speed and memory.
 
 ```toml
 tts_backend = "breeze"
+# breeze_url = "http://127.0.0.1:7860"  # Linux/CUDA or remote breeze_infer.api
 
 [breeze_voices]  # replaces the whole default table; the first entry is the default
 host = "A calm, friendly woman in her thirties with a clear, warm podcast voice."

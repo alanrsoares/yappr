@@ -134,6 +134,18 @@
       "title": "Breeze Model",
       "type": "string"
     },
+    "breeze_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Breeze Url"
+    },
     "breeze_voices": {
       "additionalProperties": {
         "type": "string"
