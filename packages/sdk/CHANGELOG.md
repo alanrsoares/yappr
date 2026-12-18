@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.4.0...sdk-v0.5.0) (2026-12-18)
+
+
+### Features
+
+* Qwen3 PyTorch/CUDA runtime and guided backend setup wizard ([#61](https://github.com/alanrsoares/yappr/issues/61)) ([23c450c](https://github.com/alanrsoares/yappr/commit/23c450c2644a66d8753807d884b6d990d65daf01))
+
 ## [0.4.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.3.0...sdk-v0.4.0) (2026-12-18)
 
 
