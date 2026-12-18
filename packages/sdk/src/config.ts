@@ -41,48 +41,8 @@ export function cliJsonSchema() {
   return schema;
 }
 
-/** Plex audiobook library target from the `[plex]` table. */
-export const PlexConfigSchema = z
-  .object({
-    ssh: z
-      .string()
-      .min(1)
-      .describe(
-        "SSH target for the Plex host (e.g. 'alan@nas.local' or an ~/.ssh/config alias).",
-      ),
-    library_path: z
-      .string()
-      .min(1)
-      .describe("Remote audiobook library root path on the Plex host."),
-    url: ServerUrlSchema.describe(
-      "Plex server URL for triggering library scans (e.g. 'http://nas.local:32400').",
-    ),
-    section_id: z
-      .union([z.string().min(1), z.number().int().positive()])
-      .transform(String)
-      .describe("Plex library section ID to refresh after upload."),
-    token: z
-      .string()
-      .min(1)
-      .describe(
-        "Plex X-Plex-Token (optional; YAPPR_PLEX_TOKEN or PLEX_TOKEN env var overrides it).",
-      ),
-  })
-  .partial()
-  .strict();
-export type PlexConfig = z.infer<typeof PlexConfigSchema>;
-
-/** JSON Schema of the `[plex]` table, for config.schema.json. */
-export function plexJsonSchema() {
-  const { $schema: _, ...schema } = z.toJSONSchema(PlexConfigSchema, {
-    io: "input",
-  });
-  return schema;
-}
-
 const ConfigFileSchema = z.object({
   cli: CliConfigSchema.default({}),
-  plex: PlexConfigSchema.optional(),
   // The server's key, shared so a CLI on the same machine can send it.
   api_key: z.string().optional(),
   host: z.string().optional(),
@@ -91,10 +51,9 @@ const ConfigFileSchema = z.object({
   breeze_url: z.string().optional(),
 });
 
-/** What the CLI reads from `config.toml`: its `[cli]` table, optional `[plex]` table, and shared server keys. */
+/** What the CLI reads from `config.toml`: its `[cli]` table and shared server keys. */
 export interface ConfigFile {
   cli: CliConfig;
-  plex?: PlexConfig;
   apiKey?: string;
   host?: string;
   ttsBackend?: string;
@@ -125,7 +84,6 @@ export const loadConfig = (
       const breezeUrl = parsed.data.breeze_url?.trim();
       return {
         cli: parsed.data.cli,
-        ...(parsed.data.plex ? { plex: parsed.data.plex } : {}),
         ...(apiKey ? { apiKey } : {}),
         ...(host ? { host } : {}),
         ...(ttsBackend ? { ttsBackend } : {}),
@@ -162,16 +120,6 @@ export const resolveApiKey = (
   env: string | undefined,
   file: ConfigFile,
 ): string | undefined => env?.trim() || file.apiKey;
-
-/** Plex token: `YAPPR_PLEX_TOKEN`, then `PLEX_TOKEN`, then `[plex] token` in `config.toml`. */
-export const resolvePlexToken = (
-  env: Readonly<Record<string, string | undefined>>,
-  plex?: PlexConfig,
-): string | undefined =>
-  env.YAPPR_PLEX_TOKEN?.trim() ||
-  env.PLEX_TOKEN?.trim() ||
-  plex?.token?.trim() ||
-  undefined;
 
 const BACKEND_EXTRA: Readonly<Record<string, string>> = {
   qwen3: "mlx",

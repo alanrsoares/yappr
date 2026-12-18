@@ -215,46 +215,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "plex": {
-      "type": "object",
-      "properties": {
-        "ssh": {
-          "type": "string",
-          "minLength": 1,
-          "description": "SSH target for the Plex host (e.g. 'alan@nas.local' or an ~/.ssh/config alias)."
-        },
-        "library_path": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Remote audiobook library root path on the Plex host."
-        },
-        "url": {
-          "type": "string",
-          "format": "uri",
-          "description": "Plex server URL for triggering library scans (e.g. 'http://nas.local:32400')."
-        },
-        "section_id": {
-          "description": "Plex library section ID to refresh after upload.",
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991
-            }
-          ]
-        },
-        "token": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Plex X-Plex-Token (optional; YAPPR_PLEX_TOKEN or PLEX_TOKEN env var overrides it)."
-        }
-      },
-      "additionalProperties": false
     }
   }
 }
