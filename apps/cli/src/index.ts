@@ -157,29 +157,50 @@ interface LogsFlags {
 
 /**
  * Run the Python server from the repo this file lives in. The server gets its own
- * process group, so a terminal signal reaches it once (forwarded here) and it shuts down gracefully.
+ * process group, so a terminal signal reaches the group once (forwarded here) and
+ * it shuts down gracefully; a second SIGINT force-kills the group.
  */
 async function serve(paths: ServicePaths): Promise<number> {
-  const hasVenv = existsSync(path.join(paths.repo, "python", ".venv"));
-  const server = Bun.spawn(
-    [
-      "uv",
-      "--project",
-      "python",
-      "run",
-      ...(hasVenv ? ["--no-sync"] : []),
-      "python",
-      "python/server.py",
-    ],
-    {
-      cwd: paths.repo,
-      stdio: ["inherit", "inherit", "inherit"],
-      detached: true,
-    },
-  );
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-    process.on(sig, () => server.kill(sig));
-  return server.exited;
+  const venvPython = path.join(paths.repo, "python", ".venv", "bin", "python");
+  const cmd = existsSync(venvPython)
+    ? [venvPython, "python/server.py"]
+    : ["uv", "--project", "python", "run", "python", "python/server.py"];
+  const server = Bun.spawn(cmd, {
+    cwd: paths.repo,
+    stdio: ["inherit", "inherit", "inherit"],
+    detached: true,
+  });
+
+  const signalGroup = (sig: NodeJS.Signals) => {
+    try {
+      process.kill(-server.pid, sig);
+    } catch {
+      server.kill(sig);
+    }
+  };
+
+  let interrupted = false;
+  const onSigint = () => {
+    if (interrupted) {
+      signalGroup("SIGKILL");
+      return;
+    }
+    interrupted = true;
+    signalGroup("SIGINT");
+  };
+  const onTerm = () => signalGroup("SIGTERM");
+  const onHup = () => signalGroup("SIGHUP");
+
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onTerm);
+  process.on("SIGHUP", onHup);
+  try {
+    return await server.exited;
+  } finally {
+    process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onTerm);
+    process.off("SIGHUP", onHup);
+  }
 }
 
 const runDoctor = (paths: ServicePaths) => runChecks(checks(doctorEnv(paths)));
