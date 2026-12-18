@@ -238,7 +238,13 @@ export function uninstallLinuxService(
     return 1;
   }
   rmSync(paths.systemd, { force: true });
-  systemctl(["daemon-reload"]);
+  const reload = systemctl(["daemon-reload"]);
+  if (reload.exitCode !== 0) {
+    console.error(
+      `Error: systemctl daemon-reload failed (exit ${reload.exitCode}): ${reload.stderr.trim() || "unknown error"}`,
+    );
+    return 1;
+  }
   console.log("yappr service removed.");
   return 0;
 }

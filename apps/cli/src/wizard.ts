@@ -498,6 +498,8 @@ export async function runBackendWizard(
         return false;
       }
       sttDevice = dev;
+    } else {
+      sttDevice = "cpu";
     }
   }
 
@@ -523,7 +525,8 @@ export async function runBackendWizard(
   p.log.success(`Saved backend settings to ${cfgPath}`);
 
   if (ttsChoice === "breeze" && breezeUrl && isLocalhostUrl(breezeUrl)) {
-    const port = new URL(breezeUrl).port || "7860";
+    const parsed = new URL(breezeUrl);
+    const port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
     const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host 127.0.0.1 --port ${port} --fast-all`;
     p.note(
       `Start the Breeze server before \`yappr serve\`:\n\n${startCmd}`,

@@ -207,7 +207,7 @@ async function resolveBreezeAutoStart(
     return {
       url: breezeUrl,
       host: parsed.hostname,
-      port: parsed.port || "7860",
+      port: parsed.port || (parsed.protocol === "https:" ? "443" : "80"),
     };
   } catch {
     return null;
@@ -221,21 +221,24 @@ async function resolveBreezeAutoStart(
  */
 async function serve(paths: ServicePaths): Promise<number> {
   const children: ReturnType<typeof Bun.spawn>[] = [];
-  let interrupted = false;
+  const shutdown = new AbortController();
+  let shutdownExit = 0;
 
   const signalAll = (sig: NodeJS.Signals) => {
     for (const child of children) signalProcessGroup(child, sig);
   };
-  const onSigint = () => {
-    if (interrupted) {
-      signalAll("SIGKILL");
+  const requestShutdown = (sig: NodeJS.Signals, code: number) => {
+    if (shutdown.signal.aborted) {
+      if (sig === "SIGINT") signalAll("SIGKILL");
       return;
     }
-    interrupted = true;
-    signalAll("SIGINT");
+    shutdownExit = code;
+    shutdown.abort();
+    signalAll(sig);
   };
-  const onTerm = () => signalAll("SIGTERM");
-  const onHup = () => signalAll("SIGHUP");
+  const onSigint = () => requestShutdown("SIGINT", 130);
+  const onTerm = () => requestShutdown("SIGTERM", 143);
+  const onHup = () => requestShutdown("SIGHUP", 129);
 
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onTerm);
@@ -243,13 +246,19 @@ async function serve(paths: ServicePaths): Promise<number> {
 
   try {
     const breeze = await resolveBreezeAutoStart(paths.repo);
+    if (shutdown.signal.aborted) return shutdownExit;
     const breezeDir = path.join(userHomeDir(), ".yappr", "breeze-tts");
     const breezePython = path.join(breezeDir, ".venv", "bin", "python");
+    const preflightSignal = AbortSignal.any([
+      shutdown.signal,
+      AbortSignal.timeout(5_000),
+    ]);
     if (
       breeze &&
       existsSync(breezePython) &&
-      !(await isHttpHealthy(breeze.url))
+      !(await isHttpHealthy(breeze.url, preflightSignal))
     ) {
+      if (shutdown.signal.aborted) return shutdownExit;
       step("breeze", `starting local Breeze server on ${breeze.url}`);
       const breezeProc = Bun.spawn(
         [
@@ -277,16 +286,20 @@ async function serve(paths: ServicePaths): Promise<number> {
       });
 
       const ready = await waitUntilHealthy(async (signal) => {
-        if (interrupted || breezeExited) return true;
-        return isHttpHealthy(breeze.url, signal);
+        if (shutdown.signal.aborted || breezeExited) return true;
+        return isHttpHealthy(
+          breeze.url,
+          AbortSignal.any([shutdown.signal, signal]),
+        );
       }, 180_000);
-      if (interrupted) return 130;
+      if (shutdown.signal.aborted) return shutdownExit;
       if (!ready || breezeExited) {
         console.error(`Breeze server did not become healthy at ${breeze.url}.`);
         return 1;
       }
     }
 
+    if (shutdown.signal.aborted) return shutdownExit;
     const venvPython = path.join(
       paths.repo,
       "python",

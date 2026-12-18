@@ -25,6 +25,7 @@ import logging
 import platform
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -168,7 +169,16 @@ class _TorchQwen3Model:
         return speakers
 
     def _voice_clone_prompt(self, ref_audio: Any, ref_text: str | None) -> Any:
-        key = (ref_audio if isinstance(ref_audio, str) else id(ref_audio), ref_text)
+        audio_key: Any
+        if isinstance(ref_audio, str):
+            try:
+                st = Path(ref_audio).stat()
+                audio_key = (ref_audio, st.st_mtime_ns, st.st_size)
+            except OSError:
+                audio_key = ref_audio
+        else:
+            audio_key = id(ref_audio)
+        key = (audio_key, ref_text)
         if key not in self._prompts:
             if len(self._prompts) >= _MAX_CLONE_PROMPTS:
                 del self._prompts[next(iter(self._prompts))]
