@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlparse
@@ -50,6 +51,9 @@ _DEFAULT_SAMPLE_RATE = 24_000
 _HEALTH_TIMEOUT_S = 10
 _GENERATE_TIMEOUT_S = (10, 300)
 _HTTP_CHUNK_BYTES = 4096
+_HTTP_BUSY_STATUS = 409
+_BUSY_RETRIES = 5
+_BUSY_BACKOFF_S = 0.05
 
 
 class _BreezeRuntime(Protocol):
@@ -218,29 +222,44 @@ class _HttpBreeze:
     def _post(
         self, data: dict[str, str], files: dict[str, tuple[str, bytes, str]] | None
     ) -> Iterator[Audio]:
-        with (
-            self._lock,
-            self._session.post(
-                f"{self._base_url}/v1/audio/speech",
-                data=data,
-                files=files,
-                stream=True,
-                timeout=_GENERATE_TIMEOUT_S,
-            ) as resp,
-        ):
-            resp.raise_for_status()
-            sample_rate = int(resp.headers.get("X-Sample-Rate", self._sample_rate))
-            self._sample_rate = sample_rate
-            carry = b""
-            for raw in resp.iter_content(chunk_size=_HTTP_CHUNK_BYTES):
-                if not raw:
-                    continue
-                buf = carry + raw
-                even = len(buf) & ~1
-                carry = buf[even:]
-                if even:
-                    samples = np.frombuffer(buf[:even], dtype="<i2").astype(np.float32) / 32768.0
-                    yield Audio(samples=samples, sample_rate=sample_rate)
+        with self._lock:
+            for attempt in range(_BUSY_RETRIES + 1):
+                with self._session.post(
+                    f"{self._base_url}/v1/audio/speech",
+                    data=data,
+                    files=files,
+                    stream=True,
+                    timeout=_GENERATE_TIMEOUT_S,
+                ) as resp:
+                    if (
+                        getattr(resp, "status_code", None) != _HTTP_BUSY_STATUS
+                        or attempt == _BUSY_RETRIES
+                    ):
+                        resp.raise_for_status()
+                        sample_rate = int(resp.headers.get("X-Sample-Rate", self._sample_rate))
+                        self._sample_rate = sample_rate
+                        carry = b""
+                        for raw in resp.iter_content(chunk_size=_HTTP_CHUNK_BYTES):
+                            if not raw:
+                                continue
+                            buf = carry + raw
+                            even = len(buf) & ~1
+                            carry = buf[even:]
+                            if even:
+                                samples = (
+                                    np.frombuffer(buf[:even], dtype="<i2").astype(np.float32)
+                                    / 32768.0
+                                )
+                                yield Audio(samples=samples, sample_rate=sample_rate)
+                        return
+                delay = _BUSY_BACKOFF_S * (2**attempt)
+                _log.debug(
+                    "Breeze upstream busy (409), retrying in %.2fs (%d/%d)",
+                    delay,
+                    attempt + 1,
+                    _BUSY_RETRIES,
+                )
+                time.sleep(delay)
 
 
 def _ref_upload(ref_audio: str | Audio) -> tuple[str, bytes, str]:

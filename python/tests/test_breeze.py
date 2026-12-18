@@ -119,11 +119,13 @@ class _FakeHttpResponse:
     def __init__(
         self,
         *,
+        status_code: int = 200,
         json_body: dict[str, Any] | None = None,
         chunks: list[bytes] | None = None,
         headers: dict[str, str] | None = None,
         error: Exception | None = None,
     ) -> None:
+        self.status_code = status_code
         self._json_body = json_body or {}
         self._chunks = chunks or []
         self.headers = headers or {}
@@ -231,3 +233,52 @@ def test_http_error_is_err() -> None:
     result = engine.synthesize("x", voice="narrator")
     assert isinstance(result, Err)
     assert "503 unavailable" in str(result.error)
+
+
+def test_http_retries_transient_409_before_yielding_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("adapters.breeze_engine.time.sleep", sleeps.append)
+    pcm = np.array([16384, -16384], dtype="<i2").tobytes()
+    responses = iter(
+        [
+            _FakeHttpResponse(chunks=[pcm], headers={"X-Sample-Rate": "24000"}),
+            _FakeHttpResponse(status_code=409, error=RuntimeError("409 busy")),
+            _FakeHttpResponse(status_code=409, error=RuntimeError("409 busy")),
+            _FakeHttpResponse(chunks=[pcm], headers={"X-Sample-Rate": "24000"}),
+        ]
+    )
+
+    class _QueueSession:
+        def __init__(self) -> None:
+            self.posts = 0
+
+        def post(self, _url: str, **_kwargs: Any) -> _FakeHttpResponse:
+            self.posts += 1
+            return next(responses)
+
+    session = _QueueSession()
+    engine = BreezeTtsEngine(_HttpBreeze("http://gpu:7860", session), VOICES)
+    result = engine.synthesize("hello", voice="narrator")
+    assert isinstance(result, Ok)
+    assert session.posts == 4
+    assert len(sleeps) == 2
+
+
+def test_http_gives_up_after_bounded_409_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("adapters.breeze_engine.time.sleep", lambda _s: None)
+    monkeypatch.setattr("adapters.breeze_engine._BUSY_RETRIES", 2)
+
+    class _AlwaysBusySession:
+        def __init__(self) -> None:
+            self.posts = 0
+
+        def post(self, _url: str, **_kwargs: Any) -> _FakeHttpResponse:
+            self.posts += 1
+            return _FakeHttpResponse(status_code=409, error=RuntimeError("409 busy"))
+
+    session = _AlwaysBusySession()
+    engine = BreezeTtsEngine(_HttpBreeze("http://gpu:7860", session), VOICES)
+    result = engine.synthesize("hello", voice="narrator")
+    assert isinstance(result, Err)
+    assert "409 busy" in str(result.error)
+    assert session.posts == 3
