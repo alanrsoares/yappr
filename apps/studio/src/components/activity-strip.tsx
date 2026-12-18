@@ -69,7 +69,11 @@ export const ActivityStrip: FC<ActivityStripProps> = ({
       ? lastJob.phase === "error"
         ? `${lastJob.label} failed: ${lastJob.detail ?? `HTTP ${lastJob.status ?? 500}`}`
         : `Last: ${lastJob.label}`
-      : "Realtime telemetry connected — waiting for inference activity";
+      : sseStatus === "live"
+        ? "Realtime telemetry connected — waiting for inference activity"
+        : sseStatus === "reconnecting"
+          ? "Reconnecting to realtime telemetry stream…"
+          : "Telemetry stream offline — restart yappr studio to enable SSE";
 
   // Animated 6-LED scanner index derived from elapsed time
   const activeStep = isBusy ? Math.floor(liveElapsedMs / 140) % 6 : -1;
