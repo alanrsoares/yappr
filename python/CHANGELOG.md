@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/alanrsoares/yappr/compare/server-v0.7.0...server-v0.8.0) (2026-12-18)
+
+
+### Features
+
+* **python:** add Breeze HTTP runtime ([#59](https://github.com/alanrsoares/yappr/issues/59)) ([9108bf3](https://github.com/alanrsoares/yappr/commit/9108bf3174216703be80d29d53986fd4b9992a7f))
+
 ## [0.7.0](https://github.com/alanrsoares/yappr/compare/server-v0.6.0...server-v0.7.0) (2026-12-18)
 
 
