@@ -22,7 +22,7 @@ import time
 import warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 from weakref import WeakKeyDictionary
 
 import uvicorn
@@ -670,27 +670,85 @@ async def elevenlabs_text_to_dialogue(
     )
 
 
-@app.get("/v1/voices")
-def get_elevenlabs_voices(request: Request) -> Response:
-    """List voices in the ElevenLabs shape:
-    ``{"voices": [{"voice_id": "<id>", "name": "<label or id>"}, …]}``.
-    Cloned voices (``POST /v1/voices/add``) follow the engine's own, but only
-    when the engine can clone."""
+class ElevenLabsVoice(BaseModel):
+    """Voice entry returned by ``GET /v1/voices``."""
+
+    voice_id: str = Field(..., description="Voice id accepted by TTS and dialogue routes.")
+    name: str = Field(..., description="Display name of the voice.")
+    source: Literal["engine", "cloned"] = Field(
+        ..., description="``engine`` for built-in voices, ``cloned`` for saved voices."
+    )
+    transcript: str | None = Field(
+        default=None, description="Reference clip transcript (saved voices only)."
+    )
+    design: str | None = Field(
+        default=None, description="Originating voice design prompt (frozen design voices only)."
+    )
+
+
+class ElevenLabsVoicesResponse(BaseModel):
+    """JSON body for ``GET /v1/voices``."""
+
+    voices: list[ElevenLabsVoice]
+
+
+class AddVoiceResponse(BaseModel):
+    """JSON body for ``POST /v1/voices/add``."""
+
+    voice_id: str
+    requires_verification: bool
+
+
+class DeleteVoiceResponse(BaseModel):
+    """JSON body for ``DELETE /v1/voices/{voice_id}``."""
+
+    status: str
+
+
+@app.get(
+    "/v1/voices",
+    response_model=ElevenLabsVoicesResponse,
+    response_model_exclude_none=True,
+)
+def get_elevenlabs_voices(
+    request: Request,
+    all_voices: Annotated[
+        bool,
+        Query(
+            alias="all",
+            description="Include saved voices even when the active TTS engine cannot clone.",
+        ),
+    ] = False,
+) -> ElevenLabsVoicesResponse:
+    """List voices in the ElevenLabs shape plus optional studio metadata:
+    ``{"voices": [{"voice_id", "name", "source", "transcript"?, "design"?}, …]}``.
+    Cloned voices (``POST /v1/voices/add``) follow the engine's own when the
+    engine can clone or when ``?all=1`` is passed."""
     engine = _tts(request)
     store: VoiceStore = request.app.state.voices
-    cloned = store.list() if engine.features.cloning else []
+    cloned = store.list() if (all_voices or engine.features.cloning) else []
     return engine.voices().match(
-        ok=lambda voices: JSONResponse(
-            content={
-                "voices": [{"voice_id": v.id, "name": v.label or v.id} for v in voices]
-                + [{"voice_id": v.id, "name": v.name} for v in cloned]
-            },
+        ok=lambda voices: ElevenLabsVoicesResponse(
+            voices=[
+                ElevenLabsVoice(voice_id=v.id, name=v.label or v.id, source="engine")
+                for v in voices
+            ]
+            + [
+                ElevenLabsVoice(
+                    voice_id=v.id,
+                    name=v.name,
+                    source="cloned",
+                    transcript=v.reference.transcript,
+                    design=v.design,
+                )
+                for v in cloned
+            ]
         ),
         err=_raise_internal_server_error,
     )
 
 
-@app.post("/v1/voices/add")
+@app.post("/v1/voices/add", response_model=AddVoiceResponse)
 async def elevenlabs_add_voice(
     request: Request,
     name: Annotated[str, Form(min_length=1, description="Display name of the voice.")],
@@ -703,36 +761,72 @@ async def elevenlabs_add_voice(
             ),
         ),
     ],
-) -> JSONResponse:
+    transcript: Annotated[
+        str | None,
+        Form(
+            description=(
+                "Optional transcript of the reference clip. When non-empty, skips STT "
+                "and saves this transcript directly."
+            ),
+        ),
+    ] = None,
+    design: Annotated[
+        str | None,
+        Form(description="Optional originating voice design prompt persisted alongside the voice."),
+    ] = None,
+) -> AddVoiceResponse:
     """ElevenLabs-compatible instant voice cloning. Other form fields
     (``description``, ``labels``, ``remove_background_noise``) are ignored.
 
-    The first sample is transcribed with the active STT engine and saved with
-    its transcript under ``voices_dir``. Use the returned ``voice_id`` on the
-    text-to-speech and dialogue routes.
+    When ``transcript`` is omitted, the first sample is transcribed with the
+    active STT engine; otherwise the provided transcript is saved directly.
+    Use the returned ``voice_id`` on the text-to-speech and dialogue routes.
 
     **Response:** JSON ``{voice_id, requires_verification: false}``. 422 when
     the engine can't clone, or the sample is unreadable or has no speech; 503
-    when TTS or STT isn't loaded; 500 when transcription or saving fails.
+    when TTS isn't loaded (or STT isn't loaded and ``transcript`` was omitted);
+    500 when transcription or saving fails.
     """
     if not _tts(request).features.cloning:
         raise HTTPException(status_code=422, detail="The active TTS engine can't clone voices.")
-    stt = _stt(request)
+    provided_transcript = transcript.strip() if transcript else ""
+    stt = None if provided_transcript else _stt(request)
     store: VoiceStore = request.app.state.voices
     upload = files[0]
     audio = await upload.read()
     decoded = decode_sample(audio)
     if isinstance(decoded, Err):
         _raise_add_voice_error(decoded.error)
-    transcription = await stt.transcribe(audio, filename=upload.filename)
-    return transcription.and_then(lambda t: store.add(name, decoded.value, t.text)).match(
-        ok=lambda v: JSONResponse(content={"voice_id": v.id, "requires_verification": False}),
+    if provided_transcript:
+        saved = store.add(name, decoded.value, provided_transcript, design=design)
+    else:
+        assert stt is not None
+        transcription = await stt.transcribe(audio, filename=upload.filename)
+        saved = transcription.and_then(
+            lambda t: store.add(name, decoded.value, t.text, design=design)
+        )
+    return saved.match(
+        ok=lambda v: AddVoiceResponse(voice_id=v.id, requires_verification=False),
         err=_raise_add_voice_error,
     )
 
 
-@app.delete("/v1/voices/{voice_id}")
-def elevenlabs_delete_voice(request: Request, voice_id: str) -> JSONResponse:
+@app.get(
+    "/v1/voices/{voice_id}/sample",
+    response_class=Response,
+    responses={200: {"content": {"audio/wav": {}}, "description": "Reference WAV sample."}},
+)
+def elevenlabs_voice_sample(request: Request, voice_id: str) -> Response:
+    """Return the saved ``reference.wav`` for a cloned voice (404 if absent)."""
+    store: VoiceStore = request.app.state.voices
+    sample_path = store.sample_path(voice_id)
+    if sample_path is None:
+        raise HTTPException(status_code=404, detail="Voice sample not found.")
+    return Response(content=sample_path.read_bytes(), media_type="audio/wav")
+
+
+@app.delete("/v1/voices/{voice_id}", response_model=DeleteVoiceResponse)
+def elevenlabs_delete_voice(request: Request, voice_id: str) -> DeleteVoiceResponse:
     """Delete a voice added with ``POST /v1/voices/add``.
 
     **Response:** JSON ``{"status": "ok"}``. 404 when no added voice has this
@@ -742,7 +836,7 @@ def elevenlabs_delete_voice(request: Request, voice_id: str) -> JSONResponse:
     removed = store.remove(voice_id).match(ok=lambda found: found, err=_raise_internal_server_error)
     if not removed:
         raise HTTPException(status_code=404, detail="Voice not found.")
-    return JSONResponse(content={"status": "ok"})
+    return DeleteVoiceResponse(status="ok")
 
 
 def _raise_add_voice_error(exc: Exception) -> NoReturn:

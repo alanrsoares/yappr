@@ -13,16 +13,14 @@ import re
 import secrets
 import shutil
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
 from ports import VoiceReference
 from result import Err, Ok, Result
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 # Ids are made here; anything else (e.g. "../x" from a URL path) is never a stored voice.
 _ID = re.compile(r"[0-9a-f]{20}")
@@ -45,6 +43,7 @@ class ClonedVoice:
     id: str
     name: str
     reference: VoiceReference
+    design: str | None = None
 
 
 def decode_sample(audio: bytes) -> Result[Sample, Exception]:
@@ -65,7 +64,14 @@ class VoiceStore:
     def __init__(self, root: Path) -> None:
         self._root = root
 
-    def add(self, name: str, sample: Sample, transcript: str) -> Result[ClonedVoice, Exception]:
+    def add(
+        self,
+        name: str,
+        sample: Sample,
+        transcript: str,
+        *,
+        design: str | None = None,
+    ) -> Result[ClonedVoice, Exception]:
         if not transcript.strip():
             return Err(InvalidSampleError("No speech found in the audio sample."))
         voice_id = secrets.token_hex(10)
@@ -73,7 +79,9 @@ class VoiceStore:
         try:
             folder.mkdir(parents=True)
             sf.write(folder / "reference.wav", sample.samples, sample.sample_rate, "PCM_16")
-            meta = {"name": name, "transcript": transcript.strip()}
+            meta: dict[str, str] = {"name": name, "transcript": transcript.strip()}
+            if design and design.strip():
+                meta["design"] = design.strip()
             (folder / "voice.json").write_text(json.dumps(meta))
         except OSError as exc:
             return Err(exc)
@@ -89,8 +97,18 @@ class VoiceStore:
             name, transcript = str(meta["name"]), str(meta["transcript"])
         except (OSError, ValueError, KeyError, TypeError):
             return None
+        raw_design = meta.get("design")
+        design = raw_design.strip() if isinstance(raw_design, str) and raw_design.strip() else None
         reference = VoiceReference(audio_path=str(folder / "reference.wav"), transcript=transcript)
-        return ClonedVoice(id=voice_id, name=name, reference=reference)
+        return ClonedVoice(id=voice_id, name=name, reference=reference, design=design)
+
+    def sample_path(self, voice_id: str) -> Path | None:
+        """Path to a saved voice's reference WAV, or ``None`` if absent."""
+        voice = self.get(voice_id)
+        if voice is None:
+            return None
+        path = Path(voice.reference.audio_path)
+        return path if path.is_file() else None
 
     def remove(self, voice_id: str) -> Result[bool, Exception]:
         """Delete a saved voice. ``Ok(False)`` when no voice has this id."""

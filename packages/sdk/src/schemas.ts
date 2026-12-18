@@ -51,7 +51,12 @@ export const HealthResponseSchema = z.object({
   tts_backend: z.string().nullish(),
   stt_backend: z.string().nullish(),
   tts_features: z
-    .object({ cloning: z.boolean(), design: z.boolean().default(false) })
+    .object({
+      cloning: z.boolean(),
+      speed: z.boolean().default(false),
+      named_voices: z.boolean().default(false),
+      design: z.boolean().default(false),
+    })
     .nullish(),
   tts_error: z.string().nullish(),
   stt_error: z.string().nullish(),
@@ -61,3 +66,30 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 export const TranscribeResponseSchema = z.object({
   text: z.string(),
 });
+
+export const ElevenLabsVoiceSchema = z.object({
+  voice_id: z.string().min(1),
+  name: z.string().min(1),
+  source: z.enum(["engine", "cloned"]),
+  transcript: z.string().nullish(),
+  design: z.string().nullish(),
+});
+export type ElevenLabsVoice = z.infer<typeof ElevenLabsVoiceSchema>;
+
+export const ElevenLabsVoicesResponseSchema = z.object({
+  voices: z.array(ElevenLabsVoiceSchema),
+});
+export type ElevenLabsVoicesResponse = z.infer<
+  typeof ElevenLabsVoicesResponseSchema
+>;
+
+export const AddVoiceResponseSchema = z.object({
+  voice_id: z.string().min(1),
+  requires_verification: z.boolean(),
+});
+export type AddVoiceResponse = z.infer<typeof AddVoiceResponseSchema>;
+
+export const DeleteVoiceResponseSchema = z.object({
+  status: z.string().min(1),
+});
+export type DeleteVoiceResponse = z.infer<typeof DeleteVoiceResponseSchema>;

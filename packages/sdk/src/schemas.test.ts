@@ -3,6 +3,10 @@ import path from "node:path";
 import { type ZodType, z } from "zod";
 
 import {
+  AddVoiceResponseSchema,
+  DeleteVoiceResponseSchema,
+  ElevenLabsVoiceSchema,
+  ElevenLabsVoicesResponseSchema,
   HealthResponseSchema,
   SynthesizeRequestSchema,
   VoicesResponseSchema,
@@ -49,6 +53,10 @@ describe("wire contract vs openapi.json", () => {
   it.each([
     ["VoicesResponse", VoicesResponseSchema],
     ["HealthResponse", HealthResponseSchema],
+    ["ElevenLabsVoice", ElevenLabsVoiceSchema],
+    ["ElevenLabsVoicesResponse", ElevenLabsVoicesResponseSchema],
+    ["AddVoiceResponse", AddVoiceResponseSchema],
+    ["DeleteVoiceResponse", DeleteVoiceResponseSchema],
   ] as const)("response %s", (name, schema) => {
     const server = openapi.components.schemas[name] ?? {};
     const client = shape(schema, "output");

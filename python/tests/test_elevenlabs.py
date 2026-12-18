@@ -136,7 +136,7 @@ def test_v1_voices_shape(client: TestClient) -> None:
     assert response.status_code == 200
     voices = response.json()["voices"]
     assert len(voices) == 20
-    assert {"voice_id": "af_sky", "name": "af_sky"} in voices
+    assert {"voice_id": "af_sky", "name": "af_sky", "source": "engine"} in voices
 
 
 class FailsAfterFirstPipeline:
@@ -467,11 +467,71 @@ def test_voices_lists_added_voices_after_engine_voices(
     voice_id = _add_voice(client, _wav()).json()["voice_id"]
     assert client.get("/v1/voices").json() == {
         "voices": [
-            {"voice_id": "a", "name": "a"},
-            {"voice_id": "b", "name": "b"},
-            {"voice_id": voice_id, "name": "Ada"},
+            {"voice_id": "a", "name": "a", "source": "engine"},
+            {"voice_id": "b", "name": "b", "source": "engine"},
+            {
+                "voice_id": voice_id,
+                "name": "Ada",
+                "source": "cloned",
+                "transcript": "Hello, I am Ada.",
+            },
         ]
     }
+
+
+def test_add_voice_with_transcript_and_design_skips_stt(
+    client: TestClient, cloning: FakeEngine
+) -> None:
+    _ = cloning
+    app.state.stt = None
+    added = client.post(
+        "/v1/voices/add",
+        data={
+            "name": "Late Night",
+            "transcript": "  Welcome back to the broadcast. ",
+            "design": " Warm baritone host ",
+        },
+        files=[("files", ("host.wav", _wav(), "audio/wav"))],
+    )
+    assert added.status_code == 200
+    voice_id = added.json()["voice_id"]
+    voices = client.get("/v1/voices").json()["voices"]
+    saved = [v for v in voices if v["voice_id"] == voice_id]
+    assert saved == [
+        {
+            "voice_id": voice_id,
+            "name": "Late Night",
+            "source": "cloned",
+            "transcript": "Welcome back to the broadcast.",
+            "design": "Warm baritone host",
+        }
+    ]
+
+
+def test_voices_all_query_includes_saved_voices_on_non_cloning_engine(
+    client: TestClient, cloning: FakeEngine
+) -> None:
+    _ = cloning
+    voice_id = _add_voice(client, _wav()).json()["voice_id"]
+    app.state.tts = FakeEngine(speed=True, cloning=False)
+    default_ids = [v["voice_id"] for v in client.get("/v1/voices").json()["voices"]]
+    all_ids = [v["voice_id"] for v in client.get("/v1/voices?all=1").json()["voices"]]
+    assert voice_id not in default_ids
+    assert voice_id in all_ids
+
+
+def test_voice_sample_serves_saved_wav_and_404s_unknown(
+    client: TestClient, cloning: FakeEngine
+) -> None:
+    _ = cloning
+    voice_id = _add_voice(client, _wav()).json()["voice_id"]
+    sample = client.get(f"/v1/voices/{voice_id}/sample")
+    assert sample.status_code == 200
+    assert sample.headers["content-type"] == "audio/wav"
+    info = sf.info(io.BytesIO(sample.content))
+    assert (info.samplerate, info.channels, info.subtype) == (16_000, 1, "PCM_16")
+    assert client.get("/v1/voices/a/sample").status_code == 404
+    assert client.get(f"/v1/voices/{'a' * 20}/sample").status_code == 404
 
 
 def test_add_voice_needs_a_cloning_engine(client: TestClient) -> None:
