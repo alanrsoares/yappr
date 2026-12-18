@@ -130,10 +130,15 @@ describe("chunkText", () => {
     ]);
   });
 
-  it("keeps an over-long sentence whole", () => {
+  it("splits an over-long sentence at clause or word boundaries", () => {
+    expect(chunkText("First clause; second clause, third bit. B.", 20)).toEqual(
+      ["First clause;", "second clause,", "third bit. B."],
+    );
     expect(chunkText("A very long sentence here. B.", 10)).toEqual([
-      "A very long sentence here.",
-      "B.",
+      "A very",
+      "long",
+      "sentence",
+      "here. B.",
     ]);
   });
 });

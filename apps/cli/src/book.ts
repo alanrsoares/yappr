@@ -115,20 +115,39 @@ export function withoutGutenberg(book: Book): Book {
 
 /** A sentence end: terminal punctuation, optional closing quote or bracket. */
 const SENTENCE_BREAK = /(?<=[.!?…]["'”’)\]]*)\s+/;
+/** Clause boundaries in order of preference when a single sentence exceeds `max`. */
+const CLAUSE_BREAKS = [/(?<=[;:—–])\s+|(?<=—)/, /(?<=,)\s+/, /\s+/] as const;
 
-/**
- * Pack whole sentences into chunks of at most `max` characters.
- * shortcut: one sentence longer than `max` stays whole; split at clauses if engines choke.
- */
-export function chunkText(text: string, max = MAX_CHUNK_CHARS): string[] {
-  const chunks: string[] = [];
-  for (const sentence of text.split(SENTENCE_BREAK).filter(Boolean)) {
-    const last = chunks.at(-1);
-    if (last !== undefined && last.length + 1 + sentence.length <= max)
-      chunks[chunks.length - 1] = `${last} ${sentence}`;
-    else chunks.push(sentence);
+function packParts(parts: readonly string[], max: number): string[] {
+  const out: string[] = [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const last = out.at(-1);
+    if (last !== undefined && last.length + 1 + trimmed.length <= max)
+      out[out.length - 1] = `${last} ${trimmed}`;
+    else out.push(trimmed);
   }
-  return chunks;
+  return out;
+}
+
+function splitLong(text: string, max: number, level = 0): string[] {
+  if (text.length <= max || level >= CLAUSE_BREAKS.length) return [text];
+  const sep = CLAUSE_BREAKS[level];
+  if (!sep) return [text];
+  const pieces = packParts(text.split(sep), max);
+  return pieces.flatMap((p) =>
+    p.length > max ? splitLong(p, max, level + 1) : [p],
+  );
+}
+
+/** Pack whole sentences into chunks of at most `max` characters, splitting over-long sentences at clauses. */
+export function chunkText(text: string, max = MAX_CHUNK_CHARS): string[] {
+  const sentences = text
+    .split(SENTENCE_BREAK)
+    .filter(Boolean)
+    .flatMap((s) => (s.length > max ? splitLong(s, max) : [s]));
+  return packParts(sentences, max);
 }
 
 /** Every chunk of the book in reading order, with the pause after each. */
