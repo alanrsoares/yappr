@@ -25,8 +25,26 @@ export interface Segment {
 
 /** Longest chunk sent to the engine; long inputs make some engines drift. */
 const MAX_CHUNK_CHARS = 400;
-/** Seconds of silence after a sentence group, a paragraph, a chapter title and a chapter. */
-const PAUSE = { chunk: 0.3, paragraph: 0.75, title: 1.2, chapter: 2.0 };
+/** Seconds of silence after a clause split, sentence group, paragraph, chapter title and chapter. */
+const PAUSE = {
+  clause: 0.28,
+  chunk: 0.5,
+  paragraph: 0.95,
+  title: 1.4,
+  chapter: 2.2,
+};
+/** Terminal sentence punctuation (optional closing quote/bracket). */
+const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
+
+/** Silence threshold (-55 dBFS) for trimming dead air without clipping soft consonants or breaths. */
+const SILENCE_THRESHOLD = Math.round(32768 * 10 ** (-55 / 20));
+/** Target active-speech RMS (-20 dBFS), peak ceiling (-1 dBFS), and gain clamp. */
+const TARGET_RMS = 10 ** (-20 / 20);
+const PEAK_CEILING = 10 ** (-1 / 20);
+const MIN_GAIN = 0.5;
+const MAX_GAIN = 2.5;
+const TRIM_MARGIN_S = 0.045;
+const FADE_S = 0.025;
 
 /**
  * Chapters from markdown: the shallowest heading level splits chapters. When
@@ -159,7 +177,12 @@ export function bookSegments(book: Book, max = MAX_CHUNK_CHARS): Segment[] {
     for (const paragraph of chapter.paragraphs) {
       const chunks = chunkText(paragraph, max);
       chunks.forEach((text, i) => {
-        const pause = i === chunks.length - 1 ? PAUSE.paragraph : PAUSE.chunk;
+        const pause =
+          i === chunks.length - 1
+            ? PAUSE.paragraph
+            : SENTENCE_END.test(text)
+              ? PAUSE.chunk
+              : PAUSE.clause;
         segments.push({ text, pause, chapter: index });
       });
     }
@@ -239,6 +262,72 @@ export function ffmetadata(book: Book, spans: readonly ChapterSpan[]): string {
   return `;FFMETADATA1\n${[tags.join("\n"), ...chapters].join("\n\n")}\n`;
 }
 
+/** Find `[start, end)` sample bounds trimming excess silence while keeping a short margin. */
+export function trimBounds(
+  pcm: Int16Array,
+  rate: number,
+): { readonly start: number; readonly end: number } {
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < pcm.length; i++) {
+    if (Math.abs(pcm[i] ?? 0) > SILENCE_THRESHOLD) {
+      if (first < 0) first = i;
+      last = i;
+    }
+  }
+  if (first < 0) return { start: 0, end: pcm.length };
+  const margin = Math.round(rate * TRIM_MARGIN_S);
+  return {
+    start: Math.max(0, first - margin),
+    end: Math.min(pcm.length, last + 1 + margin),
+  };
+}
+
+/**
+ * Trim excess edge silence, gently level active-speech RMS (with -1 dBFS peak safety),
+ * and apply a short raised-cosine fade-in/out so stitched chunks have no clicks or volume jumps.
+ */
+export function polishPcm(pcm: Int16Array, rate: number): Int16Array {
+  const { start, end } = trimBounds(pcm, rate);
+  const len = end - start;
+  const out = new Int16Array(len);
+  if (len === 0) return out;
+
+  let sumSq = 0;
+  let active = 0;
+  let peak = 0;
+  for (let i = start; i < end; i++) {
+    const v = (pcm[i] ?? 0) / 32768;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+    if (Math.abs(pcm[i] ?? 0) > SILENCE_THRESHOLD) {
+      sumSq += v * v;
+      active++;
+    }
+  }
+
+  let gain = 1;
+  if (active > 0 && peak > 0) {
+    const rms = Math.sqrt(sumSq / active);
+    gain = Math.min(MAX_GAIN, Math.max(MIN_GAIN, TARGET_RMS / rms));
+    if (peak * gain > PEAK_CEILING) gain = PEAK_CEILING / peak;
+  }
+
+  const fade = Math.min(Math.round(rate * FADE_S), Math.floor(len / 2));
+  for (let i = 0; i < len; i++) {
+    let env = 1;
+    if (fade > 0 && i < fade) {
+      env = 0.5 * (1 - Math.cos((Math.PI * (i + 0.5)) / fade));
+    } else if (fade > 0 && i >= len - fade) {
+      const k = len - 1 - i;
+      env = 0.5 * (1 - Math.cos((Math.PI * (k + 0.5)) / fade));
+    }
+    const sample = Math.round((pcm[start + i] ?? 0) * gain * env);
+    out[i] = Math.max(-32768, Math.min(32767, sample));
+  }
+  return out;
+}
+
 /** Where each chapter starts and ends, given every segment's audio length in samples. */
 export function chapterSpans(
   book: Book,
@@ -265,10 +354,14 @@ export function chapterSpans(
 }
 
 const CODECS: Readonly<Record<string, readonly string[]>> = {
-  ".m4b": ["-c:a", "aac", "-b:a", "64k"],
-  ".m4a": ["-c:a", "aac", "-b:a", "64k"],
-  ".mp3": ["-c:a", "libmp3lame", "-b:a", "64k"],
+  ".m4b": ["-c:a", "aac", "-b:a", "96k"],
+  ".m4a": ["-c:a", "aac", "-b:a", "96k"],
+  ".mp3": ["-c:a", "libmp3lame", "-b:a", "96k"],
 };
+
+/** Gentle broadcast glue: remove sub-rumble and smooth dynamic transitions across chunks. */
+const MASTER_FILTER =
+  "highpass=f=70,acompressor=threshold=-22dB:ratio=1.8:attack=25:release=180";
 
 interface AudiobookOptions {
   readonly book: Book;
@@ -344,7 +437,15 @@ export async function audiobook({
     );
 
   const meta = path.join(cacheDir, "chapters.txt");
-  const samples = infos.map((i) => i.dataBytes / 2);
+  const samples: number[] = [];
+  for (const [i, file] of files.entries()) {
+    const info = infos[i] as WavInfo;
+    const raw = await Bun.file(file)
+      .slice(info.dataOffset, info.dataOffset + info.dataBytes)
+      .arrayBuffer();
+    const { start, end } = trimBounds(new Int16Array(raw), rate);
+    samples.push(end - start);
+  }
   await Bun.write(
     meta,
     ffmetadata(book, chapterSpans(book, segments, samples, rate)),
@@ -367,6 +468,8 @@ export async function audiobook({
         "-map_chapters",
         "1",
       ],
+      "-af",
+      MASTER_FILTER,
       ...codec,
       out,
     ],
@@ -377,10 +480,16 @@ export async function audiobook({
       for (const [i, file] of files.entries()) {
         const info = infos[i] as WavInfo;
         const pause = (segments[i] as Segment).pause;
+        const raw = await Bun.file(file)
+          .slice(info.dataOffset, info.dataOffset + info.dataBytes)
+          .arrayBuffer();
+        const polished = polishPcm(new Int16Array(raw), rate);
         ffmpeg.stdin.write(
-          await Bun.file(file)
-            .slice(info.dataOffset, info.dataOffset + info.dataBytes)
-            .arrayBuffer(),
+          new Uint8Array(
+            polished.buffer,
+            polished.byteOffset,
+            polished.byteLength,
+          ),
         );
         ffmpeg.stdin.write(new Uint8Array(Math.round(pause * rate) * 2));
         await ffmpeg.stdin.flush();
