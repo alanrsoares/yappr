@@ -49,11 +49,13 @@ export const SilkscreenLabel = tw.span`
 `;
 
 /** Horizontal KORG-style hairline rule flanking a silkscreen heading. */
+const DividerRow = tw.div`flex w-full items-center gap-2`;
+
 export const SilkscreenDivider: FC<{
   children: ReactNode;
   className?: string;
-}> = ({ children, className = "" }) => (
-  <div className={`flex w-full items-center gap-2 ${className}`}>
+}> = ({ children, className }) => (
+  <DividerRow className={className}>
     <span
       aria-hidden="true"
       className="h-px flex-1 bg-zinc-500/35 group-data-[chassis=kpv]/chassis:bg-zinc-400/60"
@@ -63,7 +65,7 @@ export const SilkscreenDivider: FC<{
       aria-hidden="true"
       className="h-px flex-1 bg-zinc-500/35 group-data-[chassis=kpv]/chassis:bg-zinc-400/60"
     />
-  </div>
+  </DividerRow>
 );
 
 /** Boxed silkscreen sub-label / capability tag. */
@@ -84,9 +86,11 @@ export const HardwareButton = tw.button(
     "tracking-[0.06em] uppercase transition-all duration-100",
     "shadow-[inset_0_1px_1px_rgba(255,255,255,0.2),0_2px_5px_rgba(0,0,0,0.85)]",
     "group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_2px_4px_rgba(15,23,42,0.32)]",
-    "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-300",
+    "focus-visible:outline-none focus-visible:ring-1",
+    "focus-visible:ring-amber-300",
     "active:translate-y-px cursor-pointer",
-    "disabled:opacity-45 disabled:saturate-40 disabled:shadow-none disabled:cursor-not-allowed disabled:active:translate-y-0",
+    "disabled:opacity-45 disabled:saturate-40 disabled:shadow-none",
+    "disabled:cursor-not-allowed disabled:active:translate-y-0",
   ],
   {
     variants: {
@@ -95,18 +99,24 @@ export const HardwareButton = tw.button(
           "bg-linear-to-b from-[#4f5560] via-[#414750] to-[#323740]",
           "text-zinc-100",
           "hover:from-[#5c6370] hover:to-[#3b414b]",
-          "group-data-[chassis=kpv]/chassis:from-[#2e323a] group-data-[chassis=kpv]/chassis:via-[#22262d] group-data-[chassis=kpv]/chassis:to-[#16191f]",
-          "group-data-[chassis=kpv]/chassis:hover:from-[#393e48] group-data-[chassis=kpv]/chassis:hover:to-[#1e2229]",
+          "group-data-[chassis=kpv]/chassis:from-[#2e323a]",
+          "group-data-[chassis=kpv]/chassis:via-[#22262d]",
+          "group-data-[chassis=kpv]/chassis:to-[#16191f]",
+          "group-data-[chassis=kpv]/chassis:hover:from-[#393e48]",
+          "group-data-[chassis=kpv]/chassis:hover:to-[#1e2229]",
         ],
         dark: [
           "bg-linear-to-b from-[#2e3239] via-[#22252b] to-[#17191e]",
           "text-zinc-200 border-black/90",
           "shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_4px_rgba(0,0,0,0.8)]",
           "hover:from-[#383d46] hover:to-[#1e2127] hover:text-white",
-          "group-data-[chassis=kpv]/chassis:from-[#2b2e34] group-data-[chassis=kpv]/chassis:via-[#1f2227] group-data-[chassis=kpv]/chassis:to-[#15171b]",
+          "group-data-[chassis=kpv]/chassis:from-[#2b2e34]",
+          "group-data-[chassis=kpv]/chassis:via-[#1f2227]",
+          "group-data-[chassis=kpv]/chassis:to-[#15171b]",
           "group-data-[chassis=kpv]/chassis:text-zinc-100",
           "group-data-[chassis=kpv]/chassis:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.18),0_2px_4px_rgba(15,23,42,0.32)]",
-          "group-data-[chassis=kpv]/chassis:hover:from-[#363a42] group-data-[chassis=kpv]/chassis:hover:to-[#1c1f24]",
+          "group-data-[chassis=kpv]/chassis:hover:from-[#363a42]",
+          "group-data-[chassis=kpv]/chassis:hover:to-[#1c1f24]",
         ],
         green: [
           "bg-[radial-gradient(ellipse_at_50%_40%,#86efac_0%,#22c55e_42%,#15803d_84%,#14532d_100%)]",
@@ -122,7 +132,8 @@ export const HardwareButton = tw.button(
         ],
         red: [
           "bg-[radial-gradient(ellipse_at_50%_40%,#fb7185_0%,#e11d48_46%,#9f1239_86%,#6b1d30_100%)]",
-          "text-white font-bold border-rose-950 [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]",
+          "text-white font-bold border-rose-950",
+          "[text-shadow:0_1px_2px_rgba(0,0,0,0.55)]",
           "shadow-[0_0_16px_rgba(225,29,72,0.55),inset_0_1px_1px_rgba(255,255,255,0.42)]",
           "hover:brightness-105",
         ],
@@ -149,11 +160,14 @@ export const HardwareButton = tw.button(
 
 /** Hardware status LED indicator. */
 export const LedDot = tw.span(
-  "inline-block size-2 shrink-0 rounded-full transition-all duration-150",
+  ["inline-block size-2 shrink-0 rounded-full transition-all", "duration-150"],
   {
     variants: {
       $color: {
-        off: "bg-zinc-800 border border-zinc-700/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]",
+        off: [
+          "bg-zinc-800 border border-zinc-700/80",
+          "shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]",
+        ],
         green: "bg-emerald-400 shadow-[0_0_8px_2px_rgba(52,211,153,0.85)]",
         cyan: "bg-sky-400 shadow-[0_0_8px_2px_rgba(56,189,248,0.85)]",
         red: "bg-rose-500 shadow-[0_0_8px_2px_rgba(244,63,94,0.85)]",
@@ -220,17 +234,28 @@ export const StudioTextarea = tw.textarea`
 
 /** Inline capability / offline guardrail readout banner. */
 export const GuardrailBanner = tw.div(
-  "flex items-start gap-2.5 rounded-[4px] border px-3 py-2.5 font-mono text-xs leading-relaxed",
+  [
+    "flex items-start gap-2.5 rounded-[4px] border px-3 py-2.5 font-mono",
+    "text-xs leading-relaxed",
+  ],
   {
     variants: {
       $tone: {
         amber: [
-          "border-amber-500/35 bg-amber-950/35 text-amber-200/95 shadow-[inset_0_1px_6px_rgba(0,0,0,0.6)]",
-          "group-data-[chassis=kpv]/chassis:border-amber-400/70 group-data-[chassis=kpv]/chassis:bg-amber-50 group-data-[chassis=kpv]/chassis:text-amber-950 group-data-[chassis=kpv]/chassis:shadow-none",
+          "border-amber-500/35 bg-amber-950/35 text-amber-200/95",
+          "shadow-[inset_0_1px_6px_rgba(0,0,0,0.6)]",
+          "group-data-[chassis=kpv]/chassis:border-amber-400/70",
+          "group-data-[chassis=kpv]/chassis:bg-amber-50",
+          "group-data-[chassis=kpv]/chassis:text-amber-950",
+          "group-data-[chassis=kpv]/chassis:shadow-none",
         ],
         red: [
-          "border-rose-500/40 bg-rose-950/40 text-rose-200/95 shadow-[inset_0_1px_6px_rgba(0,0,0,0.6)]",
-          "group-data-[chassis=kpv]/chassis:border-rose-400/70 group-data-[chassis=kpv]/chassis:bg-rose-50 group-data-[chassis=kpv]/chassis:text-rose-950 group-data-[chassis=kpv]/chassis:shadow-none",
+          "border-rose-500/40 bg-rose-950/40 text-rose-200/95",
+          "shadow-[inset_0_1px_6px_rgba(0,0,0,0.6)]",
+          "group-data-[chassis=kpv]/chassis:border-rose-400/70",
+          "group-data-[chassis=kpv]/chassis:bg-rose-50",
+          "group-data-[chassis=kpv]/chassis:text-rose-950",
+          "group-data-[chassis=kpv]/chassis:shadow-none",
         ],
       },
     },

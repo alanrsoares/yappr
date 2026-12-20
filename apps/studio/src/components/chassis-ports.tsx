@@ -1,3 +1,4 @@
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { SilkscreenLabel } from "./tui-frame.js";
 
@@ -22,16 +23,24 @@ export const TopRearJacks: FC = () => (
   </div>
 );
 
+const ScrewHead = tw.span([
+  "pointer-events-none inline-flex size-2.5 items-center justify-center",
+  "rounded-full",
+  "border border-black/80 bg-linear-to-br from-zinc-600 via-zinc-700",
+  "to-zinc-900",
+  "shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_1px_0_rgba(255,255,255,0.08)]",
+  "group-data-[chassis=kpv]/chassis:border-zinc-400/90",
+  "group-data-[chassis=kpv]/chassis:from-zinc-200",
+  "group-data-[chassis=kpv]/chassis:via-zinc-300",
+  "group-data-[chassis=kpv]/chassis:to-zinc-400",
+  "group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_1px_0_rgba(255,255,255,0.7)]",
+]);
+
 /** Subtle recessed corner hex screw for faceplate authenticity. */
-export const ChassisScrew: FC<{ className?: string }> = ({
-  className = "",
-}) => (
-  <span
-    aria-hidden="true"
-    className={`pointer-events-none inline-flex size-2.5 items-center justify-center rounded-full border border-black/80 bg-linear-to-br from-zinc-600 via-zinc-700 to-zinc-900 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_1px_0_rgba(255,255,255,0.08)] group-data-[chassis=kpv]/chassis:border-zinc-400/90 group-data-[chassis=kpv]/chassis:from-zinc-200 group-data-[chassis=kpv]/chassis:via-zinc-300 group-data-[chassis=kpv]/chassis:to-zinc-400 group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_1px_0_rgba(255,255,255,0.7)] ${className}`}
-  >
+export const ChassisScrew: FC<{ className?: string }> = ({ className }) => (
+  <ScrewHead aria-hidden="true" className={className}>
     <span className="h-px w-1.5 rotate-45 bg-black/75 group-data-[chassis=kpv]/chassis:bg-zinc-600/80" />
-  </span>
+  </ScrewHead>
 );
 
 /** Front-edge hardware port silkscreen & tactile bottom thumbwheels. */

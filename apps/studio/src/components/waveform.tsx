@@ -1,3 +1,4 @@
+import tw from "@styled-cva/react";
 import type { FC, KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { formatTimecode } from "../lib/audio.js";
@@ -14,6 +15,19 @@ interface WaveformProps {
 }
 
 const MIN_CLIP_SEC = 0.5;
+
+const DurationBadge = tw.span(
+  "font-mono text-[10px] font-semibold tracking-[0.08em]",
+  {
+    variants: {
+      $tone: {
+        warn: "text-amber-400",
+        optimal: "text-emerald-400",
+        good: "text-sky-400",
+      },
+    },
+  },
+);
 const KEY_STEP_SEC = 0.1;
 
 export const Waveform: FC<WaveformProps> = ({
@@ -40,12 +54,12 @@ export const Waveform: FC<WaveformProps> = ({
   const isSweetSpot = clipDuration >= 4.5 && clipDuration <= 11;
   const durationBadge =
     clipDuration < 3
-      ? { label: "SHORT (<3S)", tone: "text-amber-400" }
+      ? ({ label: "SHORT (<3S)", tone: "warn" } as const)
       : isSweetSpot
-        ? { label: "5-10S OPTIMAL", tone: "text-emerald-400" }
+        ? ({ label: "5-10S OPTIMAL", tone: "optimal" } as const)
         : clipDuration > 15
-          ? { label: "LONG (>15S)", tone: "text-amber-400" }
-          : { label: "GOOD", tone: "text-sky-400" };
+          ? ({ label: "LONG (>15S)", tone: "warn" } as const)
+          : ({ label: "GOOD", tone: "good" } as const);
 
   const secFromClientX = (clientX: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -137,11 +151,9 @@ export const Waveform: FC<WaveformProps> = ({
             </strong>
           </span>
         </div>
-        <span
-          className={`font-mono text-[10px] font-semibold tracking-[0.08em] ${durationBadge.tone}`}
-        >
+        <DurationBadge $tone={durationBadge.tone}>
           {durationBadge.label}
-        </span>
+        </DurationBadge>
       </div>
 
       <OledScreen
