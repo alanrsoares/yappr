@@ -1,5 +1,7 @@
+import { timingSafeEqual } from "node:crypto";
 import { isErr } from "@onrails/result";
 import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
+import { ElevenLabsVoicesResponseSchema } from "@yappr/sdk/schemas";
 import indexHtml from "./index.html";
 import type {
   StudioHealthEvent,
@@ -21,6 +23,11 @@ export interface StudioServerOptions {
   hostname?: string;
   /** Health/voices poll interval while SSE clients are connected (ms). */
   pollIntervalMs?: number;
+  /**
+   * Per-launch secret the browser must present (via `studioLaunchUrl`) before
+   * the proxy lends it `apiKey`. Required when `apiKey` is set.
+   */
+  sessionToken?: string;
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -82,6 +89,17 @@ export function isTrustedRequest(
   const site = req.headers.get("sec-fetch-site");
   return !site || site === "same-origin" || site === "none";
 }
+
+const sessionCookie = (port: number) => `yappr_studio_${port}`;
+
+const sameSecret = (a: string, b: string) =>
+  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** URL that signs the browser into a Studio started with `sessionToken`. */
+export const studioLaunchUrl = (server: { url: URL }, sessionToken?: string) =>
+  sessionToken
+    ? new URL(`/_auth?token=${encodeURIComponent(sessionToken)}`, server.url)
+    : server.url;
 
 function isAddrInUse(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
@@ -198,19 +216,30 @@ function createSseHub(
         broadcast("health", healthPayload);
       }
 
-      const voicesRes = await fetch(`${upstreamBase}/v1/voices?all=true`, {
-        headers: authHeaders(),
-        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
-      });
+      const voicesRes = await fetch(
+        `${upstreamBase}/v1/voices?all=1&metadata=1`,
+        {
+          headers: authHeaders(),
+          signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
+        },
+      );
       if (ac.signal.aborted || activeJobs > 0) return;
       if (voicesRes.ok) {
-        const voicesJson = (await voicesRes.json()) as { voices?: unknown[] };
-        const list = Array.isArray(voicesJson.voices) ? voicesJson.voices : [];
-        const voicesDigest = JSON.stringify(list);
-        const voicesPayload: StudioVoicesEvent = {
-          voices: list,
-          ts: Date.now(),
-        };
+        // Same contract as the SDK list path, so both agree on an incompatible server.
+        const parsed = ElevenLabsVoicesResponseSchema.safeParse(
+          await voicesRes.json(),
+        );
+        const voicesPayload: StudioVoicesEvent = parsed.success
+          ? { voices: parsed.data.voices, ts: Date.now() }
+          : {
+              voices: [],
+              error:
+                "Yappr server voice list is incompatible with Studio; update the server.",
+              ts: Date.now(),
+            };
+        const voicesDigest = JSON.stringify(
+          voicesPayload.error ?? voicesPayload.voices,
+        );
         lastVoicesPayload = voicesPayload;
         if (forceBroadcast || lastVoicesJson !== voicesDigest) {
           lastVoicesJson = voicesDigest;
@@ -348,12 +377,23 @@ function createSseHub(
   return { subscribe, emitJob, beginJob, endJob, pollNow };
 }
 
+type ServerConfig = {
+  hostname: string;
+  upstreamBase: string;
+  apiKey?: string;
+  pollIntervalMs: number;
+  sessionToken?: string;
+};
+
 function createServer(
   port: number,
-  hostname: string,
-  upstreamBase: string,
-  apiKey?: string,
-  pollIntervalMs = 5_000,
+  {
+    hostname,
+    upstreamBase,
+    apiKey,
+    pollIntervalMs,
+    sessionToken,
+  }: ServerConfig,
 ) {
   const hub = createSseHub(upstreamBase, apiKey, pollIntervalMs);
   let jobCounter = 0;
@@ -367,11 +407,37 @@ function createServer(
     },
     async fetch(req, server) {
       const url = new URL(req.url);
+      const boundPort = server.port ?? port;
+      if (url.pathname === "/_auth" && sessionToken) {
+        const given = url.searchParams.get("token") ?? "";
+        if (!sameSecret(given, sessionToken)) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        const cookie = new Bun.Cookie(sessionCookie(boundPort), sessionToken, {
+          httpOnly: true,
+          sameSite: "strict",
+          path: "/",
+        });
+        return new Response(null, {
+          status: 302,
+          headers: { Location: "/", "Set-Cookie": cookie.serialize() },
+        });
+      }
       if (
         url.pathname.startsWith("/api/") &&
-        !isTrustedRequest(req, hostname, server.port ?? port)
+        !isTrustedRequest(req, hostname, boundPort)
       ) {
         return new Response("Forbidden", { status: 403 });
+      }
+      // Lending apiKey to any local process would bypass the key; demand the launch secret.
+      if (url.pathname.startsWith("/api/") && sessionToken) {
+        const cookies = new Bun.CookieMap(req.headers.get("cookie") ?? "");
+        const given = cookies.get(sessionCookie(boundPort)) ?? "";
+        if (!sameSecret(given, sessionToken)) {
+          return new Response("Unauthorized: open the Studio launch URL.", {
+            status: 401,
+          });
+        }
       }
       if (url.pathname === "/api/_studio") {
         return Response.json({ serverUrl: upstreamBase });
@@ -642,33 +708,22 @@ function createServer(
 export function startStudioServer(options: StudioServerOptions) {
   const upstreamBase = options.serverUrl.replace(/\/+$/, "");
   const hostname = options.hostname ?? "127.0.0.1";
-  const pollIntervalMs = options.pollIntervalMs ?? 5_000;
-  if (options.port !== undefined) {
-    return createServer(
-      options.port,
-      hostname,
-      upstreamBase,
-      options.apiKey,
-      pollIntervalMs,
-    );
+  if (options.apiKey && !options.sessionToken) {
+    throw new Error("startStudioServer: sessionToken is required with apiKey.");
   }
+  const config: ServerConfig = {
+    hostname,
+    upstreamBase,
+    apiKey: options.apiKey,
+    pollIntervalMs: options.pollIntervalMs ?? 5_000,
+    sessionToken: options.sessionToken,
+  };
+  if (options.port !== undefined) return createServer(options.port, config);
   try {
-    return createServer(
-      DEFAULT_STUDIO_PORT,
-      hostname,
-      upstreamBase,
-      options.apiKey,
-      pollIntervalMs,
-    );
+    return createServer(DEFAULT_STUDIO_PORT, config);
   } catch (err) {
     if (!isAddrInUse(err)) throw err;
-    return createServer(
-      0,
-      hostname,
-      upstreamBase,
-      options.apiKey,
-      pollIntervalMs,
-    );
+    return createServer(0, config);
   }
 }
 
@@ -680,7 +735,8 @@ if (import.meta.main) {
   if (isErr(resolved)) throw new Error(resolved.error.message);
   const serverUrl = resolved.value;
   const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, cfg);
-  const server = startStudioServer({ serverUrl, apiKey });
-  console.log(`Yappr Studio  ${server.url}`);
+  const sessionToken = apiKey ? crypto.randomUUID() : undefined;
+  const server = startStudioServer({ serverUrl, apiKey, sessionToken });
+  console.log(`Yappr Studio  ${studioLaunchUrl(server, sessionToken)}`);
   console.log(`Yappr Server  ${serverUrl}`);
 }

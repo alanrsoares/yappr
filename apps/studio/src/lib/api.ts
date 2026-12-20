@@ -1,6 +1,10 @@
-import { type ResultAsync, tryAsync } from "@onrails/result";
+import { err, ok, type ResultAsync, tryAsync } from "@onrails/result";
 import { type TaggedError, tagError } from "@yappr/lib/result";
-import { createSpeechClient } from "@yappr/sdk/speech";
+import {
+  type AddVoiceResponse,
+  createSpeechClient,
+  type ElevenLabsVoice,
+} from "@yappr/sdk/speech";
 
 export type StudioApiError = TaggedError<"StudioApiError">;
 
@@ -26,3 +30,46 @@ export const fetchStudioMeta = (): ResultAsync<StudioMeta, StudioApiError> =>
           : "http://localhost:8000",
     };
   }, toApiError);
+
+type SaveVoiceInput = {
+  name: string;
+  audio: Blob;
+  transcript?: string;
+  design?: string;
+};
+
+/**
+ * Whether the bank holds `id` with the transcript and design that were sent.
+ * An older server returns a voice id but drops fields it does not know.
+ */
+export function persistedAsSent(
+  voices: readonly ElevenLabsVoice[],
+  id: string,
+  input: Pick<SaveVoiceInput, "transcript" | "design">,
+) {
+  const saved = voices.find((v) => v.voice_id === id && v.source === "cloned");
+  const sent = (s?: string) => s?.trim() || undefined;
+  return (
+    saved !== undefined &&
+    (!sent(input.transcript) || saved.transcript === sent(input.transcript)) &&
+    (!sent(input.design) || saved.design === sent(input.design))
+  );
+}
+
+/** Save a voice, then confirm from the bank that the server stored what was sent. */
+export const saveVoice = (input: SaveVoiceInput) =>
+  studioClient
+    .addVoice(input)
+    .flatMap((added) =>
+      studioClient
+        .listStudioVoices({ all: true, metadata: true })
+        .flatMap(({ voices }) =>
+          persistedAsSent(voices, added.voice_id, input)
+            ? ok<AddVoiceResponse>(added)
+            : err(
+                toApiError(
+                  `Server returned ${added.voice_id} but did not store the submitted fields; update the Yappr server.`,
+                ),
+              ),
+        ),
+    );

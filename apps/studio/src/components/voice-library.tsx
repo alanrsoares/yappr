@@ -158,6 +158,8 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
     const res = await studioClient.synthesizeVoice(
       selected.voice_id,
       testPhrase.trim(),
+      // Strict: a voice deleted elsewhere must 404, not speak as the engine default.
+      { strict: true },
     );
     setBusyAction(null);
     if (isErr(res)) {

@@ -10,7 +10,7 @@ import {
 import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useId, useState } from "react";
-import { studioClient } from "../lib/api.js";
+import { saveVoice, studioClient } from "../lib/api.js";
 import { decodeAudioBlob, formatTimecode } from "../lib/audio.js";
 import type { PlaybackTrack } from "./playback-bar.js";
 import {
@@ -225,7 +225,7 @@ export const DesignView: FC<DesignViewProps> = ({
     if (!cleanName || savingFreeze) return;
     setError(null);
     setSavingFreeze(true);
-    const res = await studioClient.addVoice({
+    const res = await saveVoice({
       name: cleanName,
       audio: take.blob,
       transcript: take.text,

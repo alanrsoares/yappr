@@ -14,7 +14,7 @@ import { useContainer, useStoreValues } from "@re-reduced/react";
 import tw from "@styled-cva/react";
 import type { ChangeEvent, DragEvent, FC } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { studioClient } from "../lib/api.js";
+import { saveVoice, studioClient } from "../lib/api.js";
 import {
   type ActiveMicRecorder,
   computeWaveformPeaks,
@@ -196,7 +196,7 @@ export const CloneView: FC<CloneViewProps> = ({
     const wav = buildTrimmedWav();
     if (!wav) return "Record or upload an audio reference first.";
     const name = values.voiceName.trim();
-    const res = await studioClient.addVoice({
+    const res = await saveVoice({
       name,
       audio: wav,
       transcript: values.transcript.trim() || undefined,

@@ -16,6 +16,7 @@ interface UseStudioEventsOptions {
   onServerUrl?: (url: string) => void;
   onHealth?: (online: boolean, health: HealthResponse | null) => void;
   onVoices?: (voices: ElevenLabsVoice[]) => void;
+  onVoicesError?: (message: string) => void;
 }
 
 export function useStudioEvents(options: UseStudioEventsOptions) {
@@ -84,7 +85,9 @@ export function useStudioEvents(options: UseStudioEventsOptions) {
     source.addEventListener("voices", (e) => {
       try {
         const data = JSON.parse((e as MessageEvent).data) as StudioVoicesEvent;
-        if (Array.isArray(data.voices)) {
+        if (data.error) {
+          callbacksRef.current.onVoicesError?.(data.error);
+        } else if (Array.isArray(data.voices)) {
           callbacksRef.current.onVoices?.(data.voices as ElevenLabsVoice[]);
         }
       } catch {

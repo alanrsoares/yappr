@@ -1,6 +1,6 @@
 import { isErr } from "@onrails/result";
 import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
-import { startStudioServer } from "@yappr/studio/server";
+import { startStudioServer, studioLaunchUrl } from "@yappr/studio/server";
 import { bold, cyan, dim } from "./paint.js";
 
 export interface StudioCommandOptions {
@@ -52,8 +52,12 @@ export async function runStudio(
   const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, loaded.value);
   const port = parsePort(options.port);
 
-  const server = startStudioServer({ serverUrl, apiKey, port });
-  const studioUrl = server.url.toString().replace(/\/$/, "");
+  // With an API key, the proxy only serves browsers that opened this launch URL.
+  const sessionToken = apiKey ? crypto.randomUUID() : undefined;
+  const server = startStudioServer({ serverUrl, apiKey, port, sessionToken });
+  const studioUrl = studioLaunchUrl(server, sessionToken)
+    .toString()
+    .replace(/\/$/, "");
 
   console.log(
     `\n${cyan("›")} ${bold("yappr studio")} ${dim("voice clone & design deck")}`,
