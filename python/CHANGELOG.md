@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/alanrsoares/yappr/compare/server-v0.9.0...server-v0.9.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **python:** chunk long Breeze text under graph limit ([#66](https://github.com/alanrsoares/yappr/issues/66)) ([7ffed60](https://github.com/alanrsoares/yappr/commit/7ffed60a136d86fa88e104e6a079bd2e91067c8d))
+
 ## [0.9.0](https://github.com/alanrsoares/yappr/compare/server-v0.8.0...server-v0.9.0) (2026-12-20)
 
 
