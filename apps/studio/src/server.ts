@@ -135,6 +135,8 @@ function createSseHub(
   let lastVoicesJson: string | null = null;
   let lastHealthPayload: StudioHealthEvent | null = null;
   let lastVoicesPayload: StudioVoicesEvent | null = null;
+  // Latest event per in-flight job, replayed to (re)connecting clients.
+  const liveJobs = new Map<string, StudioJobEvent>();
 
   const authHeaders = (): Record<string, string> =>
     apiKey ? { "xi-api-key": apiKey } : {};
@@ -281,9 +283,13 @@ function createSseHub(
         controller.enqueue(
           encodeSse("connected", {
             serverUrl: upstreamBase,
+            activeJobIds: [...liveJobs.keys()],
             ts: Date.now(),
           }),
         );
+        for (const job of liveJobs.values()) {
+          controller.enqueue(encodeSse("job", job));
+        }
         if (lastHealthPayload) {
           controller.enqueue(encodeSse("health", lastHealthPayload));
         }
@@ -318,6 +324,11 @@ function createSseHub(
   };
 
   const emitJob = (event: StudioJobEvent) => {
+    if (event.phase === "done" || event.phase === "error") {
+      liveJobs.delete(event.id);
+    } else {
+      liveJobs.set(event.id, event);
+    }
     broadcast("job", event);
   };
 
@@ -580,6 +591,18 @@ function createServer(
             }
           },
           cancel() {
+            if (!jobReleased) {
+              hub.emitJob({
+                id: jobId,
+                kind: jobMeta.kind,
+                label: jobMeta.label,
+                phase: "error",
+                elapsedMs: Date.now() - startedAt,
+                bytes: totalBytes,
+                detail: "Stream cancelled by client.",
+                ts: Date.now(),
+              });
+            }
             releaseJob();
             void upstreamReader.cancel();
           },

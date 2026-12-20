@@ -147,6 +147,58 @@ describe("startStudioServer", () => {
 
     abort.abort();
   });
+
+  it("replays in-flight jobs to clients that connect mid-job", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const upstream = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/synthesize") {
+          await gate;
+          return new Response(new Uint8Array(8));
+        }
+        return Response.json({ voices: [] });
+      },
+    });
+    servers.push(upstream);
+    const studio = startStudioServer({
+      port: 0,
+      serverUrl: upstream.url.toString(),
+      pollIntervalMs: 60_000,
+    });
+    servers.push(studio);
+
+    const synth = fetch(`${studio.url}api/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+    });
+    await Bun.sleep(50);
+
+    const abort = new AbortController();
+    const sse = await fetch(`${studio.url}api/_events`, {
+      signal: abort.signal,
+    });
+    const reader = sse.body?.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (!buffer.includes("event: job")) {
+      const next = await reader?.read();
+      if (!next || next.done) break;
+      buffer += decoder.decode(next.value, { stream: true });
+    }
+    expect(buffer).toMatch(/"activeJobIds":\["job-[^"]+"\]/);
+    expect(buffer).toContain("event: job");
+
+    release();
+    await (await synth).arrayBuffer();
+    abort.abort();
+  });
+
   it("refuses cross-origin callers and non-Studio upstream routes", async () => {
     let upstreamHits = 0;
     const upstream = Bun.serve({

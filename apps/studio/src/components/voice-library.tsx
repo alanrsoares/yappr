@@ -115,7 +115,8 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   const [busyAction, setBusyAction] = useState<
     "ref" | "test" | "delete" | null
   >(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Bound to the voice it was opened for, so a selection change cannot retarget it.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,7 +125,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   const selected = voices.find((v) => v.voice_id === selectedId) ?? null;
 
   const handleSelect = (id: string) => {
-    setConfirmDelete(false);
+    setConfirmDeleteId(null);
     setError(null);
     onSelect(id);
   };
@@ -184,17 +185,18 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   };
 
   const handleDelete = async () => {
-    if (selected?.source !== "cloned") return;
+    const id = confirmDeleteId;
+    if (!id || id !== selected?.voice_id) return;
     setError(null);
     setBusyAction("delete");
-    const res = await studioClient.deleteVoice(selected.voice_id);
+    const res = await studioClient.deleteVoice(id);
     setBusyAction(null);
     if (isErr(res)) {
       setError(res.error.message);
       return;
     }
-    setConfirmDelete(false);
-    onDeleted(selected.voice_id);
+    setConfirmDeleteId(null);
+    onDeleted(id);
   };
 
   return (
@@ -399,7 +401,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
 
             {selected.source === "cloned" && (
               <div className="flex items-center gap-1.5 border-t border-zinc-800/80 pt-2">
-                {confirmDelete ? (
+                {confirmDeleteId === selected.voice_id ? (
                   <>
                     <span className="font-mono text-[10px] text-rose-300">
                       Delete permanently?
@@ -416,7 +418,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                     <HardwareButton
                       $glow="dark"
                       $size="xs"
-                      onClick={() => setConfirmDelete(false)}
+                      onClick={() => setConfirmDeleteId(null)}
                       type="button"
                     >
                       CANCEL
@@ -426,8 +428,13 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                   <HardwareButton
                     $glow="dark"
                     $size="xs"
-                    disabled={offline}
-                    onClick={() => setConfirmDelete(true)}
+                    disabled={offline || !canClone}
+                    onClick={() => setConfirmDeleteId(selected.voice_id)}
+                    title={
+                      canClone
+                        ? "Delete this voice"
+                        : "Bank is read-only on the active engine"
+                    }
                     type="button"
                   >
                     <TrashIcon size={11} weight="bold" />

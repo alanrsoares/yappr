@@ -53,8 +53,16 @@ export function useStudioEvents(options: UseStudioEventsOptions) {
       try {
         const data = JSON.parse((e as MessageEvent).data) as {
           serverUrl?: string;
+          activeJobIds?: string[];
         };
         if (data.serverUrl) callbacksRef.current.onServerUrl?.(data.serverUrl);
+        // Reconcile after a reconnect: drop a job that finished while we were away.
+        const live = data.activeJobIds;
+        if (Array.isArray(live)) {
+          setActiveJob((prev) =>
+            prev && !live.includes(prev.id) ? null : prev,
+          );
+        }
       } catch {
         // ignore malformed payload
       }

@@ -77,16 +77,15 @@ export const Waveform: FC<WaveformProps> = ({
     setDragging(handle);
   };
 
+  // Each handle's live range; ARIA bounds and moveHandle share them.
+  const startMax = Math.max(0, endSec - MIN_CLIP_SEC);
+  const endMin = Math.min(safeDuration, startSec + MIN_CLIP_SEC);
+
   const moveHandle = (handle: "start" | "end", sec: number) => {
     if (handle === "start") {
-      const clamped = Math.max(0, Math.min(sec, endSec - MIN_CLIP_SEC));
-      onChangeTrim(clamped, endSec);
+      onChangeTrim(Math.max(0, Math.min(sec, startMax)), endSec);
     } else {
-      const clamped = Math.min(
-        safeDuration,
-        Math.max(sec, startSec + MIN_CLIP_SEC),
-      );
-      onChangeTrim(startSec, clamped);
+      onChangeTrim(startSec, Math.min(safeDuration, Math.max(sec, endMin)));
     }
   };
 
@@ -113,7 +112,8 @@ export const Waveform: FC<WaveformProps> = ({
               : null;
     if (next === null) return;
     e.preventDefault();
-    moveHandle(handle, next);
+    // Drop float drift from repeated steps (0.1 * 8 → 0.7999…) without snapping to the grid.
+    moveHandle(handle, Math.round(next * 1e6) / 1e6);
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLButtonElement>) => {
@@ -239,7 +239,7 @@ export const Waveform: FC<WaveformProps> = ({
         {/* Start trim handle */}
         <button
           aria-label="Trim start"
-          aria-valuemax={Number(safeDuration.toFixed(1))}
+          aria-valuemax={Number(startMax.toFixed(1))}
           aria-valuemin={0}
           aria-valuenow={Number(startSec.toFixed(1))}
           aria-valuetext={formatTimecode(startSec)}
@@ -262,7 +262,7 @@ export const Waveform: FC<WaveformProps> = ({
         <button
           aria-label="Trim end"
           aria-valuemax={Number(safeDuration.toFixed(1))}
-          aria-valuemin={0}
+          aria-valuemin={Number(endMin.toFixed(1))}
           aria-valuenow={Number(endSec.toFixed(1))}
           aria-valuetext={formatTimecode(endSec)}
           className="group absolute inset-y-0 z-30 -ml-2 flex w-4 cursor-ew-resize items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"

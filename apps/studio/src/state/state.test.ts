@@ -11,20 +11,33 @@ const voice = (voice_id: string) =>
 describe("studio container", () => {
   it("keeps the selection while it exists, else selects the first voice", () => {
     const store = createContainer(studioContainer);
-    store.actions.voicesLoaded({ voices: [voice("a"), voice("b")] });
+    store.actions.voicesLoaded([voice("a"), voice("b")]);
     expect(store.get("selectedVoiceId")).toBe("a");
     store.actions.voiceSelected("b");
-    store.actions.voicesLoaded({ voices: [voice("a"), voice("b")] });
+    store.actions.voicesLoaded([voice("a"), voice("b")]);
     expect(store.get("selectedVoiceId")).toBe("b");
-    store.actions.voicesLoaded({ voices: [voice("c")] });
+    store.actions.voicesLoaded([voice("c")]);
     expect(store.get("selectedVoiceId")).toBe("c");
-    store.actions.voicesLoaded({ voices: [voice("c")], selectId: "new" });
+  });
+
+  it("applies a requested selection to the first list that contains it", () => {
+    const store = createContainer(studioContainer);
+    store.actions.voicesLoaded([voice("a")]);
+    store.actions.selectionRequested("new");
+    // A racing list without the new voice keeps the pending request.
+    store.actions.voicesLoaded([voice("a")]);
+    expect(store.get("selectedVoiceId")).toBe("a");
+    store.actions.voicesLoaded([voice("a"), voice("new")]);
     expect(store.get("selectedVoiceId")).toBe("new");
+    // Consumed: a later list does not re-select it.
+    store.actions.voiceSelected("a");
+    store.actions.voicesLoaded([voice("a"), voice("new")]);
+    expect(store.get("selectedVoiceId")).toBe("a");
   });
 
   it("drops a deleted voice and clears its selection", () => {
     const store = createContainer(studioContainer);
-    store.actions.voicesLoaded({ voices: [voice("a"), voice("b")] });
+    store.actions.voicesLoaded([voice("a"), voice("b")]);
     store.actions.voiceDeleted("a");
     expect(store.get("voices").map((v) => v.voice_id)).toEqual(["b"]);
     expect(store.get("selectedVoiceId")).toBeNull();

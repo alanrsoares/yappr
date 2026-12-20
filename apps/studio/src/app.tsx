@@ -132,6 +132,7 @@ export const App: FC = () => {
 
   const refresh = useCallback(
     async (selectId?: string) => {
+      if (selectId) actions.selectionRequested(selectId);
       actions.refreshStarted();
       const [metaRes, healthRes] = await Promise.all([
         fetchStudioMeta(),
@@ -153,7 +154,7 @@ export const App: FC = () => {
         if (isErr(voicesRes)) {
           actions.voicesFailed(voicesRes.error.message);
         } else {
-          actions.voicesLoaded({ voices: voicesRes.value.voices, selectId });
+          actions.voicesLoaded(voicesRes.value.voices);
         }
       }
       actions.refreshSettled();
@@ -181,7 +182,7 @@ export const App: FC = () => {
     },
     onVoices: (list) => {
       voicesGenRef.current++;
-      actions.voicesLoaded({ voices: list });
+      actions.voicesLoaded(list);
     },
   });
 

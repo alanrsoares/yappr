@@ -12,6 +12,8 @@ type StudioState = {
   voices: ElevenLabsVoice[];
   voicesError: string | null;
   selectedVoiceId: string | null;
+  // Voice to select once a list containing it arrives (survives racing list updates).
+  pendingSelectId: string | null;
   designTakes: DesignTake[];
   activeTakeId: string | null;
   track: PlaybackTrack | null;
@@ -28,6 +30,7 @@ const initialState: StudioState = {
   voices: [],
   voicesError: null,
   selectedVoiceId: null,
+  pendingSelectId: null,
   designTakes: [],
   activeTakeId: null,
   track: null,
@@ -52,16 +55,28 @@ export const studioContainer = defineContainer("studio", {
       (_, { online, health }) => ({ offline: !online, health }),
     ),
     jobObserved: on(() => ({ offline: false })),
-    voicesLoaded: on<{ voices: ElevenLabsVoice[]; selectId?: string }>(
-      (s, { voices, selectId }) => ({
-        voices,
-        voicesError: null,
-        selectedVoiceId: selectId ?? keepSelection(s.selectedVoiceId, voices),
-      }),
-    ),
+    selectionRequested: on<string>((_, pendingSelectId) => ({
+      pendingSelectId,
+    })),
+    voicesLoaded: on<ElevenLabsVoice[]>((s, voices) => {
+      const pending = s.pendingSelectId;
+      return pending && voices.some((v) => v.voice_id === pending)
+        ? {
+            voices,
+            voicesError: null,
+            selectedVoiceId: pending,
+            pendingSelectId: null,
+          }
+        : {
+            voices,
+            voicesError: null,
+            selectedVoiceId: keepSelection(s.selectedVoiceId, voices),
+          };
+    }),
     voicesFailed: on<string>((_, voicesError) => ({ voicesError })),
     voiceSelected: on<string | null>((_, selectedVoiceId) => ({
       selectedVoiceId,
+      pendingSelectId: null,
     })),
     voiceDeleted: on<string>((s, id) => ({
       voices: s.voices.filter((v) => v.voice_id !== id),
