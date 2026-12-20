@@ -1,3 +1,4 @@
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import type { StudioJobEvent } from "../lib/event-types.js";
 import type { ActiveStudioJob, SseStatus } from "../lib/events.js";
@@ -22,6 +23,34 @@ function formatElapsed(ms: number): string {
 }
 
 const SCANNER_DOTS = [0, 1, 2, 3, 4, 5] as const;
+
+const StatusTag = tw.span("shrink-0 font-bold tracking-[0.1em] uppercase", {
+  variants: {
+    $tone: {
+      busy: "text-sky-300",
+      error: "text-rose-400",
+      live: "text-emerald-300",
+      idle: "text-amber-300",
+    },
+  },
+});
+
+const Message = tw.span("truncate text-zinc-300", {
+  variants: { $error: "text-rose-300" },
+});
+
+const ScannerDot = tw.span(
+  "h-1.5 w-2.5 rounded-[1px] transition-colors duration-100",
+  {
+    variants: {
+      $step: {
+        head: "bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]",
+        trail: "bg-sky-500/45",
+        off: "bg-zinc-800",
+      },
+    },
+  },
+);
 
 /** Real-time OLED telemetry strip fed by `/api/_events` SSE stream. */
 export const ActivityStrip: FC<ActivityStripProps> = ({
@@ -86,41 +115,37 @@ export const ActivityStrip: FC<ActivityStripProps> = ({
     >
       <div className="flex min-w-0 items-center gap-2">
         <LedLens color={ledColor} />
-        <span
-          className={`shrink-0 font-bold tracking-[0.1em] uppercase ${
+        <StatusTag
+          $tone={
             isBusy
-              ? "text-sky-300"
+              ? "busy"
               : isError
-                ? "text-rose-400"
+                ? "error"
                 : sseStatus === "live"
-                  ? "text-emerald-300"
-                  : "text-amber-300"
-          }`}
+                  ? "live"
+                  : "idle"
+          }
         >
           {statusTag}
-        </span>
+        </StatusTag>
         <span aria-hidden="true" className="text-zinc-700">
           ·
         </span>
-        <span
-          className={`truncate ${isError ? "text-rose-300" : "text-zinc-300"}`}
-        >
-          {message}
-        </span>
+        <Message $error={isError}>{message}</Message>
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
         {isBusy && (
           <div aria-hidden="true" className="flex items-center gap-1">
             {SCANNER_DOTS.map((idx) => (
-              <span
-                className={`h-1.5 w-2.5 rounded-[1px] transition-colors duration-100 ${
+              <ScannerDot
+                $step={
                   idx === activeStep
-                    ? "bg-sky-400 shadow-[0_0_6px_rgba(56,189,248,0.9)]"
+                    ? "head"
                     : idx === (activeStep + 5) % 6
-                      ? "bg-sky-500/45"
-                      : "bg-zinc-800"
-                }`}
+                      ? "trail"
+                      : "off"
+                }
                 key={idx}
               />
             ))}

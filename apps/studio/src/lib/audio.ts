@@ -136,7 +136,11 @@ export const startMicRecorder = (
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     let rafId = 0;
     let audioCtx: AudioContext | null = null;
+    let cleanedUp = false;
+    // Runs once: cancel() and the stop listener both call it, and a second close() rejects.
     const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       cancelAnimationFrame(rafId);
       onLevel(0);
       for (const track of stream.getTracks()) track.stop();

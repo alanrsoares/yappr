@@ -1,3 +1,4 @@
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import type { ChassisTheme } from "./tui-frame.js";
 
@@ -118,6 +119,29 @@ function parseDigits(raw: string, count: number): ParsedDigit[] {
   return out;
 }
 
+const DisplayBox = tw.div(
+  [
+    "relative inline-flex shrink-0 items-center justify-center",
+    "overflow-hidden",
+    "rounded-[3px] border border-zinc-800 bg-[#050705] transition-colors",
+    "duration-300",
+    "shadow-[inset_0_2px_10px_rgba(0,0,0,1),0_1px_0_rgba(255,255,255,0.06)]",
+  ],
+  {
+    variants: {
+      $kpv: [
+        "border-zinc-500/70 bg-[#1a1f2d]",
+        "shadow-[inset_0_2px_10px_rgba(0,0,0,0.92),0_1px_0_rgba(255,255,255,0.85)]",
+      ],
+      $size: { sm: "h-7.5 gap-0.5 px-1.5", md: "h-9 gap-1 px-2" },
+    },
+  },
+);
+
+const DigitSvg = tw.svg("shrink-0 overflow-visible", {
+  variants: { $size: { sm: "h-5 w-3.25", md: "h-6.5 w-4" } },
+});
+
 /** Authentic recessed 7-segment LED display inspired by KORG Kaossilator Pro+ / KPV. */
 export const SevenSegmentDisplay: FC<SevenSegmentDisplayProps> = ({
   value,
@@ -131,26 +155,20 @@ export const SevenSegmentDisplay: FC<SevenSegmentDisplayProps> = ({
   const isKpv = chassisTheme === "kpv";
   const palette =
     isKpv && tone !== "red" ? TONE_PALETTE.kpv : TONE_PALETTE[tone];
-  const digitSizeClass =
-    size === "sm" ? "h-5 w-3.25 shrink-0" : "h-6.5 w-4 shrink-0";
-  const boxClass = size === "sm" ? "h-7.5 gap-0.5 px-1.5" : "h-9 gap-1 px-2";
 
   return (
-    <div
+    <DisplayBox
+      $kpv={isKpv}
+      $size={size}
       aria-label={ariaLabel ?? `Display: ${value.trim()}`}
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[3px] border shadow-[inset_0_2px_10px_rgba(0,0,0,1),0_1px_0_rgba(255,255,255,0.06)] transition-colors duration-300 ${
-        isKpv
-          ? "border-zinc-500/70 bg-[#1a1f2d] shadow-[inset_0_2px_10px_rgba(0,0,0,0.92),0_1px_0_rgba(255,255,255,0.85)]"
-          : "border-zinc-800 bg-[#050705]"
-      } ${boxClass}`}
       role="status"
     >
       {parsed.map((digit, index) => {
         const active = SEG_MAP[digit.char] ?? "";
         return (
-          <svg
+          <DigitSvg
+            $size={size}
             aria-hidden="true"
-            className={`${digitSizeClass} overflow-visible`}
             key={index}
             viewBox="0 0 21 31"
           >
@@ -172,9 +190,9 @@ export const SevenSegmentDisplay: FC<SevenSegmentDisplayProps> = ({
               r="1.45"
               style={digit.dot ? { filter: palette.glow } : undefined}
             />
-          </svg>
+          </DigitSvg>
         );
       })}
-    </div>
+    </DisplayBox>
   );
 };

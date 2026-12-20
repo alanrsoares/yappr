@@ -1,3 +1,4 @@
+import tw from "@styled-cva/react";
 import type { FC, KeyboardEvent, PointerEvent } from "react";
 import { useRef } from "react";
 import { SilkscreenLabel } from "./tui-frame.js";
@@ -187,6 +188,32 @@ interface VerticalFaderProps {
 
 const FADER_TICKS = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const;
 
+const FaderTick = tw.span(
+  [
+    "h-px w-1.5 bg-zinc-500/60",
+    "group-data-[chassis=kpv]/chassis:bg-zinc-500/80",
+  ],
+  { variants: { $major: "w-2.5" } },
+);
+
+const LeverLabel = tw.span("", {
+  variants: {
+    $active: "text-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-950",
+  },
+});
+
+const LeverKnob = tw.span(
+  [
+    "flex h-3 w-5.5 translate-x-0 items-center justify-center",
+    "rounded-full",
+    "border border-zinc-500/40 bg-linear-to-b from-zinc-50 via-zinc-300",
+    "to-zinc-500",
+    "shadow-[0_1px_3px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.9)]",
+    "transition-transform duration-150",
+  ],
+  { variants: { $on: "translate-x-5" } },
+);
+
 /** Recessed channel fader with machined aluminum cap & calibrated silkscreen ticks. */
 export const VerticalFader: FC<VerticalFaderProps> = ({
   label,
@@ -269,12 +296,7 @@ export const VerticalFader: FC<VerticalFaderProps> = ({
           className="pointer-events-none absolute inset-y-2.5 left-1 flex flex-col justify-between"
         >
           {FADER_TICKS.map((t) => (
-            <span
-              className={`h-px bg-zinc-500/60 group-data-[chassis=kpv]/chassis:bg-zinc-500/80 ${
-                t === 0 || t === 4 || t === 8 ? "w-2.5" : "w-1.5"
-              }`}
-              key={t}
-            />
+            <FaderTick $major={t % 4 === 0} key={t} />
           ))}
         </div>
         <div
@@ -282,12 +304,7 @@ export const VerticalFader: FC<VerticalFaderProps> = ({
           className="pointer-events-none absolute inset-y-2.5 right-1 flex flex-col justify-between items-end"
         >
           {FADER_TICKS.map((t) => (
-            <span
-              className={`h-px bg-zinc-500/60 group-data-[chassis=kpv]/chassis:bg-zinc-500/80 ${
-                t === 0 || t === 4 || t === 8 ? "w-2.5" : "w-1.5"
-              }`}
-              key={t}
-            />
+            <FaderTick $major={t % 4 === 0} key={t} />
           ))}
         </div>
 
@@ -335,24 +352,8 @@ export const SlideLever: FC<SlideLeverProps> = ({
       <SilkscreenLabel className="text-[8.5px]">{label}</SilkscreenLabel>
     )}
     <div className="flex w-13 justify-between px-0.5 font-mono text-[7.5px] font-semibold tracking-wider text-zinc-400 uppercase group-data-[chassis=kpv]/chassis:text-zinc-600">
-      <span
-        className={
-          !checked
-            ? "text-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-950"
-            : ""
-        }
-      >
-        {leftLabel}
-      </span>
-      <span
-        className={
-          checked
-            ? "text-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-950"
-            : ""
-        }
-      >
-        {rightLabel}
-      </span>
+      <LeverLabel $active={!checked}>{leftLabel}</LeverLabel>
+      <LeverLabel $active={checked}>{rightLabel}</LeverLabel>
     </div>
     <button
       aria-checked={checked}
@@ -363,17 +364,13 @@ export const SlideLever: FC<SlideLeverProps> = ({
       title={title}
       type="button"
     >
-      <span
-        className={`flex h-3 w-5.5 items-center justify-center rounded-full border border-zinc-500/40 bg-linear-to-b from-zinc-50 via-zinc-300 to-zinc-500 shadow-[0_1px_3px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.9)] transition-transform duration-150 ${
-          checked ? "translate-x-5" : "translate-x-0"
-        }`}
-      >
+      <LeverKnob $on={checked}>
         <span className="flex gap-0.5">
           <span className="h-1.5 w-px bg-zinc-600/70" />
           <span className="h-1.5 w-px bg-zinc-600/70" />
           <span className="h-1.5 w-px bg-zinc-600/70" />
         </span>
-      </span>
+      </LeverKnob>
     </button>
   </div>
 );

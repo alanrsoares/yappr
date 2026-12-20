@@ -7,6 +7,7 @@ import {
   TrashIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
+import tw from "@styled-cva/react";
 import type { ElevenLabsVoice } from "@yappr/sdk/speech";
 import type { FC } from "react";
 import { useId, useState } from "react";
@@ -23,6 +24,70 @@ import {
   StudioInput,
 } from "./tui-frame.js";
 
+const VOICE_ROW = [
+  "flex w-full cursor-pointer items-center gap-2 rounded-[3px] px-2 py-1.5",
+  "text-left font-mono text-xs transition-colors",
+];
+
+const SavedVoiceRow = tw.button([...VOICE_ROW, "justify-between"], {
+  variants: {
+    $active: {
+      true: [
+        "bg-emerald-500/12 text-zinc-50 ring-1 ring-emerald-400/45",
+        "group-data-[chassis=kpv]/chassis:bg-sky-50",
+        "group-data-[chassis=kpv]/chassis:text-zinc-950",
+        "group-data-[chassis=kpv]/chassis:ring-sky-400/60",
+      ],
+      false: [
+        "text-zinc-300 hover:bg-zinc-900/90 hover:text-zinc-100",
+        "group-data-[chassis=kpv]/chassis:text-zinc-700",
+        "group-data-[chassis=kpv]/chassis:hover:bg-zinc-200/70",
+        "group-data-[chassis=kpv]/chassis:hover:text-zinc-950",
+      ],
+    },
+  },
+});
+
+const EngineVoiceRow = tw.button(VOICE_ROW, {
+  variants: {
+    $active: {
+      true: [
+        "bg-zinc-800 text-zinc-50 ring-1 ring-zinc-600",
+        "group-data-[chassis=kpv]/chassis:bg-zinc-200/80",
+        "group-data-[chassis=kpv]/chassis:text-zinc-950",
+        "group-data-[chassis=kpv]/chassis:ring-zinc-400",
+      ],
+      false: [
+        "text-zinc-400 hover:bg-zinc-900/90 hover:text-zinc-200",
+        "group-data-[chassis=kpv]/chassis:text-zinc-600",
+        "group-data-[chassis=kpv]/chassis:hover:bg-zinc-200/60",
+        "group-data-[chassis=kpv]/chassis:hover:text-zinc-950",
+      ],
+    },
+  },
+});
+
+const OriginBadge = tw.span(
+  "shrink-0 rounded-[2px] border px-1 py-px text-[9px] font-bold",
+  {
+    variants: {
+      $origin: {
+        designed: [
+          "border-sky-500/50 bg-sky-950/50 text-sky-300",
+          "group-data-[chassis=kpv]/chassis:border-sky-400",
+          "group-data-[chassis=kpv]/chassis:bg-sky-50",
+          "group-data-[chassis=kpv]/chassis:text-sky-700",
+        ],
+        cloned: [
+          "border-emerald-500/50 bg-emerald-950/50 text-emerald-300",
+          "group-data-[chassis=kpv]/chassis:border-emerald-500/60",
+          "group-data-[chassis=kpv]/chassis:bg-emerald-50",
+          "group-data-[chassis=kpv]/chassis:text-emerald-700",
+        ],
+      },
+    },
+  },
+);
 interface VoiceLibraryProps {
   voices: readonly ElevenLabsVoice[];
   selectedId: string | null;
@@ -50,7 +115,8 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   const [busyAction, setBusyAction] = useState<
     "ref" | "test" | "delete" | null
   >(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Bound to the voice it was opened for, so a selection change cannot retarget it.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +125,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   const selected = voices.find((v) => v.voice_id === selectedId) ?? null;
 
   const handleSelect = (id: string) => {
-    setConfirmDelete(false);
+    setConfirmDeleteId(null);
     setError(null);
     onSelect(id);
   };
@@ -119,17 +185,18 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
   };
 
   const handleDelete = async () => {
-    if (selected?.source !== "cloned") return;
+    const id = confirmDeleteId;
+    if (!id || id !== selected?.voice_id) return;
     setError(null);
     setBusyAction("delete");
-    const res = await studioClient.deleteVoice(selected.voice_id);
+    const res = await studioClient.deleteVoice(id);
     setBusyAction(null);
     if (isErr(res)) {
       setError(res.error.message);
       return;
     }
-    setConfirmDelete(false);
-    onDeleted(selected.voice_id);
+    setConfirmDeleteId(null);
+    onDeleted(id);
   };
 
   return (
@@ -173,12 +240,9 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                 const active = v.voice_id === selectedId;
                 const isDesigned = Boolean(v.design);
                 return (
-                  <button
-                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[3px] px-2 py-1.5 text-left font-mono text-xs transition-colors ${
-                      active
-                        ? "bg-emerald-500/12 text-zinc-50 ring-1 ring-emerald-400/45 group-data-[chassis=kpv]/chassis:bg-sky-50 group-data-[chassis=kpv]/chassis:text-zinc-950 group-data-[chassis=kpv]/chassis:ring-sky-400/60"
-                        : "text-zinc-300 hover:bg-zinc-900/90 hover:text-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-700 group-data-[chassis=kpv]/chassis:hover:bg-zinc-200/70 group-data-[chassis=kpv]/chassis:hover:text-zinc-950"
-                    }`}
+                  <SavedVoiceRow
+                    $active={active}
+                    aria-pressed={active}
                     key={v.voice_id}
                     onClick={() => handleSelect(v.voice_id)}
                     type="button"
@@ -191,12 +255,8 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                       />
                       <span className="truncate">{v.name}</span>
                     </span>
-                    <span
-                      className={`shrink-0 rounded-[2px] border px-1 py-px text-[9px] font-bold ${
-                        isDesigned
-                          ? "border-sky-500/50 bg-sky-950/50 text-sky-300 group-data-[chassis=kpv]/chassis:border-sky-400 group-data-[chassis=kpv]/chassis:bg-sky-50 group-data-[chassis=kpv]/chassis:text-sky-700"
-                          : "border-emerald-500/50 bg-emerald-950/50 text-emerald-300 group-data-[chassis=kpv]/chassis:border-emerald-500/60 group-data-[chassis=kpv]/chassis:bg-emerald-50 group-data-[chassis=kpv]/chassis:text-emerald-700"
-                      }`}
+                    <OriginBadge
+                      $origin={isDesigned ? "designed" : "cloned"}
                       title={
                         isDesigned
                           ? "Frozen from Voice Design"
@@ -204,8 +264,8 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                       }
                     >
                       {isDesigned ? "D" : "C"}
-                    </span>
-                  </button>
+                    </OriginBadge>
+                  </SavedVoiceRow>
                 );
               })}
             </div>
@@ -230,19 +290,16 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
               {engineVoices.map((v) => {
                 const active = v.voice_id === selectedId;
                 return (
-                  <button
-                    className={`flex w-full cursor-pointer items-center gap-2 rounded-[3px] px-2 py-1.5 text-left font-mono text-xs transition-colors ${
-                      active
-                        ? "bg-zinc-800 text-zinc-50 ring-1 ring-zinc-600 group-data-[chassis=kpv]/chassis:bg-zinc-200/80 group-data-[chassis=kpv]/chassis:text-zinc-950 group-data-[chassis=kpv]/chassis:ring-zinc-400"
-                        : "text-zinc-400 hover:bg-zinc-900/90 hover:text-zinc-200 group-data-[chassis=kpv]/chassis:text-zinc-600 group-data-[chassis=kpv]/chassis:hover:bg-zinc-200/60 group-data-[chassis=kpv]/chassis:hover:text-zinc-950"
-                    }`}
+                  <EngineVoiceRow
+                    $active={active}
+                    aria-pressed={active}
                     key={v.voice_id}
                     onClick={() => handleSelect(v.voice_id)}
                     type="button"
                   >
                     <LedDot $color={active ? "amber" : "off"} />
                     <span className="truncate">{v.name}</span>
-                  </button>
+                  </EngineVoiceRow>
                 );
               })}
             </div>
@@ -344,7 +401,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
 
             {selected.source === "cloned" && (
               <div className="flex items-center gap-1.5 border-t border-zinc-800/80 pt-2">
-                {confirmDelete ? (
+                {confirmDeleteId === selected.voice_id ? (
                   <>
                     <span className="font-mono text-[10px] text-rose-300">
                       Delete permanently?
@@ -361,7 +418,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                     <HardwareButton
                       $glow="dark"
                       $size="xs"
-                      onClick={() => setConfirmDelete(false)}
+                      onClick={() => setConfirmDeleteId(null)}
                       type="button"
                     >
                       CANCEL
@@ -371,8 +428,13 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
                   <HardwareButton
                     $glow="dark"
                     $size="xs"
-                    disabled={offline}
-                    onClick={() => setConfirmDelete(true)}
+                    disabled={offline || !canClone}
+                    onClick={() => setConfirmDeleteId(selected.voice_id)}
+                    title={
+                      canClone
+                        ? "Delete this voice"
+                        : "Bank is read-only on the active engine"
+                    }
                     type="button"
                   >
                     <TrashIcon size={11} weight="bold" />

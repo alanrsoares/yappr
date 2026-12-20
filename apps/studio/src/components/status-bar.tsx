@@ -3,6 +3,7 @@ import {
   KeyboardIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
+import tw from "@styled-cva/react";
 import type { HealthResponse } from "@yappr/sdk/speech";
 import type { FC } from "react";
 import { useState } from "react";
@@ -38,13 +39,41 @@ interface TopDeckBarProps {
   onToggleShortcuts: () => void;
 }
 
+const PillLabel = tw.span("text-zinc-500", {
+  variants: { $enabled: "text-zinc-200" },
+});
+
+const EngineName = tw.span("font-semibold text-sky-300", {
+  variants: { $offline: "text-rose-400" },
+});
+
+const ReadoutKey = tw.button(
+  [
+    "h-3.5 w-9 cursor-pointer rounded-[2px] border border-zinc-800",
+    "bg-[#07090a]",
+    "font-mono text-[6.5px] font-bold tracking-wider uppercase",
+    "transition-colors",
+    "shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)]",
+    "group-data-[chassis=kpv]/chassis:border-zinc-500/70",
+    "group-data-[chassis=kpv]/chassis:bg-[#141822]",
+  ],
+  {
+    variants: {
+      $active: {
+        true: "text-zinc-100 [text-shadow:0_0_6px_rgba(255,255,255,0.6)]",
+        false: "text-zinc-600 hover:text-zinc-400",
+      },
+    },
+  },
+);
+
 const FeaturePill: FC<{ label: string; enabled: boolean }> = ({
   label,
   enabled,
 }) => (
   <span className="inline-flex items-center gap-1.5 text-[10px] tracking-[0.08em] uppercase">
     <LedLens color={enabled ? "green" : "off"} />
-    <span className={enabled ? "text-zinc-200" : "text-zinc-500"}>{label}</span>
+    <PillLabel $enabled={enabled}>{label}</PillLabel>
     <span className="sr-only">{enabled ? "enabled" : "unsupported"}</span>
   </span>
 );
@@ -118,13 +147,7 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
             $glow={activeTab === "clone" ? (isKpv ? "cyan" : "green") : "dark"}
             $size="tab"
             aria-pressed={activeTab === "clone"}
-            className={
-              activeTab === "clone"
-                ? isKpv
-                  ? "ring-1 ring-sky-200/60"
-                  : "ring-1 ring-emerald-200/45"
-                : ""
-            }
+            className="aria-pressed:ring-1 aria-pressed:ring-emerald-200/45 group-data-[chassis=kpv]/chassis:aria-pressed:ring-sky-200/60"
             onClick={() => onSelectTab("clone")}
             type="button"
           >
@@ -134,7 +157,7 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
             $glow={activeTab === "design" ? "cyan" : "dark"}
             $size="tab"
             aria-pressed={activeTab === "design"}
-            className={activeTab === "design" ? "ring-1 ring-sky-200/55" : ""}
+            className="aria-pressed:ring-1 aria-pressed:ring-sky-200/55"
             onClick={() => onSelectTab("design")}
             type="button"
           >
@@ -154,45 +177,29 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
             value={sevenSegValue}
           />
           <div className="flex flex-col gap-0.5">
-            <button
+            <ReadoutKey
+              $active={readoutMode === "mode"}
               aria-pressed={readoutMode === "mode"}
-              className={`h-3.5 w-9 cursor-pointer rounded-[2px] border border-zinc-800 bg-[#07090a] font-mono text-[6.5px] font-bold tracking-wider uppercase shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)] transition-colors group-data-[chassis=kpv]/chassis:border-zinc-500/70 group-data-[chassis=kpv]/chassis:bg-[#141822] ${
-                readoutMode === "mode"
-                  ? "text-zinc-100 [text-shadow:0_0_6px_rgba(255,255,255,0.6)]"
-                  : "text-zinc-600 hover:text-zinc-400"
-              }`}
               onClick={() => setReadoutMode("mode")}
               type="button"
             >
               MODE
-            </button>
-            <button
+            </ReadoutKey>
+            <ReadoutKey
+              $active={readoutMode === "bank"}
               aria-pressed={readoutMode === "bank"}
-              className={`h-3.5 w-9 cursor-pointer rounded-[2px] border border-zinc-800 bg-[#07090a] font-mono text-[6.5px] font-bold tracking-wider uppercase shadow-[inset_0_1px_4px_rgba(0,0,0,0.95)] transition-colors group-data-[chassis=kpv]/chassis:border-zinc-500/70 group-data-[chassis=kpv]/chassis:bg-[#141822] ${
-                readoutMode === "bank"
-                  ? "text-zinc-100 [text-shadow:0_0_6px_rgba(255,255,255,0.6)]"
-                  : "text-zinc-600 hover:text-zinc-400"
-              }`}
               onClick={() => setReadoutMode("bank")}
               type="button"
             >
               BANK
-            </button>
+            </ReadoutKey>
           </div>
         </div>
 
         <OledScreen className="oled-scanlines flex flex-wrap items-center gap-2.5 px-3 py-1.5 text-[11px]">
           <div className="flex items-center gap-1.5">
             <span className="text-[9.5px] text-zinc-500">ENG</span>
-            <span
-              className={
-                offline
-                  ? "font-semibold text-rose-400"
-                  : "font-semibold text-sky-300"
-              }
-            >
-              {engineName}
-            </span>
+            <EngineName $offline={offline}>{engineName}</EngineName>
           </div>
           <span aria-hidden="true" className="text-zinc-700">
             |
@@ -245,8 +252,9 @@ export const TopDeckBar: FC<TopDeckBarProps> = ({
           title="Refresh server health & voices"
           type="button"
         >
+          {/* Button is disabled exactly while loading. */}
           <ArrowsClockwiseIcon
-            className={loading ? "animate-spin" : ""}
+            className="in-disabled:animate-spin"
             size={14}
             weight="bold"
           />

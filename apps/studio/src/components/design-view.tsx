@@ -7,6 +7,7 @@ import {
   SparkleIcon,
   WarningIcon,
 } from "@phosphor-icons/react";
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { studioClient } from "../lib/api.js";
@@ -35,6 +36,44 @@ export interface DesignTake {
   blobUrl: string;
 }
 
+const TraitChip = tw.button(
+  [
+    "inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border",
+    "px-2 py-1 font-mono text-[10px] transition-all",
+  ],
+  {
+    variants: {
+      $active: {
+        true: [
+          "border-sky-400/60 bg-sky-950/45 text-sky-200",
+          "shadow-[inset_0_1px_0_rgba(125,211,252,0.2)]",
+          "group-data-[chassis=kpv]/chassis:border-sky-500",
+          "group-data-[chassis=kpv]/chassis:bg-sky-50",
+          "group-data-[chassis=kpv]/chassis:text-sky-900",
+          "group-data-[chassis=kpv]/chassis:shadow-none",
+        ],
+        false: [
+          "border-black/80 bg-linear-to-b from-[#23272e] to-[#17191e]",
+          "text-zinc-300",
+          "shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.6)]",
+          "hover:border-zinc-600 hover:text-zinc-100",
+          "group-data-[chassis=kpv]/chassis:border-zinc-300",
+          "group-data-[chassis=kpv]/chassis:from-white",
+          "group-data-[chassis=kpv]/chassis:to-zinc-100",
+          "group-data-[chassis=kpv]/chassis:text-zinc-700",
+          "group-data-[chassis=kpv]/chassis:shadow-[0_1px_2px_rgba(15,23,42,0.08)]",
+          "group-data-[chassis=kpv]/chassis:hover:border-zinc-400",
+          "group-data-[chassis=kpv]/chassis:hover:text-zinc-950",
+        ],
+      },
+    },
+  },
+);
+
+const TakeCard = tw(OledScreen)(
+  "flex flex-col gap-2 border-zinc-800/90 p-2.5 transition-colors",
+  { variants: { $active: "border-sky-400/60" } },
+);
 interface DesignViewProps {
   canDesign: boolean;
   canClone: boolean;
@@ -245,20 +284,16 @@ export const DesignView: FC<DesignViewProps> = ({
           {TRAIT_CHIPS.map((chip) => {
             const active = hasTrait(chip);
             return (
-              <button
+              <TraitChip
+                $active={active}
                 aria-pressed={active}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border px-2 py-1 font-mono text-[10px] transition-all ${
-                  active
-                    ? "border-sky-400/60 bg-sky-950/45 text-sky-200 shadow-[inset_0_1px_0_rgba(125,211,252,0.2)] group-data-[chassis=kpv]/chassis:border-sky-500 group-data-[chassis=kpv]/chassis:bg-sky-50 group-data-[chassis=kpv]/chassis:text-sky-900 group-data-[chassis=kpv]/chassis:shadow-none"
-                    : "border-black/80 bg-linear-to-b from-[#23272e] to-[#17191e] text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.6)] hover:border-zinc-600 hover:text-zinc-100 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:from-white group-data-[chassis=kpv]/chassis:to-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-700 group-data-[chassis=kpv]/chassis:shadow-[0_1px_2px_rgba(15,23,42,0.08)] group-data-[chassis=kpv]/chassis:hover:border-zinc-400 group-data-[chassis=kpv]/chassis:hover:text-zinc-950"
-                }`}
                 key={chip}
                 onClick={() => toggleTrait(chip)}
                 type="button"
               >
                 <LedDot $color={active ? "cyan" : "off"} className="size-1.5" />
                 <span>{chip}</span>
-              </button>
+              </TraitChip>
             );
           })}
         </div>
@@ -344,12 +379,7 @@ export const DesignView: FC<DesignViewProps> = ({
               const active = take.id === activeTakeId;
               const isFreezing = freezingId === take.id;
               return (
-                <OledScreen
-                  className={`flex flex-col gap-2 p-2.5 transition-colors ${
-                    active ? "border-sky-400/60" : "border-zinc-800/90"
-                  }`}
-                  key={take.id}
-                >
+                <TakeCard $active={active} key={take.id}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <LedDot $color={active ? "cyan" : "off"} />
@@ -442,7 +472,7 @@ export const DesignView: FC<DesignViewProps> = ({
                       </HardwareButton>
                     </div>
                   )}
-                </OledScreen>
+                </TakeCard>
               );
             })}
           </div>

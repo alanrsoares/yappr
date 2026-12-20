@@ -1,7 +1,7 @@
 import { match } from "@onrails/pattern";
 import { isErr } from "@onrails/result";
 import { WarningCircleIcon, XIcon } from "@phosphor-icons/react";
-import type { ElevenLabsVoice, HealthResponse } from "@yappr/sdk/speech";
+import { useContainer, useStoreValues } from "@re-reduced/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityStrip } from "./components/activity-strip.js";
@@ -13,7 +13,7 @@ import {
 } from "./components/chassis-ports.js";
 import { CloneView } from "./components/clone-view.js";
 import { ControlWing } from "./components/control-wing.js";
-import { type DesignTake, DesignView } from "./components/design-view.js";
+import { DesignView } from "./components/design-view.js";
 import { PlaybackBar, type PlaybackTrack } from "./components/playback-bar.js";
 import {
   BottomShortcutBar,
@@ -33,6 +33,7 @@ import {
 import { VoiceLibrary } from "./components/voice-library.js";
 import { fetchStudioMeta, studioClient } from "./lib/api.js";
 import { useStudioEvents } from "./lib/events.js";
+import { studioContainer } from "./state/studio.js";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -65,21 +66,27 @@ export const App: FC = () => {
   const [chassisTheme, setChassisTheme] = useState<ChassisTheme>(
     loadInitialChassisTheme,
   );
-  const [serverUrl, setServerUrl] = useState("http://localhost:8000");
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [voices, setVoices] = useState<ElevenLabsVoice[]>([]);
-  const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
-  const [offline, setOffline] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const store = useContainer(studioContainer);
+  const { actions } = store;
+  const {
+    serverUrl,
+    health,
+    voices,
+    selectedVoiceId,
+    offline,
+    loading,
+    voicesError,
+    designTakes,
+    activeTakeId,
+    track,
+    isPlaying,
+    currentTime,
+    duration,
+  } = useStoreValues(store);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [voicesError, setVoicesError] = useState<string | null>(null);
   // Bumped by every refresh and voice mutation; stale list results are dropped.
   const voicesGenRef = useRef(0);
   const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
-
-  // Ephemeral in-memory Voice Design A/B session history
-  const [designTakes, setDesignTakes] = useState<DesignTake[]>([]);
-  const [activeTakeId, setActiveTakeId] = useState<string | null>(null);
 
   // Analog master controls
   const [monitorVolume, setMonitorVolume] = useState(0.85);
@@ -90,10 +97,6 @@ export const App: FC = () => {
 
   // Shared audio transport
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [track, setTrack] = useState<PlaybackTrack | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
 
   // Active workspace shortcut hooks
   const cloneHandlersRef = useRef<{
@@ -127,48 +130,37 @@ export const App: FC = () => {
     [],
   );
 
-  const refresh = useCallback(async (selectId?: string) => {
-    setLoading(true);
-    const [metaRes, healthRes] = await Promise.all([
-      fetchStudioMeta(),
-      studioClient.health(),
-    ]);
-    if (!isErr(metaRes)) {
-      setServerUrl(metaRes.value.serverUrl);
-    }
-    if (isErr(healthRes)) {
-      setHealth(null);
-      setOffline(true);
-      setLoading(false);
-      return;
-    }
-    setHealth(healthRes.value);
-    setOffline(false);
-
-    const gen = ++voicesGenRef.current;
-    const voicesRes = await studioClient.listStudioVoices({ all: true });
-    if (gen !== voicesGenRef.current) {
-      setLoading(false);
-      return;
-    }
-    if (isErr(voicesRes)) {
-      setVoicesError(voicesRes.error.message);
-    } else {
-      setVoicesError(null);
-      const list = voicesRes.value.voices;
-      setVoices(list);
-      if (selectId) {
-        setSelectedVoiceId(selectId);
-      } else {
-        setSelectedVoiceId((curr) =>
-          curr && list.some((v) => v.voice_id === curr)
-            ? curr
-            : (list[0]?.voice_id ?? null),
-        );
+  const refresh = useCallback(
+    async (selectId?: string) => {
+      if (selectId) actions.selectionRequested(selectId);
+      actions.refreshStarted();
+      const [metaRes, healthRes] = await Promise.all([
+        fetchStudioMeta(),
+        studioClient.health(),
+      ]);
+      if (!isErr(metaRes)) {
+        actions.serverUrlResolved(metaRes.value.serverUrl);
       }
-    }
-    setLoading(false);
-  }, []);
+      if (isErr(healthRes)) {
+        actions.healthReceived({ online: false, health: null });
+        actions.refreshSettled();
+        return;
+      }
+      actions.healthReceived({ online: true, health: healthRes.value });
+
+      const gen = ++voicesGenRef.current;
+      const voicesRes = await studioClient.listStudioVoices({ all: true });
+      if (gen === voicesGenRef.current) {
+        if (isErr(voicesRes)) {
+          actions.voicesFailed(voicesRes.error.message);
+        } else {
+          actions.voicesLoaded(voicesRes.value.voices);
+        }
+      }
+      actions.refreshSettled();
+    },
+    [actions],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.chassis = chassisTheme;
@@ -182,22 +174,15 @@ export const App: FC = () => {
   const activeJobRef = useRef(false);
 
   const { sseStatus, activeJob, liveElapsedMs, lastJob } = useStudioEvents({
-    onServerUrl: setServerUrl,
+    onServerUrl: (url) => actions.serverUrlResolved(url),
     onHealth: (online, nextHealth) => {
       if (!online && activeJobRef.current) return;
-      setOffline(!online);
-      setHealth(nextHealth);
-      setLoading(false);
+      actions.healthReceived({ online, health: nextHealth });
+      actions.refreshSettled();
     },
     onVoices: (list) => {
       voicesGenRef.current++;
-      setVoicesError(null);
-      setVoices(list);
-      setSelectedVoiceId((curr) =>
-        curr && list.some((v) => v.voice_id === curr)
-          ? curr
-          : (list[0]?.voice_id ?? null),
-      );
+      actions.voicesLoaded(list);
     },
   });
 
@@ -205,7 +190,7 @@ export const App: FC = () => {
 
   useEffect(() => {
     if (activeJob || lastJob?.phase === "done") {
-      setOffline(false);
+      actions.jobObserved();
     }
   }, [activeJob, lastJob]);
 
@@ -219,14 +204,7 @@ export const App: FC = () => {
 
   const handlePlayTrack = useCallback(
     (next: PlaybackTrack) => {
-      setTrack((prev) => {
-        if (prev?.ephemeral && prev.url !== next.url) {
-          URL.revokeObjectURL(prev.url);
-        }
-        return next;
-      });
-      setCurrentTime(0);
-      setDuration(0);
+      actions.trackLoaded(next);
       const audio = audioRef.current;
       if (!audio) return;
       audio.src = next.url;
@@ -234,7 +212,7 @@ export const App: FC = () => {
       audio.playbackRate = playbackRate;
       audio.loop = loopMonitor;
       void audio.play().catch(() => {
-        setIsPlaying(false);
+        actions.playingChanged(false);
       });
     },
     [loopMonitor, monitorVolume, playbackRate],
@@ -245,7 +223,7 @@ export const App: FC = () => {
     if (!audio || !track) return;
     if (audio.paused) {
       void audio.play().catch(() => {
-        setIsPlaying(false);
+        actions.playingChanged(false);
       });
     } else {
       audio.pause();
@@ -256,8 +234,16 @@ export const App: FC = () => {
     const audio = audioRef.current;
     if (!audio) return;
     audio.currentTime = sec;
-    setCurrentTime(sec);
+    actions.timeUpdated(sec);
   }, []);
+
+  // The monitor owns ephemeral URLs: revoke one once its track is replaced.
+  useEffect(
+    () => () => {
+      if (track?.ephemeral) URL.revokeObjectURL(track.url);
+    },
+    [track],
+  );
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -365,15 +351,10 @@ export const App: FC = () => {
               offline={effectiveOffline}
               onDeleted={(deletedId) => {
                 voicesGenRef.current++;
-                setVoices((prev) =>
-                  prev.filter((v) => v.voice_id !== deletedId),
-                );
-                setSelectedVoiceId((curr) =>
-                  curr === deletedId ? null : curr,
-                );
+                actions.voiceDeleted(deletedId);
               }}
               onPlayTrack={handlePlayTrack}
-              onSelect={setSelectedVoiceId}
+              onSelect={(id) => actions.voiceSelected(id)}
               selectedId={selectedVoiceId}
               voices={voices}
             />
@@ -458,12 +439,11 @@ export const App: FC = () => {
                       liveElapsedMs={liveElapsedMs}
                       offline={effectiveOffline}
                       onAddTake={(take) => {
-                        setDesignTakes((prev) => [take, ...prev]);
-                        setActiveTakeId(take.id);
+                        actions.takeAdded(take);
                       }}
                       onPlayTrack={handlePlayTrack}
                       onSelectTake={(take) => {
-                        setActiveTakeId(take.id);
+                        actions.takeSelected(take.id);
                         handlePlayTrack({
                           id: take.id,
                           label: `Take #${String(take.index).padStart(2, "0")} — ${take.design.slice(0, 40)}`,
@@ -510,11 +490,15 @@ export const App: FC = () => {
 
           {/* Hidden HTMLAudioElement for shared monitor playback */}
           <audio
-            onEnded={() => setIsPlaying(false)}
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-            onPause={() => setIsPlaying(false)}
-            onPlay={() => setIsPlaying(true)}
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+            onEnded={() => actions.playingChanged(false)}
+            onLoadedMetadata={(e) =>
+              actions.durationLoaded(e.currentTarget.duration || 0)
+            }
+            onPause={() => actions.playingChanged(false)}
+            onPlay={() => actions.playingChanged(true)}
+            onTimeUpdate={(e) =>
+              actions.timeUpdated(e.currentTarget.currentTime)
+            }
             ref={audioRef}
           />
 

@@ -4,6 +4,7 @@ import {
   PlayIcon,
   SpeakerHighIcon,
 } from "@phosphor-icons/react";
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { formatTimecode } from "../lib/audio.js";
 import {
@@ -13,6 +14,18 @@ import {
   OledScreen,
   SilkscreenLabel,
 } from "./tui-frame.js";
+
+const FaderCap = tw.span(
+  [
+    "pointer-events-none absolute top-1/2 flex h-4.5 w-3.5",
+    "-translate-x-1/2 -translate-y-1/2",
+    "items-center justify-center rounded-[2px] border border-zinc-900",
+    "bg-linear-to-b from-zinc-200 via-zinc-300 to-zinc-500",
+    "shadow-[0_2px_6px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.85)]",
+    "transition-[left] duration-75",
+  ],
+  { variants: { $idle: "opacity-45" } },
+);
 
 export interface PlaybackTrack {
   id: string;
@@ -126,15 +139,13 @@ export const PlaybackBar: FC<PlaybackBarProps> = ({
               />
             </span>
             {/* Machined horizontal fader cap */}
-            <span
+            <FaderCap
+              $idle={!track}
               aria-hidden="true"
-              className={`pointer-events-none absolute top-1/2 flex h-4.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[2px] border border-zinc-900 bg-linear-to-b from-zinc-200 via-zinc-300 to-zinc-500 shadow-[0_2px_6px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.85)] transition-[left] duration-75 ${
-                track ? "opacity-100" : "opacity-45"
-              }`}
               style={{ left: `${progress}%` }}
             >
               <span className="h-3 w-[1.5px] bg-zinc-800/85" />
-            </span>
+            </FaderCap>
           </div>
         </OledScreen>
 

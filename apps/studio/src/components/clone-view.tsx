@@ -9,6 +9,9 @@ import {
   UploadSimpleIcon,
   WarningIcon,
 } from "@phosphor-icons/react";
+import { useField, useFormContainer } from "@re-reduced/form/react";
+import { useContainer, useStoreValues } from "@re-reduced/react";
+import tw from "@styled-cva/react";
 import type { ChangeEvent, DragEvent, FC } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { studioClient } from "../lib/api.js";
@@ -21,6 +24,12 @@ import {
   sliceAudioBufferToMono,
   startMicRecorder,
 } from "../lib/audio.js";
+import {
+  type CloneFormValues,
+  cloneSessionContainer,
+  defineCloneForm,
+  voiceNameFromLabel,
+} from "../state/clone.js";
 import type { PlaybackTrack } from "./playback-bar.js";
 import { SevenSegmentDisplay } from "./seven-segment.js";
 import {
@@ -54,6 +63,69 @@ interface CloneViewProps {
 }
 
 const WAVEFORM_BUCKETS = 120;
+
+const VuBar = tw.span("h-3 rounded-[1px] transition-colors duration-75", {
+  variants: {
+    $zone: { safe: "", warn: "", peak: "" },
+    $lit: { true: "", false: "" },
+  },
+  compoundVariants: [
+    { $zone: "safe", $lit: false, class: "bg-emerald-950/35" },
+    {
+      $zone: "safe",
+      $lit: true,
+      class: "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]",
+    },
+    { $zone: "warn", $lit: false, class: "bg-amber-950/45" },
+    {
+      $zone: "warn",
+      $lit: true,
+      class: "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]",
+    },
+    { $zone: "peak", $lit: false, class: "bg-rose-950/45" },
+    {
+      $zone: "peak",
+      $lit: true,
+      class: "bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.85)]",
+    },
+  ],
+});
+
+const DropZone = tw.label(
+  [
+    "group relative flex cursor-pointer flex-col items-center",
+    "justify-center gap-2.5",
+    "rounded-[4px] border border-dashed p-4 text-center font-mono",
+    "transition-all",
+    "has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
+    "has-focus-visible:outline-emerald-400",
+  ],
+  {
+    variants: {
+      $dragOver: {
+        true: [
+          "border-emerald-400 bg-emerald-950/25 text-emerald-200",
+          "shadow-[inset_0_0_24px_rgba(52,211,153,0.12)]",
+          "group-data-[chassis=kpv]/chassis:border-sky-500",
+          "group-data-[chassis=kpv]/chassis:bg-sky-50",
+          "group-data-[chassis=kpv]/chassis:text-sky-900",
+        ],
+        false: [
+          "border-zinc-700/80 bg-[#0b0d10] text-zinc-400",
+          "shadow-[inset_0_2px_10px_rgba(0,0,0,0.85)]",
+          "hover:border-zinc-500 hover:bg-[#0e1116] hover:text-zinc-200",
+          "group-data-[chassis=kpv]/chassis:border-zinc-300",
+          "group-data-[chassis=kpv]/chassis:bg-white/80",
+          "group-data-[chassis=kpv]/chassis:text-zinc-600",
+          "group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_4px_rgba(15,23,42,0.06)]",
+          "group-data-[chassis=kpv]/chassis:hover:border-sky-400",
+          "group-data-[chassis=kpv]/chassis:hover:bg-white",
+          "group-data-[chassis=kpv]/chassis:hover:text-zinc-900",
+        ],
+      },
+    },
+  },
+);
 const ACCEPTED_FORMATS = ["WAV", "MP3", "M4A", "OGG", "FLAC", "WEBM"] as const;
 
 function formatSevenSegSec(sec: number): string {
@@ -76,26 +148,26 @@ export const CloneView: FC<CloneViewProps> = ({
   const transcriptId = useId();
   const voiceNameId = useId();
 
-  const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
-  const [peaks, setPeaks] = useState<number[]>([]);
-  const [sourceName, setSourceName] = useState<string>("");
-  const [startSec, setStartSec] = useState(0);
-  const [endSec, setEndSec] = useState(0);
-  const [playheadSec, setPlayheadSec] = useState<number | null>(null);
+  const session = useContainer(cloneSessionContainer);
+  const {
+    audioBuffer,
+    peaks,
+    sourceName,
+    startSec,
+    endSec,
+    playheadSec,
+    recording,
+    recElapsed,
+    transcribing,
+    savedNotice,
+    error,
+  } = useStoreValues(session);
+  const sa = session.actions;
 
-  const [recording, setRecording] = useState(false);
-  const [recElapsed, setRecElapsed] = useState(0);
   const [vuLevel, setVuLevel] = useState(0);
+  const [dragOver, setDragOver] = useState(false);
   const recorderRef = useRef<ActiveMicRecorder | null>(null);
   const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const [transcript, setTranscript] = useState("");
-  const [voiceName, setVoiceName] = useState("");
-  const [transcribing, setTranscribing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
 
   // Bumped when the source or trim changes; older transcripts and loads are dropped.
   const sliceRevRef = useRef(0);
@@ -104,82 +176,109 @@ export const CloneView: FC<CloneViewProps> = ({
   const micStartingRef = useRef(false);
   const mountedRef = useRef(true);
 
-  const invalidateSlice = useCallback(() => {
-    sliceRevRef.current++;
-    transcribeReqRef.current++;
-    setTranscribing(false);
-    setTranscript("");
-  }, []);
-
   const buildTrimmedWav = useCallback((): Blob | null => {
-    if (!audioBuffer) return null;
+    const buf = session.get("audioBuffer");
+    if (!buf) return null;
     const { samples, sampleRate } = sliceAudioBufferToMono(
-      audioBuffer,
-      startSec,
-      endSec,
+      buf,
+      session.get("startSec"),
+      session.get("endSec"),
     );
     if (samples.length === 0) return null;
     return encodeMonoWav(samples, sampleRate);
-  }, [audioBuffer, startSec, endSec]);
+  }, [session]);
+
+  // Latest save closure; the form calls it on a valid submit.
+  const saveRef = useRef<
+    (values: Readonly<CloneFormValues>) => Promise<string | undefined>
+  >(async () => undefined);
+  saveRef.current = async (values) => {
+    const wav = buildTrimmedWav();
+    if (!wav) return "Record or upload an audio reference first.";
+    const name = values.voiceName.trim();
+    const res = await studioClient.addVoice({
+      name,
+      audio: wav,
+      transcript: values.transcript.trim() || undefined,
+    });
+    if (isErr(res)) return res.error.message;
+    sa.saved(`Saved "${name}" (${res.value.voice_id})`);
+    onVoiceSaved(res.value.voice_id, name);
+    return undefined;
+  };
+  const [formDef] = useState(() =>
+    defineCloneForm((values) => saveRef.current(values)),
+  );
+  const form = useFormContainer(formDef);
+  const voiceName = useField(form, "voiceName");
+  const transcript = useField(form, "transcript");
+  const { isSubmitting: saving, formError } = useStoreValues(form);
+
+  // A transcript describes one exact slice: any source or trim change voids it.
+  const invalidateSlice = useCallback(() => {
+    sliceRevRef.current++;
+    transcribeReqRef.current++;
+    form.actions.setField({ name: "transcript", value: "" });
+  }, [form]);
 
   const runTranscribe = useCallback(
     async (wavBlob: Blob) => {
       if (!sttReady || offline) return;
       const rev = sliceRevRef.current;
       const req = ++transcribeReqRef.current;
-      setError(null);
-      setTranscribing(true);
+      sa.transcribeStarted();
       const res = await studioClient.transcribe(wavBlob);
       if (req !== transcribeReqRef.current || rev !== sliceRevRef.current) {
         return;
       }
-      setTranscribing(false);
       if (isErr(res)) {
-        setError(res.error.message);
+        sa.transcribeSettled(res.error.message);
         return;
       }
-      setTranscript(res.value.trim());
+      sa.transcribeSettled(null);
+      form.actions.setField({ name: "transcript", value: res.value.trim() });
     },
-    [sttReady, offline],
+    [form, sa, sttReady, offline],
   );
 
   const loadBlob = useCallback(
     async (blob: Blob, label: string) => {
-      setError(null);
-      setSavedNotice(null);
+      sa.feedbackCleared();
       const req = ++loadReqRef.current;
       const decoded = await decodeAudioBlob(blob);
       if (req !== loadReqRef.current) return;
       if (isErr(decoded)) {
-        setError(`Could not decode audio: ${decoded.error.message}`);
+        sa.failed(`Could not decode audio: ${decoded.error.message}`);
         return;
       }
-      const buf = decoded.value;
-      const { samples } = sliceAudioBufferToMono(buf, 0, buf.duration);
+      const buffer = decoded.value;
+      const { samples } = sliceAudioBufferToMono(buffer, 0, buffer.duration);
       invalidateSlice();
-      setAudioBuffer(buf);
-      setPeaks(computeWaveformPeaks(samples, WAVEFORM_BUCKETS));
-      setSourceName(label);
-      setStartSec(0);
-      const initialEnd = Math.min(buf.duration, 10);
-      setEndSec(initialEnd);
-      setPlayheadSec(null);
-      if (!voiceName.trim()) {
-        const clean = label.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-        setVoiceName(clean.slice(0, 32));
+      sa.sourceLoaded({
+        buffer,
+        peaks: computeWaveformPeaks(samples, WAVEFORM_BUCKETS),
+        label,
+      });
+      if (!form.get("values").voiceName.trim()) {
+        form.actions.setField({
+          name: "voiceName",
+          value: voiceNameFromLabel(label),
+        });
       }
       if (autoTranscribe && sttReady && !offline) {
-        const sliced = sliceAudioBufferToMono(buf, 0, initialEnd);
-        await runTranscribe(encodeMonoWav(sliced.samples, sliced.sampleRate));
+        const wav = buildTrimmedWav();
+        if (wav) await runTranscribe(wav);
       }
     },
     [
       autoTranscribe,
+      buildTrimmedWav,
+      form,
       invalidateSlice,
       offline,
       runTranscribe,
+      sa,
       sttReady,
-      voiceName,
     ],
   );
 
@@ -191,27 +290,26 @@ export const CloneView: FC<CloneViewProps> = ({
   }, []);
 
   const handleToggleRecord = useCallback(async () => {
-    if (recording && recorderRef.current) {
+    const active = recorderRef.current;
+    if (session.get("recording") && active) {
       stopRecordingTimer();
-      const active = recorderRef.current;
       recorderRef.current = null;
-      setRecording(false);
+      sa.recordingStopped();
       const stopped = await active.stop();
       if (isErr(stopped)) {
-        setError(stopped.error.message);
+        sa.failed(stopped.error.message);
         return;
       }
       await loadBlob(stopped.value, "Mic Recording");
       return;
     }
-    if (micStartingRef.current || recorderRef.current) return;
-    setError(null);
-    setSavedNotice(null);
+    if (micStartingRef.current || active) return;
+    sa.feedbackCleared();
     micStartingRef.current = true;
     const started = await startMicRecorder(setVuLevel);
     micStartingRef.current = false;
     if (isErr(started)) {
-      if (mountedRef.current) setError(started.error.message);
+      if (mountedRef.current) sa.failed(started.error.message);
       return;
     }
     if (!mountedRef.current) {
@@ -219,22 +317,20 @@ export const CloneView: FC<CloneViewProps> = ({
       return;
     }
     recorderRef.current = started.value;
-    setRecording(true);
-    setRecElapsed(0);
+    sa.recordingStarted();
     const startedAt = Date.now();
     recTimerRef.current = setInterval(() => {
-      setRecElapsed((Date.now() - startedAt) / 1000);
+      sa.recordingTicked((Date.now() - startedAt) / 1000);
     }, 100);
-  }, [loadBlob, recording, stopRecordingTimer]);
+  }, [loadBlob, sa, session, stopRecordingTimer]);
 
   const handleCancelRecord = useCallback(() => {
-    if (!recording || !recorderRef.current) return;
+    if (!session.get("recording") || !recorderRef.current) return;
     stopRecordingTimer();
     recorderRef.current.cancel();
     recorderRef.current = null;
-    setRecording(false);
-    setRecElapsed(0);
-  }, [recording, stopRecordingTimer]);
+    sa.recordingCancelled();
+  }, [sa, session, stopRecordingTimer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -258,6 +354,12 @@ export const CloneView: FC<CloneViewProps> = ({
     if (file) void loadBlob(file, file.name);
   };
 
+  const handleTrimChange = (start: number, end: number) => {
+    if (start === startSec && end === endSec) return;
+    invalidateSlice();
+    sa.trimChanged({ startSec: start, endSec: end });
+  };
+
   const handlePreviewSlice = () => {
     const wav = buildTrimmedWav();
     if (!wav) return;
@@ -276,47 +378,21 @@ export const CloneView: FC<CloneViewProps> = ({
     if (wav) void runTranscribe(wav);
   };
 
-  const handleSaveVoice = useCallback(async () => {
-    if (!canClone || offline || saving) return;
-    const wav = buildTrimmedWav();
-    if (!wav) {
-      setError("Record or upload an audio reference first.");
+  const handleSaveVoice = useCallback(() => {
+    if (!canClone || offline || form.get("isSubmitting")) return;
+    if (!session.get("audioBuffer")) {
+      sa.failed("Record or upload an audio reference first.");
       return;
     }
-    const trimmedName = voiceName.trim();
-    if (!trimmedName) {
-      setError("Enter a name for this voice.");
-      return;
-    }
-    setError(null);
-    setSaving(true);
-    const res = await studioClient.addVoice({
-      name: trimmedName,
-      audio: wav,
-      transcript: transcript.trim() || undefined,
-    });
-    setSaving(false);
-    if (isErr(res)) {
-      setError(res.error.message);
-      return;
-    }
-    setSavedNotice(`Saved "${trimmedName}" (${res.value.voice_id})`);
-    onVoiceSaved(res.value.voice_id, trimmedName);
-  }, [
-    buildTrimmedWav,
-    canClone,
-    offline,
-    onVoiceSaved,
-    saving,
-    transcript,
-    voiceName,
-  ]);
+    sa.feedbackCleared();
+    form.actions.submit();
+  }, [canClone, form, offline, sa, session]);
 
   useEffect(() => {
     registerShortcuts({
       toggleRecord: () => void handleToggleRecord(),
       cancelRecord: handleCancelRecord,
-      primaryAction: () => void handleSaveVoice(),
+      primaryAction: handleSaveVoice,
     });
   }, [
     handleCancelRecord,
@@ -324,6 +400,8 @@ export const CloneView: FC<CloneViewProps> = ({
     handleToggleRecord,
     registerShortcuts,
   ]);
+
+  const shownError = error ?? formError ?? voiceName.error;
 
   const vuBars = 16;
   const litBars = Math.round(vuLevel * vuBars);
@@ -397,22 +475,10 @@ export const CloneView: FC<CloneViewProps> = ({
                 className="grid grid-cols-16 gap-1 rounded-[2px] border border-zinc-900 bg-[#040507] p-1"
               >
                 {Array.from({ length: vuBars }, (_, idx) => {
-                  const active = recording && idx < litBars;
-                  const color =
-                    idx >= 13
-                      ? active
-                        ? "bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.85)]"
-                        : "bg-rose-950/45"
-                      : idx >= 10
-                        ? active
-                          ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]"
-                          : "bg-amber-950/45"
-                        : active
-                          ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]"
-                          : "bg-emerald-950/35";
                   return (
-                    <span
-                      className={`h-3 rounded-[1px] transition-colors duration-75 ${color}`}
+                    <VuBar
+                      $lit={recording && idx < litBars}
+                      $zone={idx >= 13 ? "peak" : idx >= 10 ? "warn" : "safe"}
                       key={idx}
                     />
                   );
@@ -462,12 +528,8 @@ export const CloneView: FC<CloneViewProps> = ({
           </OledScreen>
 
           {/* Dropzone / Sample Loading Bay */}
-          <label
-            className={`group relative flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[4px] border border-dashed p-4 text-center font-mono transition-all has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-emerald-400 ${
-              dragOver
-                ? "border-emerald-400 bg-emerald-950/25 text-emerald-200 shadow-[inset_0_0_24px_rgba(52,211,153,0.12)] group-data-[chassis=kpv]/chassis:border-sky-500 group-data-[chassis=kpv]/chassis:bg-sky-50 group-data-[chassis=kpv]/chassis:text-sky-900"
-                : "border-zinc-700/80 bg-[#0b0d10] text-zinc-400 shadow-[inset_0_2px_10px_rgba(0,0,0,0.85)] hover:border-zinc-500 hover:bg-[#0e1116] hover:text-zinc-200 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-white/80 group-data-[chassis=kpv]/chassis:text-zinc-600 group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_4px_rgba(15,23,42,0.06)] group-data-[chassis=kpv]/chassis:hover:border-sky-400 group-data-[chassis=kpv]/chassis:hover:bg-white group-data-[chassis=kpv]/chassis:hover:text-zinc-900"
-            }`}
+          <DropZone
+            $dragOver={dragOver}
             onDragLeave={() => setDragOver(false)}
             onDragOver={(e) => {
               e.preventDefault();
@@ -498,7 +560,7 @@ export const CloneView: FC<CloneViewProps> = ({
               onChange={handleFileChange}
               type="file"
             />
-          </label>
+          </DropZone>
         </div>
       </DeckPanel>
 
@@ -525,13 +587,8 @@ export const CloneView: FC<CloneViewProps> = ({
           <Waveform
             duration={audioBuffer.duration}
             endSec={endSec}
-            onChangeTrim={(s, e) => {
-              if (s === startSec && e === endSec) return;
-              invalidateSlice();
-              setStartSec(s);
-              setEndSec(e);
-            }}
-            onSeek={setPlayheadSec}
+            onChangeTrim={handleTrimChange}
+            onSeek={sa.playheadMoved}
             peaks={peaks}
             playheadSec={playheadSec}
             startSec={startSec}
@@ -588,14 +645,15 @@ export const CloneView: FC<CloneViewProps> = ({
 
         <StudioTextarea
           id={transcriptId}
-          onChange={(e) => setTranscript(e.target.value)}
+          onBlur={transcript.onBlur}
+          onChange={(e) => transcript.onChange(e.target.value)}
           placeholder={
             sttReady
               ? "Auto-transcribed from your trimmed clip — edit any misheard words before saving…"
               : "STT is unavailable — enter the exact spoken transcript of your reference clip…"
           }
           rows={3}
-          value={transcript}
+          value={transcript.value}
         />
 
         <div className="flex flex-wrap items-end gap-3 pt-1">
@@ -605,9 +663,11 @@ export const CloneView: FC<CloneViewProps> = ({
             </label>
             <StudioInput
               id={voiceNameId}
-              onChange={(e) => setVoiceName(e.target.value)}
+              aria-invalid={voiceName.error ? true : undefined}
+              onBlur={voiceName.onBlur}
+              onChange={(e) => voiceName.onChange(e.target.value)}
               placeholder="e.g. Alan Studio Mic"
-              value={voiceName}
+              value={voiceName.value}
             />
           </div>
 
@@ -616,12 +676,12 @@ export const CloneView: FC<CloneViewProps> = ({
             $size="md"
             disabled={
               !audioBuffer ||
-              !voiceName.trim() ||
+              !voiceName.value.trim() ||
               !canClone ||
               offline ||
               saving
             }
-            onClick={() => void handleSaveVoice()}
+            onClick={handleSaveVoice}
             type="button"
           >
             <FloppyDiskIcon size={15} weight="bold" />
@@ -635,7 +695,11 @@ export const CloneView: FC<CloneViewProps> = ({
             <span>{savedNotice}</span>
           </div>
         )}
-        {error && <p className="font-mono text-xs text-rose-400">{error}</p>}
+        {shownError && (
+          <p className="font-mono text-xs text-rose-400" role="alert">
+            {shownError}
+          </p>
+        )}
       </DeckPanel>
     </div>
   );
