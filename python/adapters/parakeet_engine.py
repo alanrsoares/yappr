@@ -15,7 +15,7 @@ import asyncio
 import platform
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from codec import decode
 from ports import SttEngine, Transcription
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from codec import FloatArray
 
-_SAMPLE_RATE = 16_000
+_SAMPLE_RATE: Final = 16_000
 _MLX_MODEL = "mlx-community/parakeet-tdt-0.6b-v3"
 _ONNX_MODEL = "nemo-parakeet-tdt-0.6b-v3"
 

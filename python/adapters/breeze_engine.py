@@ -22,6 +22,7 @@ and set ``breeze_url`` / ``YAPPR_BREEZE_URL``.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from pathlib import Path
@@ -54,6 +55,10 @@ _HTTP_CHUNK_BYTES = 4096
 _HTTP_BUSY_STATUS = 409
 _BUSY_RETRIES = 5
 _BUSY_BACKOFF_S = 0.05
+# The CUDA server freezes its text-encoder graphs at 512 tokens (about 2,000 English
+# or 700 CJK chars) and fails longer lines, so each clone call gets at most this many.
+_MAX_CHUNK_CHARS = 600
+_SENTENCE_END = re.compile(r"(?<=[.!?;\u3002\uff01\uff1f\uff1b\u2026])\s*")
 
 
 class _BreezeRuntime(Protocol):
@@ -136,10 +141,32 @@ class BreezeTtsEngine(TtsEngine):
                 ref_audio, ref_text = reference.audio_path, reference.transcript
             else:
                 ref_audio, ref_text = self._anchor(instruction)
-            for chunk in self._runtime.clone(text, ref_audio, ref_text, stream=stream):
-                yield Ok(chunk)
+            for piece in _chunks(text):
+                for chunk in self._runtime.clone(piece, ref_audio, ref_text, stream=stream):
+                    yield Ok(chunk)
         except Exception as exc:  # noqa: BLE001 — boundary, return Result
             yield Err(exc)
+
+
+def _chunks(text: str, limit: int = _MAX_CHUNK_CHARS) -> list[str]:
+    """Pack whole sentences into pieces of at most ``limit`` chars.
+
+    A sentence longer than ``limit`` splits at spaces, and a word longer than that is cut.
+    """
+    parts: list[str] = []
+    for sentence in filter(None, (s.strip() for s in _SENTENCE_END.split(text))):
+        if len(sentence) <= limit:
+            parts.append(sentence)
+            continue
+        for word in sentence.split():
+            parts.extend(word[i : i + limit] for i in range(0, len(word), limit))
+    pieces: list[str] = []
+    for part in parts:
+        if pieces and len(pieces[-1]) + 1 + len(part) <= limit:
+            pieces[-1] = f"{pieces[-1]} {part}"
+        else:
+            pieces.append(part)
+    return pieces or [text]
 
 
 class _MlxBreeze:

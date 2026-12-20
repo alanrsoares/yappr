@@ -122,6 +122,12 @@ extra_checks = true
 module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*", "parakeet_mlx", "parakeet_mlx.*", "onnx_asr", "qwen_tts", "qwen_tts.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# Not imported here, only reached through other packages. Skipping it avoids parsing ~2.5k
+# files and the librosa >= 1.1 stubs, whose 3.13-only syntax fails under python_version 3.12.
+module = ["transformers", "transformers.*"]
+follow_imports = "skip"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

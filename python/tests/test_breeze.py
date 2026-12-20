@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from adapters.breeze_engine import BreezeTtsEngine, _HttpBreeze, _load_http, _MlxBreeze
+from adapters.breeze_engine import (
+    BreezeTtsEngine,
+    _chunks,
+    _HttpBreeze,
+    _load_http,
+    _MlxBreeze,
+)
 from ports import VoiceReference
 from result import Err, Ok
 
@@ -97,6 +103,36 @@ def test_reference_skips_design() -> None:
     assert model.calls == [
         {"text": "hi", "ref_audio": "/tmp/ref.wav", "ref_text": "hello there", "seed": 0}
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "limit", "expected"),
+    [
+        ("One. Two? Three!", 600, ["One. Two? Three!"]),
+        ("One. Two. Three.", 9, ["One. Two.", "Three."]),
+        ("今天很好。我們走吧！", 5, ["今天很好。", "我們走吧！"]),  # noqa: RUF001
+        ("aaa bbb ccc ddd", 7, ["aaa bbb", "ccc ddd"]),
+        ("abcdefghij", 4, ["abcd", "efgh", "ij"]),
+        ("", 600, [""]),
+    ],
+)
+def test_chunks_pack_sentences_under_the_limit(text: str, limit: int, expected: list[str]) -> None:
+    pieces = _chunks(text, limit)
+    assert pieces == expected
+    assert all(len(p) <= limit for p in pieces)
+
+
+def test_long_text_is_cloned_in_chunks_against_one_anchor() -> None:
+    model = FakeMlxModel()
+    text = "A line that goes on for a while. " * 60
+    result = BreezeTtsEngine(_MlxBreeze(model), VOICES).synthesize(text, voice="aria")
+    assert isinstance(result, Ok)
+    design, *renders = model.calls
+    assert len(renders) > 1
+    assert all(len(c["text"]) <= 600 for c in renders)
+    assert " ".join(c["text"] for c in renders) == text.strip()
+    assert {c["ref_text"] for c in renders} == {design["text"]}
+    assert len(result.value.samples) == 2_400 * len(renders)
 
 
 def test_stream_yields_each_piece() -> None:
