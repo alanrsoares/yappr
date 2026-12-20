@@ -822,7 +822,12 @@ def elevenlabs_voice_sample(request: Request, voice_id: str) -> Response:
     sample_path = store.sample_path(voice_id)
     if sample_path is None:
         raise HTTPException(status_code=404, detail="Voice sample not found.")
-    return Response(content=sample_path.read_bytes(), media_type="audio/wav")
+    try:
+        content = sample_path.read_bytes()
+    except FileNotFoundError:
+        # A concurrent delete can remove the file after the existence check.
+        raise HTTPException(status_code=404, detail="Voice sample not found.") from None
+    return Response(content=content, media_type="audio/wav")
 
 
 @app.delete("/v1/voices/{voice_id}", response_model=DeleteVoiceResponse)
