@@ -316,14 +316,40 @@
     "/v1/voices": {
       "get": {
         "summary": "Get Elevenlabs Voices",
-        "description": "List voices in the ElevenLabs shape:\n``{\"voices\": [{\"voice_id\": \"<id>\", \"name\": \"<label or id>\"}, \u2026]}``.\nCloned voices (``POST /v1/voices/add``) follow the engine's own, but only\nwhen the engine can clone.",
+        "description": "List voices in the ElevenLabs shape plus optional studio metadata:\n``{\"voices\": [{\"voice_id\", \"name\", \"source\", \"transcript\"?, \"design\"?}, \u2026]}``.\nCloned voices (``POST /v1/voices/add``) follow the engine's own when the\nengine can clone or when ``?all=1`` is passed.",
         "operationId": "get_elevenlabs_voices_v1_voices_get",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include saved voices even when the active TTS engine cannot clone.",
+              "default": false,
+              "title": "All"
+            },
+            "description": "Include saved voices even when the active TTS engine cannot clone."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ElevenLabsVoicesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -333,7 +359,7 @@
     "/v1/voices/add": {
       "post": {
         "summary": "Elevenlabs Add Voice",
-        "description": "ElevenLabs-compatible instant voice cloning. Other form fields\n(``description``, ``labels``, ``remove_background_noise``) are ignored.\n\nThe first sample is transcribed with the active STT engine and saved with\nits transcript under ``voices_dir``. Use the returned ``voice_id`` on the\ntext-to-speech and dialogue routes.\n\n**Response:** JSON ``{voice_id, requires_verification: false}``. 422 when\nthe engine can't clone, or the sample is unreadable or has no speech; 503\nwhen TTS or STT isn't loaded; 500 when transcription or saving fails.",
+        "description": "ElevenLabs-compatible instant voice cloning. Other form fields\n(``description``, ``labels``, ``remove_background_noise``) are ignored.\n\nWhen ``transcript`` is omitted, the first sample is transcribed with the\nactive STT engine; otherwise the provided transcript is saved directly.\nUse the returned ``voice_id`` on the text-to-speech and dialogue routes.\n\n**Response:** JSON ``{voice_id, requires_verification: false}``. 422 when\nthe engine can't clone, or the sample is unreadable or has no speech; 503\nwhen TTS isn't loaded (or STT isn't loaded and ``transcript`` was omitted);\n500 when transcription or saving fails.",
         "operationId": "elevenlabs_add_voice_v1_voices_add_post",
         "requestBody": {
           "content": {
@@ -350,8 +376,46 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AddVoiceResponse"
+                }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voices/{voice_id}/sample": {
+      "get": {
+        "summary": "Elevenlabs Voice Sample",
+        "description": "Return the saved ``reference.wav`` for a cloned voice (404 if absent).",
+        "operationId": "elevenlabs_voice_sample_v1_voices__voice_id__sample_get",
+        "parameters": [
+          {
+            "name": "voice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Voice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reference WAV sample.",
+            "content": {
+              "audio/wav": {}
             }
           },
           "422": {
@@ -388,7 +452,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteVoiceResponse"
+                }
               }
             }
           },
@@ -499,6 +565,22 @@
   },
   "components": {
     "schemas": {
+      "AddVoiceResponse": {
+        "properties": {
+          "voice_id": {
+            "type": "string",
+            "title": "Voice Id"
+          },
+          "requires_verification": {
+            "type": "boolean",
+            "title": "Requires Verification"
+          }
+        },
+        "type": "object",
+        "required": ["voice_id", "requires_verification"],
+        "title": "AddVoiceResponse",
+        "description": "JSON body for ``POST /v1/voices/add``."
+      },
       "Body_elevenlabs_add_voice_v1_voices_add_post": {
         "properties": {
           "name": {
@@ -516,6 +598,30 @@
             "type": "array",
             "title": "Files",
             "description": "Audio sample of the speaker (5-10 s of clear speech is typical). Only the first file is used."
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript",
+            "description": "Optional transcript of the reference clip. When non-empty, skips STT and saves this transcript directly."
+          },
+          "design": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design",
+            "description": "Optional originating voice design prompt persisted alongside the voice."
           }
         },
         "type": "object",
@@ -561,6 +667,18 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_transcribe_transcribe_post"
+      },
+      "DeleteVoiceResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": ["status"],
+        "title": "DeleteVoiceResponse",
+        "description": "JSON body for ``DELETE /v1/voices/{voice_id}``."
       },
       "DialogueInput": {
         "properties": {
@@ -700,6 +818,54 @@
         "title": "ElevenLabsTtsRequest",
         "description": "JSON body for ``POST /v1/text-to-speech/{voice_id}`` (ElevenLabs wire\nformat). Unknown fields (``language_code``, ``seed``, \u2026) are ignored."
       },
+      "ElevenLabsVoice": {
+        "properties": {
+          "voice_id": {
+            "type": "string",
+            "title": "Voice Id",
+            "description": "Voice id accepted by TTS and dialogue routes."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Display name of the voice."
+          },
+          "source": {
+            "type": "string",
+            "enum": ["engine", "cloned"],
+            "title": "Source",
+            "description": "``engine`` for built-in voices, ``cloned`` for saved voices."
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript",
+            "description": "Reference clip transcript (saved voices only)."
+          },
+          "design": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Design",
+            "description": "Originating voice design prompt (frozen design voices only)."
+          }
+        },
+        "type": "object",
+        "required": ["voice_id", "name", "source"],
+        "title": "ElevenLabsVoice",
+        "description": "Voice entry returned by ``GET /v1/voices``."
+      },
       "ElevenLabsVoiceSettings": {
         "properties": {
           "speed": {
@@ -718,6 +884,21 @@
         "type": "object",
         "title": "ElevenLabsVoiceSettings",
         "description": "Subset of ElevenLabs ``voice_settings`` yappr honours. Other fields\n(``stability``, ``similarity_boost``, ``style``, \u2026) are accepted and ignored."
+      },
+      "ElevenLabsVoicesResponse": {
+        "properties": {
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/ElevenLabsVoice"
+            },
+            "type": "array",
+            "title": "Voices"
+          }
+        },
+        "type": "object",
+        "required": ["voices"],
+        "title": "ElevenLabsVoicesResponse",
+        "description": "JSON body for ``GET /v1/voices``."
       },
       "HTTPValidationError": {
         "properties": {

@@ -2,6 +2,13 @@ import { type ResultAsync, tryAsync } from "@onrails/result";
 import { type TaggedError, tagError } from "@yappr/lib/result";
 
 import {
+  type AddVoiceResponse,
+  AddVoiceResponseSchema,
+  type DeleteVoiceResponse,
+  DeleteVoiceResponseSchema,
+  type ElevenLabsVoice,
+  type ElevenLabsVoicesResponse,
+  ElevenLabsVoicesResponseSchema,
   type HealthResponse,
   HealthResponseSchema,
   type SynthesizeRequestInput,
@@ -123,8 +130,97 @@ export function createSpeechClient(
         );
         return TranscribeResponseSchema.parse(await res.json()).text;
       }, toSpeechError),
+
+    /** List engine and saved voices (pass `all: true` to include saved voices on non-cloning engines). */
+    listStudioVoices: (options?: {
+      all?: boolean;
+    }): ResultAsync<ElevenLabsVoicesResponse, SpeechError> =>
+      tryAsync(async () => {
+        const query = options?.all ? "?all=1" : "";
+        const res = await ok(
+          await send(`/v1/voices${query}`),
+          "List studio voices",
+        );
+        return ElevenLabsVoicesResponseSchema.parse(await res.json());
+      }, toSpeechError),
+
+    /** Save a cloned or frozen designed voice to the server's VoiceStore. */
+    addVoice: (options: {
+      name: string;
+      audio: Blob;
+      transcript?: string;
+      design?: string;
+    }): ResultAsync<AddVoiceResponse, SpeechError> =>
+      tryAsync(async () => {
+        const form = new FormData();
+        form.append("name", options.name);
+        form.append("files", options.audio, filenameFor(options.audio));
+        if (options.transcript?.trim()) {
+          form.append("transcript", options.transcript.trim());
+        }
+        if (options.design?.trim()) {
+          form.append("design", options.design.trim());
+        }
+        const res = await ok(
+          await send("/v1/voices/add", { method: "POST", body: form }),
+          "Add voice",
+        );
+        return AddVoiceResponseSchema.parse(await res.json());
+      }, toSpeechError),
+
+    /** Delete a saved voice by id. */
+    deleteVoice: (
+      voiceId: string,
+    ): ResultAsync<DeleteVoiceResponse, SpeechError> =>
+      tryAsync(async () => {
+        const res = await ok(
+          await send(`/v1/voices/${encodeURIComponent(voiceId)}`, {
+            method: "DELETE",
+          }),
+          "Delete voice",
+        );
+        return DeleteVoiceResponseSchema.parse(await res.json());
+      }, toSpeechError),
+
+    /** Fetch the saved reference WAV for a cloned voice. */
+    voiceSample: (voiceId: string): ResultAsync<ArrayBuffer, SpeechError> =>
+      tryAsync(async () => {
+        const res = await ok(
+          await send(`/v1/voices/${encodeURIComponent(voiceId)}/sample`),
+          "Voice sample",
+        );
+        return res.arrayBuffer();
+      }, toSpeechError),
+
+    /** Synthesize text using any voice id (engine or saved cloned voice) via the ElevenLabs route. */
+    synthesizeVoice: (
+      voiceId: string,
+      text: string,
+      options?: { outputFormat?: string },
+    ): ResultAsync<ArrayBuffer, SpeechError> =>
+      tryAsync(async () => {
+        const fmt = options?.outputFormat ?? "wav_24000";
+        const res = await ok(
+          await send(
+            `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(fmt)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text }),
+            },
+          ),
+          "Synthesize voice",
+        );
+        return res.arrayBuffer();
+      }, toSpeechError),
   };
 }
 
-export type { HealthResponse };
+export type {
+  AddVoiceResponse,
+  DeleteVoiceResponse,
+  ElevenLabsVoice,
+  ElevenLabsVoicesResponse,
+  HealthResponse,
+};
 export type SpeechClient = ReturnType<typeof createSpeechClient>;

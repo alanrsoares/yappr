@@ -47,6 +47,7 @@ import {
   resolveChatProvider,
 } from "./services/yappr/chat/provider.js";
 import { type ChatOptions, chat } from "./services/yappr/chat/session.js";
+import { runStudio, type StudioCommandOptions } from "./studio.js";
 import { promptAndStdin, readStdin, textOrStdin } from "./text-input.js";
 import { voiceSession } from "./voice.js";
 import { parseLocalHttpEndpoint, runBackendWizard } from "./wizard.js";
@@ -261,7 +262,12 @@ async function serve(paths: ServicePaths): Promise<number> {
           breeze.host,
           "--port",
           breeze.port,
-          "--fast-all",
+          // Keep decode/depth/codec/encoder acceleration without frozen prefill
+          // CUDA graphs, which fail on longer design/clone prompts (e.g. bucket 384).
+          "--fast-text-encoder",
+          "--fast-backbone-decode",
+          "--fast-depth-decoder",
+          "--fast-codec",
         ],
         {
           cwd: breezeDir,
@@ -750,6 +756,7 @@ async function runBook(file: string, flags: BookFlags) {
 
 type MenuChoice =
   | "voice"
+  | "studio"
   | "setup"
   | "doctor"
   | "serve"
@@ -766,6 +773,11 @@ async function menu(paths: ServicePaths) {
     message: "What do you want to do?",
     options: [
       { value: "voice", label: "voice", hint: "talk, hear the reply, repeat" },
+      {
+        value: "studio",
+        label: "studio",
+        hint: "open the browser deck for voice cloning & design",
+      },
       {
         value: "setup",
         label: "setup",
@@ -818,6 +830,7 @@ async function menu(paths: ServicePaths) {
   if (choice === "serve") return setExit(await serve(paths));
   if (choice === "logs") return setExit(await logs(paths, 100, true));
   if (choice === "voice") return runVoice();
+  if (choice === "studio") return setExit(await runStudio());
   if (choice === "voices") await runVoices();
   if (choice === "devices") await runDevices();
   p.outro("Done");
@@ -887,6 +900,19 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
       "Run the inference server in the foreground (Ctrl+C stops it)",
     )
     .action(track(async () => setExit(await serve(paths))));
+
+  cli
+    .command(
+      "studio",
+      "Launch Yappr Studio (browser deck for voice cloning & design)",
+    )
+    .option("-p, --port <n>", "Port to bind (default 4321, fallback if busy)")
+    .option("--no-open", "Do not auto-open the browser")
+    .action(
+      track(async (flags: StudioCommandOptions) =>
+        setExit(await runStudio(flags)),
+      ),
+    );
 
   cli
     .command("speak [...text]", "Synthesize and play text (or piped stdin)")

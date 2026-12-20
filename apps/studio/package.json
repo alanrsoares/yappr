@@ -1,0 +1,30 @@
+{
+  "name": "@yappr/studio",
+  "version": "0.1.0",
+  "description": "Yappr Studio: minimal Web TUI for voice cloning, voice design, and voice library management.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "bun run src/server.ts"
+  },
+  "dependencies": {
+    "@onrails/pattern": "latest",
+    "@onrails/result": "^0.5.4",
+    "@phosphor-icons/react": "^2.1.10",
+    "@styled-cva/react": "^0.8.0",
+    "@yappr/lib": "workspace:*",
+    "@yappr/sdk": "workspace:*",
+    "bun-plugin-tailwind": "latest",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0"
+  }
+}

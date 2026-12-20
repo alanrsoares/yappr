@@ -33,7 +33,8 @@
         "./packages/lib/src/*"
       ],
       "@yappr/lib/*": ["./packages/lib/src/*"],
-      "@yappr/sdk/*": ["./packages/sdk/src/*"]
+      "@yappr/sdk/*": ["./packages/sdk/src/*"],
+      "@yappr/studio/*": ["./apps/studio/src/*"]
     }
   },
   "include": [

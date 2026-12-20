@@ -16,7 +16,8 @@
     "voices": "bun run src/index.ts voices",
     "devices": "bun run src/index.ts devices",
     "scribe": "bun run src/index.ts scribe",
-    "book": "bun run src/index.ts book"
+    "book": "bun run src/index.ts book",
+    "studio": "bun run src/index.ts studio"
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
@@ -26,6 +27,7 @@
     "@tanstack/ai-openrouter": "^1.4.0",
     "@yappr/lib": "workspace:*",
     "@yappr/sdk": "workspace:*",
+    "@yappr/studio": "workspace:*",
     "cac": "^7.1.1"
   }
 }
