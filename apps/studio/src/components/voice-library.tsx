@@ -80,6 +80,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
       label: `${selected.name} (reference)`,
       badge: "REF",
       url: URL.createObjectURL(blob),
+      ephemeral: true,
       filename: `${selected.name.toLowerCase().replace(/\s+/g, "-")}-ref.wav`,
     });
   };
@@ -103,6 +104,7 @@ export const VoiceLibrary: FC<VoiceLibraryProps> = ({
       label: `${selected.name} — "${testPhrase.trim().slice(0, 36)}"`,
       badge: "TEST",
       url: URL.createObjectURL(blob),
+      ephemeral: true,
       filename: `${selected.name.toLowerCase().replace(/\s+/g, "-")}-test.wav`,
     });
   };

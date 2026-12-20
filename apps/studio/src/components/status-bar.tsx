@@ -45,6 +45,7 @@ const FeaturePill: FC<{ label: string; enabled: boolean }> = ({
   <span className="inline-flex items-center gap-1.5 text-[10px] tracking-[0.08em] uppercase">
     <LedLens color={enabled ? "green" : "off"} />
     <span className={enabled ? "text-zinc-200" : "text-zinc-500"}>{label}</span>
+    <span className="sr-only">{enabled ? "enabled" : "unsupported"}</span>
   </span>
 );
 

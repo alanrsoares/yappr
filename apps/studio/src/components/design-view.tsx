@@ -129,8 +129,8 @@ export const DesignView: FC<DesignViewProps> = ({
       design: cleanPrompt,
       speed: synthSpeed !== 1 ? synthSpeed : undefined,
     });
-    setGenerating(false);
     if (isErr(res)) {
+      setGenerating(false);
       setError(res.error.message);
       return;
     }
@@ -161,6 +161,8 @@ export const DesignView: FC<DesignViewProps> = ({
       url: blobUrl,
       filename: `design-take-${String(index).padStart(2, "0")}.wav`,
     });
+    // Cleared only after the take is added so the next take gets a new index.
+    setGenerating(false);
   }, [
     canDesign,
     generating,

@@ -49,6 +49,40 @@ function copyProxyHeaders(source: Headers, apiKey?: string): Headers {
   return out;
 }
 
+// Upstream routes the Studio UI calls; anything else (e.g. /shutdown) is refused.
+const ALLOWED_UPSTREAM = [
+  /^\/health$/,
+  /^\/synthesize$/,
+  /^\/transcribe$/,
+  /^\/voices$/,
+  /^\/v1\/voices(\/[^/]+)*$/,
+  /^\/v1\/text-to-speech\/[^/]+$/,
+];
+
+export const isAllowedUpstream = (path: string) =>
+  ALLOWED_UPSTREAM.some((re) => re.test(path));
+
+/**
+ * Only the Studio page may use the proxy: the Host header must name this
+ * loopback server (blocks DNS rebinding) and browser requests must be
+ * same-origin (blocks cross-site requests from other pages).
+ */
+export function isTrustedRequest(
+  req: Request,
+  hostname: string,
+  port: number,
+): boolean {
+  const host = req.headers.get("host");
+  const hosts = new Set(
+    [hostname, "localhost", "127.0.0.1", "[::1]"].map((h) => `${h}:${port}`),
+  );
+  if (!host || !hosts.has(host)) return false;
+  const origin = req.headers.get("origin");
+  if (origin && origin !== `http://${host}`) return false;
+  const site = req.headers.get("sec-fetch-site");
+  return !site || site === "same-origin" || site === "none";
+}
+
 function isAddrInUse(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const code = "code" in err ? String(err.code) : "";
@@ -320,8 +354,14 @@ function createServer(
     routes: {
       "/": indexHtml,
     },
-    async fetch(req) {
+    async fetch(req, server) {
       const url = new URL(req.url);
+      if (
+        url.pathname.startsWith("/api/") &&
+        !isTrustedRequest(req, hostname, server.port ?? port)
+      ) {
+        return new Response("Forbidden", { status: 403 });
+      }
       if (url.pathname === "/api/_studio") {
         return Response.json({ serverUrl: upstreamBase });
       }
@@ -333,6 +373,9 @@ function createServer(
       }
 
       const upstreamPath = url.pathname.slice("/api".length);
+      if (!isAllowedUpstream(upstreamPath)) {
+        return new Response("Not Found", { status: 404 });
+      }
       const target = `${upstreamBase}${upstreamPath}${url.search}`;
       const hasBody = req.method !== "GET" && req.method !== "HEAD";
       let forwardBody: Request["body"] | string | undefined = hasBody
@@ -608,9 +651,11 @@ export function startStudioServer(options: StudioServerOptions) {
 
 if (import.meta.main) {
   const loaded = await loadConfig();
-  const cfg = isErr(loaded) ? { cli: {} } : loaded.value;
+  if (isErr(loaded)) throw new Error(loaded.error.message);
+  const cfg = loaded.value;
   const resolved = resolveServerUrl(Bun.env.YAPPR_SERVER_URL, cfg.cli);
-  const serverUrl = isErr(resolved) ? "http://localhost:8000" : resolved.value;
+  if (isErr(resolved)) throw new Error(resolved.error.message);
+  const serverUrl = resolved.value;
   const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, cfg);
   const server = startStudioServer({ serverUrl, apiKey });
   console.log(`Yappr Studio  ${server.url}`);

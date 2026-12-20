@@ -45,6 +45,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+// Space on these elements activates them; it must not toggle playback.
+const isInteractiveTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest(
+    'button, a[href], summary, [role="button"], [role="slider"], [role="switch"], [role="tab"], [tabindex]:not([tabindex="-1"])',
+  ) !== null;
+
 const THEME_STORAGE_KEY = "yappr-studio-chassis-theme";
 
 function loadInitialChassisTheme(): ChassisTheme {
@@ -65,6 +72,10 @@ export const App: FC = () => {
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [voicesError, setVoicesError] = useState<string | null>(null);
+  // Bumped by every refresh and voice mutation; stale list results are dropped.
+  const voicesGenRef = useRef(0);
+  const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
 
   // Ephemeral in-memory Voice Design A/B session history
   const [designTakes, setDesignTakes] = useState<DesignTake[]>([]);
@@ -134,8 +145,16 @@ export const App: FC = () => {
     setHealth(healthRes.value);
     setOffline(false);
 
+    const gen = ++voicesGenRef.current;
     const voicesRes = await studioClient.listStudioVoices({ all: true });
-    if (!isErr(voicesRes)) {
+    if (gen !== voicesGenRef.current) {
+      setLoading(false);
+      return;
+    }
+    if (isErr(voicesRes)) {
+      setVoicesError(voicesRes.error.message);
+    } else {
+      setVoicesError(null);
       const list = voicesRes.value.voices;
       setVoices(list);
       if (selectId) {
@@ -171,6 +190,8 @@ export const App: FC = () => {
       setLoading(false);
     },
     onVoices: (list) => {
+      voicesGenRef.current++;
+      setVoicesError(null);
       setVoices(list);
       setSelectedVoiceId((curr) =>
         curr && list.some((v) => v.voice_id === curr)
@@ -198,7 +219,12 @@ export const App: FC = () => {
 
   const handlePlayTrack = useCallback(
     (next: PlaybackTrack) => {
-      setTrack(next);
+      setTrack((prev) => {
+        if (prev?.ephemeral && prev.url !== next.url) {
+          URL.revokeObjectURL(prev.url);
+        }
+        return next;
+      });
       setCurrentTime(0);
       setDuration(0);
       const audio = audioRef.current;
@@ -236,6 +262,15 @@ export const App: FC = () => {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // The modal dialog handles Escape itself; workspace shortcuts stay off.
+      if (showShortcuts) {
+        if (e.key === "?") {
+          e.preventDefault();
+          setShowShortcuts(false);
+        }
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
         if (activeTab === "clone") {
@@ -247,10 +282,6 @@ export const App: FC = () => {
       }
 
       if (e.key === "Escape") {
-        if (showShortcuts) {
-          setShowShortcuts(false);
-          return;
-        }
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
@@ -269,6 +300,7 @@ export const App: FC = () => {
         e.preventDefault();
         setActiveTab("design");
       } else if (e.key === " ") {
+        if (e.defaultPrevented || isInteractiveTarget(e.target)) return;
         e.preventDefault();
         handleTogglePlay();
       } else if (e.key.toLowerCase() === "r" && activeTab === "clone") {
@@ -282,6 +314,16 @@ export const App: FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeTab, handleTogglePlay, showShortcuts]);
+
+  useEffect(() => {
+    const dialog = shortcutsDialogRef.current;
+    if (!showShortcuts || !dialog) return;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      if (opener instanceof HTMLElement) opener.focus();
+    };
+  }, [showShortcuts]);
 
   const effectiveOffline = offline && !activeJob;
   const canClone = Boolean(health?.tts_features?.cloning);
@@ -322,6 +364,7 @@ export const App: FC = () => {
               canClone={canClone}
               offline={effectiveOffline}
               onDeleted={(deletedId) => {
+                voicesGenRef.current++;
                 setVoices((prev) =>
                   prev.filter((v) => v.voice_id !== deletedId),
                 );
@@ -362,6 +405,26 @@ export const App: FC = () => {
                       </span>
                       <HardwareButton
                         $glow="red"
+                        $size="xs"
+                        onClick={() => void refresh()}
+                        type="button"
+                      >
+                        RETRY
+                      </HardwareButton>
+                    </div>
+                  </GuardrailBanner>
+                )}
+                {!effectiveOffline && voicesError && (
+                  <GuardrailBanner $tone="amber">
+                    <WarningCircleIcon
+                      className="mt-0.5 shrink-0"
+                      size={16}
+                      weight="bold"
+                    />
+                    <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
+                      <span>Could not load voices: {voicesError}</span>
+                      <HardwareButton
+                        $glow="dark"
                         $size="xs"
                         onClick={() => void refresh()}
                         type="button"
@@ -457,17 +520,19 @@ export const App: FC = () => {
 
           {/* Compact ? shortcuts overlay */}
           {showShortcuts && (
-            <div
+            <dialog
               aria-label="Keyboard shortcuts"
-              aria-modal="true"
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-              onClick={() => setShowShortcuts(false)}
-              role="dialog"
+              className="fixed inset-0 z-50 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+              onCancel={(e) => {
+                e.preventDefault();
+                setShowShortcuts(false);
+              }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShowShortcuts(false);
+              }}
+              ref={shortcutsDialogRef}
             >
-              <DeckPanel
-                className="w-full max-w-md border-zinc-700 bg-[#1e2126] p-4 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-[#f4f6f8]"
-                onClick={(e) => e.stopPropagation()}
-              >
+              <DeckPanel className="w-full max-w-md border-zinc-700 bg-[#1e2126] p-4 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-[#f4f6f8]">
                 <div className="flex items-center justify-between border-b border-zinc-800 pb-2 group-data-[chassis=kpv]/chassis:border-zinc-300">
                   <SilkscreenLabel>KEYBOARD SHORTCUTS</SilkscreenLabel>
                   <HardwareButton
@@ -498,7 +563,7 @@ export const App: FC = () => {
                   <span>Toggle this cheat sheet</span>
                 </div>
               </DeckPanel>
-            </div>
+            </dialog>
           )}
         </ChassisBody>
         <BottomThumbwheels />

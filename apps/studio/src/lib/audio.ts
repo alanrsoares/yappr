@@ -8,9 +8,10 @@ const toAudioError = tagError("StudioAudioError");
 /** Format seconds into a crisp `MM:SS.d` hardware timecode readout. */
 export function formatTimecode(seconds: number): string {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const mins = Math.floor(safe / 60);
-  const secs = Math.floor(safe % 60);
-  const tenths = Math.floor((safe - Math.floor(safe)) * 10);
+  const totalTenths = Math.floor(safe * 10);
+  const mins = Math.floor(totalTenths / 600);
+  const secs = Math.floor(totalTenths / 10) % 60;
+  const tenths = totalTenths % 10;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
 }
 
@@ -133,83 +134,91 @@ export const startMicRecorder = (
       );
     }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const audioCtx = new AudioContext();
-    const source = audioCtx.createMediaStreamSource(stream);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 512;
-    source.connect(analyser);
-
-    const timeData = new Float32Array(analyser.fftSize);
     let rafId = 0;
-    const pollLevel = () => {
-      analyser.getFloatTimeDomainData(timeData);
-      let sum = 0;
-      for (let i = 0; i < timeData.length; i++) {
-        const s = timeData[i] ?? 0;
-        sum += s * s;
-      }
-      const rms = Math.sqrt(sum / timeData.length);
-      onLevel(Math.min(1, rms * 3.5));
-      rafId = requestAnimationFrame(pollLevel);
-    };
-    rafId = requestAnimationFrame(pollLevel);
-
-    const preferredTypes = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/mp4",
-    ];
-    const mimeType = preferredTypes.find((t) =>
-      MediaRecorder.isTypeSupported(t),
-    );
-    const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType })
-      : new MediaRecorder(stream);
-    const chunks: Blob[] = [];
-    recorder.addEventListener("dataavailable", (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
-    });
-    recorder.start(100);
-
+    let audioCtx: AudioContext | null = null;
     const cleanup = () => {
       cancelAnimationFrame(rafId);
       onLevel(0);
       for (const track of stream.getTracks()) track.stop();
-      void audioCtx.close();
+      void audioCtx?.close();
     };
 
-    return {
-      stop: () =>
-        tryAsync(
-          () =>
-            new Promise<Blob>((resolve, reject) => {
-              recorder.addEventListener(
-                "stop",
-                () => {
-                  cleanup();
-                  resolve(
-                    new Blob(chunks, {
-                      type: recorder.mimeType || "audio/webm",
-                    }),
-                  );
-                },
-                { once: true },
-              );
-              recorder.addEventListener(
-                "error",
-                () => {
-                  cleanup();
-                  reject(new Error("Recording failed."));
-                },
-                { once: true },
-              );
-              recorder.stop();
-            }),
-          toAudioError,
-        ),
-      cancel: () => {
-        if (recorder.state !== "inactive") recorder.stop();
-        cleanup();
-      },
-    };
+    // Any setup failure after getUserMedia must release what was acquired.
+    try {
+      const ctx = new AudioContext();
+      audioCtx = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+
+      const timeData = new Float32Array(analyser.fftSize);
+      const pollLevel = () => {
+        analyser.getFloatTimeDomainData(timeData);
+        let sum = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const s = timeData[i] ?? 0;
+          sum += s * s;
+        }
+        const rms = Math.sqrt(sum / timeData.length);
+        onLevel(Math.min(1, rms * 3.5));
+        rafId = requestAnimationFrame(pollLevel);
+      };
+      rafId = requestAnimationFrame(pollLevel);
+
+      const preferredTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+      ];
+      const mimeType = preferredTypes.find((t) =>
+        MediaRecorder.isTypeSupported(t),
+      );
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorder.addEventListener("dataavailable", (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      });
+      // Listen before start: the recorder can stop on its own (track ended).
+      const completion = new Promise<Blob>((resolve, reject) => {
+        recorder.addEventListener(
+          "stop",
+          () => {
+            cleanup();
+            resolve(
+              new Blob(chunks, { type: recorder.mimeType || "audio/webm" }),
+            );
+          },
+          { once: true },
+        );
+        recorder.addEventListener(
+          "error",
+          () => {
+            cleanup();
+            reject(new Error("Recording failed."));
+          },
+          { once: true },
+        );
+      });
+      // Cancel never awaits completion; keep a rejection from going unhandled.
+      completion.catch(() => {});
+      recorder.start(100);
+
+      return {
+        stop: () =>
+          tryAsync(() => {
+            if (recorder.state !== "inactive") recorder.stop();
+            return completion;
+          }, toAudioError),
+        cancel: () => {
+          if (recorder.state !== "inactive") recorder.stop();
+          cleanup();
+        },
+      };
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
   }, toAudioError);

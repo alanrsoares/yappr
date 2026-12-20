@@ -11,6 +11,21 @@ function quantize(v: number, min: number, max: number, step: number): number {
   return Number(clamp(snapped, min, max).toFixed(4));
 }
 
+// Arrows move one `step`; Shift+arrow or PageUp/PageDown move ten.
+function keyDelta(
+  e: KeyboardEvent,
+  step: number,
+  up: readonly string[],
+  down: readonly string[],
+): number {
+  if (e.key === "PageUp") return step * 10;
+  if (e.key === "PageDown") return -step * 10;
+  const scale = e.shiftKey ? 10 : 1;
+  if (up.includes(e.key)) return step * scale;
+  if (down.includes(e.key)) return -step * scale;
+  return 0;
+}
+
 const MIN_ANGLE = -135;
 const MAX_ANGLE = 135;
 
@@ -67,12 +82,12 @@ export const AnalogKnob: FC<AnalogKnobProps> = ({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const delta =
-      e.key === "ArrowUp" || e.key === "ArrowRight"
-        ? step * 2
-        : e.key === "ArrowDown" || e.key === "ArrowLeft"
-          ? -step * 2
-          : 0;
+    const delta = keyDelta(
+      e,
+      step,
+      ["ArrowUp", "ArrowRight"],
+      ["ArrowDown", "ArrowLeft"],
+    );
     if (delta === 0) return;
     e.preventDefault();
     onChange(quantize(value + delta, min, max, step));
@@ -213,8 +228,7 @@ export const VerticalFader: FC<VerticalFaderProps> = ({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const delta =
-      e.key === "ArrowUp" ? step * 5 : e.key === "ArrowDown" ? -step * 5 : 0;
+    const delta = keyDelta(e, step, ["ArrowUp"], ["ArrowDown"]);
     if (delta === 0) return;
     e.preventDefault();
     onChange(Number(clamp(value + delta, min, max).toFixed(3)));

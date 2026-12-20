@@ -1,4 +1,4 @@
-import type { FC, PointerEvent } from "react";
+import type { FC, KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { formatTimecode } from "../lib/audio.js";
 import { OledScreen, SilkscreenLabel } from "./tui-frame.js";
@@ -14,6 +14,7 @@ interface WaveformProps {
 }
 
 const MIN_CLIP_SEC = 0.5;
+const KEY_STEP_SEC = 0.1;
 
 export const Waveform: FC<WaveformProps> = ({
   peaks,
@@ -62,10 +63,8 @@ export const Waveform: FC<WaveformProps> = ({
     setDragging(handle);
   };
 
-  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    if (!dragging) return;
-    const sec = secFromClientX(e.clientX);
-    if (dragging === "start") {
+  const moveHandle = (handle: "start" | "end", sec: number) => {
+    if (handle === "start") {
       const clamped = Math.max(0, Math.min(sec, endSec - MIN_CLIP_SEC));
       onChangeTrim(clamped, endSec);
     } else {
@@ -75,6 +74,32 @@ export const Waveform: FC<WaveformProps> = ({
       );
       onChangeTrim(startSec, clamped);
     }
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!dragging) return;
+    moveHandle(dragging, secFromClientX(e.clientX));
+  };
+
+  const handleKeyDown = (
+    handle: "start" | "end",
+    e: KeyboardEvent<HTMLButtonElement>,
+  ) => {
+    const current = handle === "start" ? startSec : endSec;
+    const step = e.shiftKey ? KEY_STEP_SEC * 10 : KEY_STEP_SEC;
+    const next =
+      e.key === "ArrowLeft" || e.key === "ArrowDown"
+        ? current - step
+        : e.key === "ArrowRight" || e.key === "ArrowUp"
+          ? current + step
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? safeDuration
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    moveHandle(handle, next);
   };
 
   const handlePointerUp = (e: PointerEvent<HTMLButtonElement>) => {
@@ -202,10 +227,16 @@ export const Waveform: FC<WaveformProps> = ({
         {/* Start trim handle */}
         <button
           aria-label="Trim start"
-          className="group absolute inset-y-0 z-30 -ml-2 flex w-4 cursor-ew-resize items-center justify-center focus:outline-none"
+          aria-valuemax={Number(safeDuration.toFixed(1))}
+          aria-valuemin={0}
+          aria-valuenow={Number(startSec.toFixed(1))}
+          aria-valuetext={formatTimecode(startSec)}
+          className="group absolute inset-y-0 z-30 -ml-2 flex w-4 cursor-ew-resize items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          onKeyDown={(e) => handleKeyDown("start", e)}
           onPointerDown={(e) => handlePointerDown("start", e)}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          role="slider"
           style={{ left: `${startPct}%` }}
           type="button"
         >
@@ -218,10 +249,16 @@ export const Waveform: FC<WaveformProps> = ({
         {/* End trim handle */}
         <button
           aria-label="Trim end"
-          className="group absolute inset-y-0 z-30 -ml-2 flex w-4 cursor-ew-resize items-center justify-center focus:outline-none"
+          aria-valuemax={Number(safeDuration.toFixed(1))}
+          aria-valuemin={0}
+          aria-valuenow={Number(endSec.toFixed(1))}
+          aria-valuetext={formatTimecode(endSec)}
+          className="group absolute inset-y-0 z-30 -ml-2 flex w-4 cursor-ew-resize items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          onKeyDown={(e) => handleKeyDown("end", e)}
           onPointerDown={(e) => handlePointerDown("end", e)}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          role="slider"
           style={{ left: `${endPct}%` }}
           type="button"
         >

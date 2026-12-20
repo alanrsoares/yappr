@@ -97,7 +97,19 @@ export const CloneView: FC<CloneViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  // Bumped when the source or trim changes; older transcripts and loads are dropped.
+  const sliceRevRef = useRef(0);
+  const transcribeReqRef = useRef(0);
+  const loadReqRef = useRef(0);
+  const micStartingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  const invalidateSlice = useCallback(() => {
+    sliceRevRef.current++;
+    transcribeReqRef.current++;
+    setTranscribing(false);
+    setTranscript("");
+  }, []);
 
   const buildTrimmedWav = useCallback((): Blob | null => {
     if (!audioBuffer) return null;
@@ -113,9 +125,14 @@ export const CloneView: FC<CloneViewProps> = ({
   const runTranscribe = useCallback(
     async (wavBlob: Blob) => {
       if (!sttReady || offline) return;
+      const rev = sliceRevRef.current;
+      const req = ++transcribeReqRef.current;
       setError(null);
       setTranscribing(true);
       const res = await studioClient.transcribe(wavBlob);
+      if (req !== transcribeReqRef.current || rev !== sliceRevRef.current) {
+        return;
+      }
       setTranscribing(false);
       if (isErr(res)) {
         setError(res.error.message);
@@ -130,13 +147,16 @@ export const CloneView: FC<CloneViewProps> = ({
     async (blob: Blob, label: string) => {
       setError(null);
       setSavedNotice(null);
+      const req = ++loadReqRef.current;
       const decoded = await decodeAudioBlob(blob);
+      if (req !== loadReqRef.current) return;
       if (isErr(decoded)) {
         setError(`Could not decode audio: ${decoded.error.message}`);
         return;
       }
       const buf = decoded.value;
       const { samples } = sliceAudioBufferToMono(buf, 0, buf.duration);
+      invalidateSlice();
       setAudioBuffer(buf);
       setPeaks(computeWaveformPeaks(samples, WAVEFORM_BUCKETS));
       setSourceName(label);
@@ -153,7 +173,14 @@ export const CloneView: FC<CloneViewProps> = ({
         await runTranscribe(encodeMonoWav(sliced.samples, sliced.sampleRate));
       }
     },
-    [autoTranscribe, offline, runTranscribe, sttReady, voiceName],
+    [
+      autoTranscribe,
+      invalidateSlice,
+      offline,
+      runTranscribe,
+      sttReady,
+      voiceName,
+    ],
   );
 
   const stopRecordingTimer = useCallback(() => {
@@ -177,11 +204,18 @@ export const CloneView: FC<CloneViewProps> = ({
       await loadBlob(stopped.value, "Mic Recording");
       return;
     }
+    if (micStartingRef.current || recorderRef.current) return;
     setError(null);
     setSavedNotice(null);
+    micStartingRef.current = true;
     const started = await startMicRecorder(setVuLevel);
+    micStartingRef.current = false;
     if (isErr(started)) {
-      setError(started.error.message);
+      if (mountedRef.current) setError(started.error.message);
+      return;
+    }
+    if (!mountedRef.current) {
+      started.value.cancel();
       return;
     }
     recorderRef.current = started.value;
@@ -203,7 +237,9 @@ export const CloneView: FC<CloneViewProps> = ({
   }, [recording, stopRecordingTimer]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopRecordingTimer();
       recorderRef.current?.cancel();
     };
@@ -215,7 +251,7 @@ export const CloneView: FC<CloneViewProps> = ({
     e.target.value = "";
   };
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
@@ -230,6 +266,7 @@ export const CloneView: FC<CloneViewProps> = ({
       label: `${sourceName || "Clip"} (${formatTimecode(startSec)}–${formatTimecode(endSec)})`,
       badge: "TRIM",
       url: URL.createObjectURL(wav),
+      ephemeral: true,
       filename: "trimmed-reference.wav",
     });
   };
@@ -425,13 +462,12 @@ export const CloneView: FC<CloneViewProps> = ({
           </OledScreen>
 
           {/* Dropzone / Sample Loading Bay */}
-          <div
-            className={`group relative flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[4px] border border-dashed p-4 text-center font-mono transition-all ${
+          <label
+            className={`group relative flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[4px] border border-dashed p-4 text-center font-mono transition-all has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-emerald-400 ${
               dragOver
                 ? "border-emerald-400 bg-emerald-950/25 text-emerald-200 shadow-[inset_0_0_24px_rgba(52,211,153,0.12)] group-data-[chassis=kpv]/chassis:border-sky-500 group-data-[chassis=kpv]/chassis:bg-sky-50 group-data-[chassis=kpv]/chassis:text-sky-900"
                 : "border-zinc-700/80 bg-[#0b0d10] text-zinc-400 shadow-[inset_0_2px_10px_rgba(0,0,0,0.85)] hover:border-zinc-500 hover:bg-[#0e1116] hover:text-zinc-200 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-white/80 group-data-[chassis=kpv]/chassis:text-zinc-600 group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_4px_rgba(15,23,42,0.06)] group-data-[chassis=kpv]/chassis:hover:border-sky-400 group-data-[chassis=kpv]/chassis:hover:bg-white group-data-[chassis=kpv]/chassis:hover:text-zinc-900"
             }`}
-            onClick={() => fileInputRef.current?.click()}
             onDragLeave={() => setDragOver(false)}
             onDragOver={(e) => {
               e.preventDefault();
@@ -458,12 +494,11 @@ export const CloneView: FC<CloneViewProps> = ({
             <input
               accept="audio/*"
               aria-label="Upload audio reference file"
-              className="hidden"
+              className="sr-only"
               onChange={handleFileChange}
-              ref={fileInputRef}
               type="file"
             />
-          </div>
+          </label>
         </div>
       </DeckPanel>
 
@@ -491,6 +526,8 @@ export const CloneView: FC<CloneViewProps> = ({
             duration={audioBuffer.duration}
             endSec={endSec}
             onChangeTrim={(s, e) => {
+              if (s === startSec && e === endSec) return;
+              invalidateSlice();
               setStartSec(s);
               setEndSec(e);
             }}

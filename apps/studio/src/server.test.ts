@@ -147,4 +147,40 @@ describe("startStudioServer", () => {
 
     abort.abort();
   });
+  it("refuses cross-origin callers and non-Studio upstream routes", async () => {
+    let upstreamHits = 0;
+    const upstream = Bun.serve({
+      port: 0,
+      fetch() {
+        upstreamHits++;
+        return Response.json({ ok: true });
+      },
+    });
+    servers.push(upstream);
+
+    const studio = startStudioServer({
+      port: 0,
+      serverUrl: upstream.url.toString(),
+      apiKey: "secret-test-key",
+      pollIntervalMs: 60_000,
+    });
+    servers.push(studio);
+
+    const shutdown = await fetch(`${studio.url}api/shutdown`, {
+      method: "POST",
+    });
+    expect(shutdown.status).toBe(404);
+
+    const crossSite = await fetch(`${studio.url}api/health`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(crossSite.status).toBe(403);
+
+    const rebound = await fetch(`${studio.url}api/health`, {
+      headers: { Host: `evil.example:${studio.port}` },
+    });
+    expect(rebound.status).toBe(403);
+
+    expect(upstreamHits).toBe(0);
+  });
 });

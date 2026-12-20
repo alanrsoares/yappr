@@ -9,6 +9,7 @@ describe("studio audio utilities", () => {
   it("formats timecodes as MM:SS.d", () => {
     expect(formatTimecode(0)).toBe("00:00.0");
     expect(formatTimecode(2.46)).toBe("00:02.4");
+    expect(formatTimecode(2.3)).toBe("00:02.3");
     expect(formatTimecode(65.9)).toBe("01:05.9");
     expect(formatTimecode(-3)).toBe("00:00.0");
   });

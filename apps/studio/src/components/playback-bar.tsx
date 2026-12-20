@@ -4,7 +4,7 @@ import {
   PlayIcon,
   SpeakerHighIcon,
 } from "@phosphor-icons/react";
-import type { FC, MouseEvent } from "react";
+import type { FC } from "react";
 import { formatTimecode } from "../lib/audio.js";
 import {
   BoxedSubLabel,
@@ -20,6 +20,8 @@ export interface PlaybackTrack {
   badge: string;
   url: string;
   filename: string;
+  /** The monitor owns `url` and revokes it once another track replaces it. */
+  ephemeral?: boolean;
 }
 
 interface PlaybackBarProps {
@@ -44,15 +46,7 @@ export const PlaybackBar: FC<PlaybackBarProps> = ({
       ? Math.max(0, Math.min(100, (currentTime / duration) * 100))
       : 0;
 
-  const handleBarClick = (e: MouseEvent<HTMLButtonElement>) => {
-    if (!track || duration <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.max(
-      0,
-      Math.min(1, (e.clientX - rect.left) / rect.width),
-    );
-    onSeek(ratio * duration);
-  };
+  const seekDisabled = !track || duration <= 0;
 
   return (
     <div className="flex flex-col gap-2 rounded-[5px] border border-black/65 bg-linear-to-b from-[#25282d] via-[#1f2227] to-[#181a1e] p-3 shadow-[inset_0_2px_8px_rgba(0,0,0,0.62),0_1px_0_rgba(255,255,255,0.065)] transition-colors duration-300 group-data-[chassis=kpv]/chassis:border-zinc-300/90 group-data-[chassis=kpv]/chassis:from-[#f6f8fa] group-data-[chassis=kpv]/chassis:via-[#eff2f5] group-data-[chassis=kpv]/chassis:to-[#e7ebf0] group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_4px_rgba(15,23,42,0.07),0_1px_0_rgba(255,255,255,0.92)]">
@@ -102,13 +96,20 @@ export const PlaybackBar: FC<PlaybackBarProps> = ({
             <span className="text-zinc-400">{formatTimecode(duration)}</span>
           </span>
 
-          <button
-            aria-label="Seek audio"
-            className="relative flex h-5 flex-1 cursor-pointer items-center disabled:cursor-default"
-            disabled={!track || duration <= 0}
-            onClick={handleBarClick}
-            type="button"
-          >
+          <div className="relative flex h-5 flex-1 items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-sky-400">
+            {/* Invisible native range on top: pointer and keyboard seeking */}
+            <input
+              aria-label="Seek audio"
+              aria-valuetext={`${formatTimecode(currentTime)} of ${formatTimecode(duration)}`}
+              className="absolute inset-0 z-10 m-0 w-full cursor-pointer opacity-0 disabled:cursor-default"
+              disabled={seekDisabled}
+              max={Math.max(duration, 0)}
+              min={0}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              step={0.1}
+              type="range"
+              value={Math.min(currentTime, duration)}
+            />
             {/* Recessed horizontal fader track */}
             <span className="relative h-2 w-full overflow-hidden rounded-full border border-zinc-800 bg-[#040608] shadow-[inset_0_2px_5px_rgba(0,0,0,1)]">
               <span
@@ -134,7 +135,7 @@ export const PlaybackBar: FC<PlaybackBarProps> = ({
             >
               <span className="h-3 w-[1.5px] bg-zinc-800/85" />
             </span>
-          </button>
+          </div>
         </OledScreen>
 
         {track ? (
