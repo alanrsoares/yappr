@@ -102,7 +102,15 @@
     "./node_modules/@onrails/biome-plugin/rules/no-promise-result.grit",
     "./node_modules/@onrails/biome-plugin/rules/no-deprecated-synonyms.grit",
     "./node_modules/@onrails/biome-plugin/rules/fluent-stays-local.grit",
-    "./node_modules/@onrails/biome-plugin/rules/carrier-sinks-need-from.grit"
+    "./node_modules/@onrails/biome-plugin/rules/carrier-sinks-need-from.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/normalize-tw-classes.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/normalize-cva-classes.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/multiline-long-tw.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/multiline-long-variant.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/prefer-size-class.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/prefer-boolean-shorthand.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/prefer-cva-variants.grit",
+    "./node_modules/@styled-cva/biome-plugin/rules/no-class-interpolation.grit"
   ],
   "overrides": [
     {
