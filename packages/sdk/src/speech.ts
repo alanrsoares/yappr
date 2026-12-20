@@ -131,12 +131,19 @@ export function createSpeechClient(
         return TranscribeResponseSchema.parse(await res.json()).text;
       }, toSpeechError),
 
-    /** List engine and saved voices (pass `all: true` to include saved voices on non-cloning engines). */
+    /**
+     * List engine and saved voices. `all` includes saved voices on non-cloning
+     * engines; `metadata` includes their transcript and design prompt.
+     */
     listStudioVoices: (options?: {
       all?: boolean;
+      metadata?: boolean;
     }): ResultAsync<ElevenLabsVoicesResponse, SpeechError> =>
       tryAsync(async () => {
-        const query = options?.all ? "?all=1" : "";
+        const params = new URLSearchParams();
+        if (options?.all) params.set("all", "1");
+        if (options?.metadata) params.set("metadata", "1");
+        const query = params.size ? `?${params}` : "";
         const res = await ok(
           await send(`/v1/voices${query}`),
           "List studio voices",
@@ -196,13 +203,15 @@ export function createSpeechClient(
     synthesizeVoice: (
       voiceId: string,
       text: string,
-      options?: { outputFormat?: string },
+      // `strict` 404s an unknown id instead of falling back to the default voice.
+      options?: { outputFormat?: string; strict?: boolean },
     ): ResultAsync<ArrayBuffer, SpeechError> =>
       tryAsync(async () => {
         const fmt = options?.outputFormat ?? "wav_24000";
+        const strict = options?.strict ? "&strict=1" : "";
         const res = await ok(
           await send(
-            `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(fmt)}`,
+            `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(fmt)}${strict}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },

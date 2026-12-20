@@ -469,14 +469,11 @@ def test_voices_lists_added_voices_after_engine_voices(
         "voices": [
             {"voice_id": "a", "name": "a", "source": "engine"},
             {"voice_id": "b", "name": "b", "source": "engine"},
-            {
-                "voice_id": voice_id,
-                "name": "Ada",
-                "source": "cloned",
-                "transcript": "Hello, I am Ada.",
-            },
+            {"voice_id": voice_id, "name": "Ada", "source": "cloned"},
         ]
     }
+    with_meta = client.get("/v1/voices?metadata=1").json()["voices"]
+    assert with_meta[-1]["transcript"] == "Hello, I am Ada."
 
 
 def test_add_voice_with_transcript_and_design_skips_stt(
@@ -495,7 +492,7 @@ def test_add_voice_with_transcript_and_design_skips_stt(
     )
     assert added.status_code == 200
     voice_id = added.json()["voice_id"]
-    voices = client.get("/v1/voices").json()["voices"]
+    voices = client.get("/v1/voices?metadata=1").json()["voices"]
     saved = [v for v in voices if v["voice_id"] == voice_id]
     assert saved == [
         {
@@ -518,6 +515,17 @@ def test_voices_all_query_includes_saved_voices_on_non_cloning_engine(
     all_ids = [v["voice_id"] for v in client.get("/v1/voices?all=1").json()["voices"]]
     assert voice_id not in default_ids
     assert voice_id in all_ids
+
+
+def test_strict_tts_404s_unknown_voice_but_serves_known(
+    client: TestClient, cloning: FakeEngine
+) -> None:
+    _ = cloning
+    voice_id = _add_voice(client, _wav()).json()["voice_id"]
+    assert _tts(client, "/v1/text-to-speech/nope?strict=1").status_code == 404
+    assert _tts(client, "/v1/text-to-speech/nope").status_code == 200
+    assert _tts(client, "/v1/text-to-speech/a?strict=1").status_code == 200
+    assert _tts(client, f"/v1/text-to-speech/{voice_id}?strict=1").status_code == 200
 
 
 def test_voice_sample_serves_saved_wav_and_404s_unknown(

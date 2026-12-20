@@ -24,5 +24,7 @@ export interface StudioHealthEvent {
 
 export interface StudioVoicesEvent {
   voices: unknown[];
+  /** Set when the upstream list does not match the Studio voice contract. */
+  error?: string;
   ts: number;
 }

@@ -149,7 +149,10 @@ export const App: FC = () => {
       actions.healthReceived({ online: true, health: healthRes.value });
 
       const gen = ++voicesGenRef.current;
-      const voicesRes = await studioClient.listStudioVoices({ all: true });
+      const voicesRes = await studioClient.listStudioVoices({
+        all: true,
+        metadata: true,
+      });
       if (gen === voicesGenRef.current) {
         if (isErr(voicesRes)) {
           actions.voicesFailed(voicesRes.error.message);
@@ -183,6 +186,10 @@ export const App: FC = () => {
     onVoices: (list) => {
       voicesGenRef.current++;
       actions.voicesLoaded(list);
+    },
+    onVoicesError: (message) => {
+      voicesGenRef.current++;
+      actions.voicesFailed(message);
     },
   });
 

@@ -83,7 +83,7 @@
     "/v1/text-to-speech/{voice_id}": {
       "post": {
         "summary": "Elevenlabs Text To Speech",
-        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:\nforeign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted\nand ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);\n422 for an unsupported format, 503 when TTS isn't loaded, 500 when\nsynthesis fails. ``async`` for the same reason as ``/synthesize``.",
+        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:\nforeign ElevenLabs ids fall back to the engine's default voice, unless\n``?strict=1``. ``xi-api-key`` is accepted and ignored. **Response:** audio\nbytes in ``output_format`` (HTTP 200); 404 for an unknown voice with\n``strict``; 422 for an unsupported format, 503 when TTS isn't loaded, 500\nwhen synthesis fails. ``async`` for the same reason as ``/synthesize``.",
         "operationId": "elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post",
         "parameters": [
           {
@@ -106,6 +106,18 @@
               "title": "Output Format"
             },
             "description": "ElevenLabs output format: ``pcm_<rate>`` (raw s16le mono, no header) or ``wav_<rate>`` for rate in 8000/16000/22050/24000/44100/48000, or ``mp3_<rate>_<kbps>`` (22050_32, 24000_48, 44100_32/64/96/128/192)."
+          },
+          {
+            "name": "strict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "404 for an unknown ``voice_id`` instead of the default voice.",
+              "default": false,
+              "title": "Strict"
+            },
+            "description": "404 for an unknown ``voice_id`` instead of the default voice."
           }
         ],
         "requestBody": {
@@ -316,7 +328,7 @@
     "/v1/voices": {
       "get": {
         "summary": "Get Elevenlabs Voices",
-        "description": "List voices in the ElevenLabs shape plus optional studio metadata:\n``{\"voices\": [{\"voice_id\", \"name\", \"source\", \"transcript\"?, \"design\"?}, \u2026]}``.\nCloned voices (``POST /v1/voices/add``) follow the engine's own when the\nengine can clone or when ``?all=1`` is passed.",
+        "description": "List voices in the ElevenLabs shape:\n``{\"voices\": [{\"voice_id\", \"name\", \"source\", \"transcript\"?, \"design\"?}, \u2026]}``.\nCloned voices (``POST /v1/voices/add``) follow the engine's own when the\nengine can clone or when ``?all=1`` is passed. ``transcript`` and ``design``\nare only returned with ``?metadata=1``.",
         "operationId": "get_elevenlabs_voices_v1_voices_get",
         "parameters": [
           {
@@ -330,6 +342,18 @@
               "title": "All"
             },
             "description": "Include saved voices even when the active TTS engine cannot clone."
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include saved voices' ``transcript`` and ``design`` (Studio).",
+              "default": false,
+              "title": "Metadata"
+            },
+            "description": "Include saved voices' ``transcript`` and ``design`` (Studio)."
           }
         ],
         "responses": {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { startStudioServer } from "./server.js";
+import { startStudioServer, studioLaunchUrl } from "./server.js";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 
@@ -45,21 +45,41 @@ describe("startStudioServer", () => {
       port: 0,
       serverUrl: upstream.url.toString(),
       apiKey: "secret-test-key",
+      sessionToken: "launch-secret",
     });
     servers.push(studio);
+
+    // Without the launch secret the proxy must not lend the key.
+    expect((await fetch(`${studio.url}api/health`)).status).toBe(401);
+    expect(seen.path).toBe("");
+    const badAuth = await fetch(`${studio.url}_auth?token=wrong`, {
+      redirect: "manual",
+    });
+    expect(badAuth.status).toBe(403);
+    const auth = await fetch(studioLaunchUrl(studio, "launch-secret"), {
+      redirect: "manual",
+    });
+    expect(auth.status).toBe(302);
+    const setCookie = auth.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("HttpOnly");
+    const cookie = { Cookie: setCookie.split(";")[0] ?? "" };
 
     const htmlRes = await fetch(studio.url);
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
     expect(html).toContain("YAPPR STUDIO");
 
-    const metaRes = await fetch(`${studio.url}api/_studio`);
+    const metaRes = await fetch(`${studio.url}api/_studio`, {
+      headers: cookie,
+    });
     expect(metaRes.status).toBe(200);
     expect(await metaRes.json()).toEqual({
       serverUrl: upstream.url.toString().replace(/\/+$/, ""),
     });
 
-    const healthRes = await fetch(`${studio.url}api/health?probe=1`);
+    const healthRes = await fetch(`${studio.url}api/health?probe=1`, {
+      headers: cookie,
+    });
     expect(healthRes.status).toBe(200);
     expect(seen.path).toBe("/health?probe=1");
     expect(seen.key).toBe("secret-test-key");
@@ -213,7 +233,6 @@ describe("startStudioServer", () => {
     const studio = startStudioServer({
       port: 0,
       serverUrl: upstream.url.toString(),
-      apiKey: "secret-test-key",
       pollIntervalMs: 60_000,
     });
     servers.push(studio);

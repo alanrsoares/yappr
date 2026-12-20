@@ -158,6 +158,13 @@ def _voice(request: Request, voice_id: str) -> tuple[str | None, VoiceReference 
     return (None, cloned.reference) if cloned else (voice_id, None)
 
 
+def _is_engine_voice(engine: TtsEngine, voice_id: str) -> bool:
+    return engine.voices().match(
+        ok=lambda voices: any(v.id == voice_id for v in voices),
+        err=lambda _: False,
+    )
+
+
 def _stt(request: Request) -> SttEngine:
     engine: SttEngine | None = getattr(request.app.state, "stt", None)
     if engine is None:
@@ -447,20 +454,27 @@ async def elevenlabs_text_to_speech(
     voice_id: str,
     body: ElevenLabsTtsRequest,
     output_format: Annotated[str, _OUTPUT_FORMAT_QUERY] = DEFAULT_OUTPUT_FORMAT,
+    strict: Annotated[
+        bool,
+        Query(description="404 for an unknown ``voice_id`` instead of the default voice."),
+    ] = False,
 ) -> Response:
     """ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this
     server by swapping its base URL.
 
     ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
-    foreign ElevenLabs ids fall back to the engine's default voice. ``xi-api-key`` is accepted
-    and ignored. **Response:** audio bytes in ``output_format`` (HTTP 200);
-    422 for an unsupported format, 503 when TTS isn't loaded, 500 when
-    synthesis fails. ``async`` for the same reason as ``/synthesize``.
+    foreign ElevenLabs ids fall back to the engine's default voice, unless
+    ``?strict=1``. ``xi-api-key`` is accepted and ignored. **Response:** audio
+    bytes in ``output_format`` (HTTP 200); 404 for an unknown voice with
+    ``strict``; 422 for an unsupported format, 503 when TTS isn't loaded, 500
+    when synthesis fails. ``async`` for the same reason as ``/synthesize``.
     """
     fmt = _output_format(output_format)
     engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
     voice, reference = _voice(request, voice_id)
+    if strict and reference is None and not _is_engine_voice(engine, voice_id):
+        raise HTTPException(status_code=404, detail="Voice not found.")
     async with _tts_lock():
         result = speech.synthesize(
             engine,
@@ -719,11 +733,16 @@ def get_elevenlabs_voices(
             description="Include saved voices even when the active TTS engine cannot clone.",
         ),
     ] = False,
+    metadata: Annotated[
+        bool,
+        Query(description="Include saved voices' ``transcript`` and ``design`` (Studio)."),
+    ] = False,
 ) -> ElevenLabsVoicesResponse:
-    """List voices in the ElevenLabs shape plus optional studio metadata:
+    """List voices in the ElevenLabs shape:
     ``{"voices": [{"voice_id", "name", "source", "transcript"?, "design"?}, …]}``.
     Cloned voices (``POST /v1/voices/add``) follow the engine's own when the
-    engine can clone or when ``?all=1`` is passed."""
+    engine can clone or when ``?all=1`` is passed. ``transcript`` and ``design``
+    are only returned with ``?metadata=1``."""
     engine = _tts(request)
     store: VoiceStore = request.app.state.voices
     cloned = store.list() if (all_voices or engine.features.cloning) else []
@@ -738,8 +757,8 @@ def get_elevenlabs_voices(
                     voice_id=v.id,
                     name=v.name,
                     source="cloned",
-                    transcript=v.reference.transcript,
-                    design=v.design,
+                    transcript=v.reference.transcript if metadata else None,
+                    design=v.design if metadata else None,
                 )
                 for v in cloned
             ]
