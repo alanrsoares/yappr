@@ -51,3 +51,5 @@ tmp
 *.wav
 kokoro-voice-assessment/
 .serena/
+
+.scratch/
