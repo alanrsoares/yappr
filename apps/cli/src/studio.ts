@@ -10,7 +10,12 @@ export interface StudioCommandOptions {
 
 function parsePort(raw: number | string | undefined): number | undefined {
   if (raw === undefined) return undefined;
-  const n = typeof raw === "number" ? raw : Number.parseInt(raw, 10);
+  const n =
+    typeof raw === "number"
+      ? raw
+      : /^\d+$/.test(raw)
+        ? Number(raw)
+        : Number.NaN;
   if (!Number.isInteger(n) || n < 0 || n > 65535) {
     throw new Error(`Invalid --port value: ${String(raw)}`);
   }
