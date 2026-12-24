@@ -339,6 +339,82 @@ const mcpProblem = (
 const hasModel = (models: readonly string[], model: string) =>
   models.some((m) => m === model || m === `${model}:latest`);
 
+/** The server that the CLI talks to, from the env and config. */
+async function serverTarget(
+  env: DoctorEnv,
+  loaded: ReturnType<DoctorEnv["loadConfig"]>,
+) {
+  const cfg = await loaded;
+  const file: ConfigFile = cfg.ok ? cfg.value : { cli: {} };
+  return {
+    url: resolveServerUrl(env.env.YAPPR_SERVER_URL, file.cli),
+    apiKey: resolveApiKey(env.env.YAPPR_API_KEY, file),
+  };
+}
+
+const PHRASE = "The quick brown fox jumps over the lazy dog.";
+
+const wordsOf = (text: string): string[] =>
+  text.toLowerCase().match(/\p{L}+/gu) ?? [];
+
+/** Speech-to-text may miss a word or two; noise or silence misses nearly all of them. */
+export function heardPhrase(heard: string): boolean {
+  const words = wordsOf(heard);
+  const said = wordsOf(PHRASE);
+  // Each heard word counts once: "the" is in the phrase twice.
+  const matched = said.filter((w) => {
+    const at = words.indexOf(w);
+    if (at !== -1) words.splice(at, 1);
+    return at !== -1;
+  });
+  return matched.length > said.length / 2;
+}
+
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** Proves that the engines work, not only that they loaded: speak a sentence, then transcribe it. */
+const speechCheck = (env: DoctorEnv): Check => ({
+  id: "speech",
+  run: async () => {
+    const loaded = env.loadConfig();
+    // Without the config, the URL falls back to a server that the user did not choose.
+    if (!(await loaded).ok) return skip("the config does not load");
+    const { url, apiKey } = await serverTarget(env, loaded);
+    if (isErr(url) || !(await env.checkHealth(url.value, apiKey)).ok) {
+      return skip("the server does not answer");
+    }
+    const client = createSpeechClient(url.value, { apiKey });
+    const start = performance.now();
+    const spoken = await client.synthesize(PHRASE);
+    const spokenAt = performance.now();
+    const spokeIn = `spoke in ${seconds(spokenAt - start)}`;
+    if (isErr(spoken)) {
+      return fail(
+        `could not speak after ${seconds(spokenAt - start)}: ${spoken.error.message}`,
+        "yappr logs",
+      );
+    }
+    const heard = await client.transcribe(
+      new Blob([spoken.value], { type: "audio/wav" }),
+    );
+    const heardIn = seconds(performance.now() - spokenAt);
+    if (isErr(heard)) {
+      return fail(
+        `${spokeIn}, could not transcribe after ${heardIn}: ${heard.error.message}`,
+        "yappr logs",
+      );
+    }
+    const timing = `${spokeIn}, transcribed in ${heardIn}`;
+    const { text } = heard.value;
+    return heardPhrase(text)
+      ? ok(timing)
+      : fail(
+          `said "${PHRASE}" but heard "${text.trim()}" (${timing})`,
+          `listen to: yappr speak "${PHRASE}"`,
+        );
+  },
+});
+
 export function checks(env: DoctorEnv): readonly Check[] {
   const loaded = env.loadConfig();
 
@@ -494,14 +570,11 @@ export function checks(env: DoctorEnv): readonly Check[] {
     {
       id: "server",
       run: async () => {
-        const cfg = await loaded;
-        const file: ConfigFile = cfg.ok ? cfg.value : { cli: {} };
-        const resolved = resolveServerUrl(env.env.YAPPR_SERVER_URL, file.cli);
+        const { url: resolved, apiKey } = await serverTarget(env, loaded);
         if (isErr(resolved)) {
           return fail(resolved.error.message, "fix YAPPR_SERVER_URL");
         }
         const url = resolved.value;
-        const apiKey = resolveApiKey(env.env.YAPPR_API_KEY, file);
         const health = await env.checkHealth(url, apiKey);
         if (!health.ok) {
           const detail = `${health.message}${portNote(url, env)}`;
@@ -607,6 +680,17 @@ async function settle(check: Check): Promise<Outcome> {
 
 export const runChecks = (list: readonly Check[]) =>
   Promise.all(list.map(settle));
+
+/** Every check. `deep` adds a spoken round trip, last: its render blocks the server's /health. */
+export async function diagnose(
+  env: DoctorEnv,
+  { deep = false }: { deep?: boolean } = {},
+): Promise<readonly Outcome[]> {
+  const outcomes = await runChecks(checks(env));
+  return deep
+    ? [...outcomes, ...(await runChecks([speechCheck(env)]))]
+    : outcomes;
+}
 
 const MARK: Readonly<Record<Status, string>> = {
   ok: green("✓"),

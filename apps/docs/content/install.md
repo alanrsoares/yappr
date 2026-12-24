@@ -66,6 +66,7 @@ Silicon tuning.
 ```sh
 yappr doctor           # human-readable report
 yappr doctor --json    # machine-readable; exits 1 when a check fails
+yappr doctor --deep    # also speak a sentence and transcribe it
 ```
 
 `doctor` checks `uv`, the Python env and its extras, `ffmpeg`, the audio
