@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.7.0...sdk-v0.8.0) (2026-12-24)
+
+
+### Features
+
+* deepen the speech, settings and Studio modules ([#75](https://github.com/alanrsoares/yappr/issues/75)) ([d2cf728](https://github.com/alanrsoares/yappr/commit/d2cf7285952bae6eb794bbc9d593a08ea9a6472e))
+
 ## [0.7.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.6.0...sdk-v0.7.0) (2026-12-24)
 
 

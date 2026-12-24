@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/alanrsoares/yappr/compare/cli-v0.9.0...cli-v0.10.0) (2026-12-24)
+
+
+### Features
+
+* deepen the speech, settings and Studio modules ([#75](https://github.com/alanrsoares/yappr/issues/75)) ([d2cf728](https://github.com/alanrsoares/yappr/commit/d2cf7285952bae6eb794bbc9d593a08ea9a6472e))
+
 ## [0.9.0](https://github.com/alanrsoares/yappr/compare/cli-v0.8.0...cli-v0.9.0) (2026-12-24)
 
 
