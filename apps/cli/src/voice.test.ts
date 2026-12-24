@@ -1,17 +1,45 @@
 import { describe, expect, it } from "bun:test";
+import { STREAM_SAMPLE_RATE } from "@yappr/sdk/speech";
 
 import type { ChatOptions } from "./services/yappr/chat/session.js";
-import { sentenceSplitter, speechQueue, voiceSession } from "./voice.js";
+import {
+  sentenceSplitter,
+  speechQueue,
+  steady,
+  voiceSession,
+} from "./voice.js";
+
+const encode = (text: string) => new TextEncoder().encode(text);
+const never = () => new Promise<never>(() => {});
+
+/** Synthesis whose audio is the text itself. */
+async function* echo(text: string) {
+  yield encode(text);
+}
+
+/** A player that records each piece of audio as text. */
+const recorder =
+  (spoken: string[]) => async (audio: AsyncIterable<Uint8Array>) => {
+    for await (const piece of audio)
+      spoken.push(new TextDecoder().decode(piece));
+  };
 
 /** Scripted session: one Enter per utterance, then EOF. Replies stream in two halves. */
 function script(utterances: string[], replies: string[]) {
   const asked: { prompt: string; options: ChatOptions }[] = [];
   const spoken: string[] = [];
   let turn = 0;
+  let replying = false;
   const run = () =>
     voiceSession({
-      waitForEnter: async () => turn < utterances.length,
-      listen: async () => utterances[turn++] ?? "",
+      // Nobody presses Enter during a reply here.
+      waitForEnter: () =>
+        replying ? never() : Promise.resolve(turn < utterances.length),
+      listen: async () => {
+        const heard = utterances[turn++] ?? "";
+        replying = heard !== "";
+        return heard;
+      },
       ask: async (prompt, options) => {
         asked.push({ prompt, options });
         const reply = replies[asked.length - 1] ?? "";
@@ -19,9 +47,10 @@ function script(utterances: string[], replies: string[]) {
         options.onUpdate?.(reply);
         return reply;
       },
-      synthesize: async (text) => text,
-      play: async (text) => {
-        spoken.push(text);
+      synthesize: echo,
+      play: async (audio) => {
+        await recorder(spoken)(audio);
+        replying = false;
       },
       log: () => {},
     });
@@ -61,11 +90,52 @@ describe("voiceSession", () => {
         throw new Error("mic gone");
       },
       ask: async () => "",
-      synthesize: async () => "",
+      synthesize: echo,
       play: async () => {},
       log: () => {},
     });
     await expect(r).rejects.toThrow("mic gone");
+  });
+
+  it("stops the reply on Enter, listens at once and remembers what it had said", async () => {
+    const enter: ((more: boolean) => void)[] = [];
+    const logs: string[] = [];
+    const asked: ChatOptions[] = [];
+    const signals: AbortSignal[] = [];
+    const heard = ["tell me a story", "stop"];
+    const session = voiceSession({
+      waitForEnter: () => new Promise((resolve) => enter.push(resolve)),
+      listen: async () => heard.shift() ?? "",
+      ask: async (_, options) => {
+        asked.push(options);
+        if (asked.length > 1) return "";
+        options.onUpdate?.("Once upon a time. There was");
+        // A provider that ignores the abort must not hold the session.
+        return never();
+      },
+      synthesize: echo,
+      play: async (_, signal) => {
+        signals.push(signal);
+        await never();
+      },
+      log: (line) => logs.push(line),
+    });
+    session.catch(() => {});
+    enter.shift()?.(true);
+    await Bun.sleep(1);
+    expect(asked).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    enter.shift()?.(true);
+    await Bun.sleep(1);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(asked[0]?.abortController?.signal.aborted).toBe(true);
+    // It listened again without a second prompt to press Enter.
+    expect(logs.filter((line) => line.includes("Press Enter"))).toHaveLength(1);
+    expect(asked[1]?.messages).toEqual([
+      { role: "user", content: "tell me a story" },
+      { role: "assistant", content: "Once upon a time. There was" },
+    ]);
   });
 });
 
@@ -111,46 +181,87 @@ describe("sentenceSplitter", () => {
 });
 
 describe("speechQueue", () => {
-  it("synthesizes ahead but plays in order", async () => {
+  it("asks for the next sentence when the last one arrived, while that still plays", async () => {
     const events: string[] = [];
-    let release = () => {};
-    const firstPlayback = new Promise<void>((r) => {
-      release = r;
-    });
+    const playback = Promise.withResolvers<void>();
     const q = speechQueue(
-      async (t: string) => {
-        events.push(`synth ${t}`);
-        return t;
+      async function* (text) {
+        events.push(`ask ${text}`);
+        yield encode(text);
+        events.push(`end ${text}`);
       },
-      async (t) => {
-        events.push(`play ${t}`);
-        if (t === "one") await firstPlayback;
+      async (audio) => {
+        for await (const piece of audio) {
+          events.push(`play ${new TextDecoder().decode(piece)}`);
+          await playback.promise;
+        }
       },
     );
     q.push("one");
     q.push("two");
-    await Bun.sleep(0);
-    expect(events).toEqual(["synth one", "synth two", "play one"]);
-    release();
+    await Bun.sleep(1);
+    expect(events).toEqual([
+      "ask one",
+      "end one",
+      "play one",
+      "ask two",
+      "end two",
+    ]);
+    playback.resolve();
     await q.drain();
     expect(events.at(-1)).toBe("play two");
   });
 
-  it("drain rejects with a synthesis failure and plays nothing after it", async () => {
-    const played: string[] = [];
-    const q = speechQueue(
-      async (t: string) => {
-        if (t === "bad") throw new Error("synth failed");
-        return t;
-      },
-      async (t) => {
-        played.push(t);
-      },
-    );
+  it("drain rejects with a synthesis failure and asks for nothing after it", async () => {
+    const asked: string[] = [];
+    const q = speechQueue(async function* (text) {
+      asked.push(text);
+      if (text === "bad") throw new Error("synth failed");
+      yield encode(text);
+    }, recorder([]));
     q.push("ok");
     q.push("bad");
     q.push("after");
     await expect(q.drain()).rejects.toThrow("synth failed");
-    expect(played).toEqual(["ok"]);
+    expect(asked).toEqual(["ok", "bad"]);
+  });
+
+  it("drain rejects with the failure of a player that quit early", async () => {
+    const q = speechQueue(echo, async (audio) => {
+      for await (const _ of audio) throw new Error("player died");
+    });
+    q.push("one");
+    await Bun.sleep(1);
+    await expect(q.drain()).rejects.toThrow("player died");
+    // Room for an unhandled rejection to surface.
+    await Bun.sleep(1);
+  });
+
+  it("drains when there was nothing to say", async () => {
+    await speechQueue(echo, recorder([])).drain();
+  });
+});
+
+describe("steady", () => {
+  /** Half a second of audio at each of these moments; returns when each piece got out. */
+  async function release(arrivals: number[]) {
+    let clock = 0;
+    const out: number[] = [];
+    const pieces = async function* () {
+      for (const at of arrivals) {
+        clock = at;
+        yield new Uint8Array(STREAM_SAMPLE_RATE);
+      }
+    };
+    for await (const _ of steady(pieces(), () => clock)) out.push(clock);
+    return out;
+  }
+
+  it("lets go after a second of audio from an engine that keeps up", async () => {
+    expect(await release([0.5, 0.9, 1.3, 1.7])).toEqual([0.9, 0.9, 1.3, 1.7]);
+  });
+
+  it("keeps the whole sentence from an engine that is too slow", async () => {
+    expect(await release([1, 2, 3, 4])).toEqual([4, 4, 4, 4]);
   });
 });
