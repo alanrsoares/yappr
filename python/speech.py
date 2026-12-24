@@ -255,10 +255,10 @@ class Speech:
         *,
         strict: bool = False,
     ) -> Result[_Speaker, Exception]:
-        """Voice resolution over saved voices, then engine voices."""
+        """Voice resolution: an engine voice wins over a saved one."""
         engine = self.engine
         saved = self._voices.get(requested) if self._voices and requested else None
-        if saved is None:
+        if saved is None or isinstance(resolve_voice(engine, requested, strict=True), Ok):
             clip = reference if engine.features.cloning else None
             return resolve_voice(engine, requested, strict=strict).map(lambda v: _Speaker(v, clip))
         if engine.features.cloning:

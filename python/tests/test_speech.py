@@ -198,6 +198,17 @@ def test_a_reference_wins_over_a_saved_voice(tmp_path: Path) -> None:
     assert [c["reference"] for c in engine.calls] == [saved.value.reference, _REF]
 
 
+def test_an_engine_voice_wins_over_a_saved_voice(tmp_path: Path) -> None:
+    voices = VoiceStore(tmp_path)
+    saved = voices.add("Ada", Sample(np.zeros(2_400, dtype=np.float32), 24_000), "hello")
+    assert isinstance(saved, Ok)
+    voice_id = saved.value.id
+    engine = FakeEngine(speed=False, cloning=True)
+    engine.voices = lambda: Ok([Voice(id="a"), Voice(id=voice_id)])  # type: ignore[method-assign]
+    asyncio.run(Speech(engine, voices=voices).synthesize("x", voice=voice_id))
+    assert engine.calls == [{"voice": voice_id, "speed": 1.0, "reference": None}]
+
+
 def test_synthesize_defaults_to_wav_at_engine_rate() -> None:
     result = _say(FakeEngine(speed=True, cloning=False))
     assert isinstance(result, Ok)
