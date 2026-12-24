@@ -8,6 +8,8 @@ import {
 } from "./speech.js";
 
 const seen: {
+  url?: string;
+  text?: unknown;
   synth?: unknown;
   filename?: string;
   speakers?: unknown;
@@ -31,7 +33,13 @@ const server = Bun.serve({
         voices: ["af_aoede", "am_adam"],
         default: "af_aoede",
       });
+    if (pathname === "/v1/forced-alignment") {
+      seen.text = (await req.formData()).get("text");
+      const words = [{ text: "hi", start: 0.1, end: 0.4, loss: 0 }];
+      return Response.json({ characters: [], words, loss: 0 });
+    }
     if (pathname.startsWith("/v1/text-to-speech/")) {
+      seen.url = req.url.slice(server.url.href.length - 1);
       seen.synth = await req.json();
       return new Response(new Uint8Array([1]));
     }
@@ -109,6 +117,35 @@ describe("createSpeechClient", () => {
     expect(seen.synth).toEqual({ text: "hi", voice_settings: { speed: 1.5 } });
     unwrapOk(await client.synthesizeVoice("af_sky", "hi"));
     expect(seen.synth).toEqual({ text: "hi" });
+  });
+
+  it("asks for a voice by id, strictly when told to", async () => {
+    unwrapOk(await client.synthesizeVoice("a/b", "hi", { strict: true }));
+    expect(seen.url).toBe(
+      "/v1/text-to-speech/a%2Fb?output_format=wav_24000&strict=1",
+    );
+  });
+
+  it("streams a voice as PCM", async () => {
+    const stream = unwrapOk(await client.streamVoice("af_sky", "hi"));
+    expect(seen.url).toBe(
+      "/v1/text-to-speech/af_sky/stream?output_format=pcm_24000",
+    );
+    const bytes = await new Response(stream).arrayBuffer();
+    expect([...new Uint8Array(bytes)]).toEqual([1]);
+  });
+
+  it("gives up on a stream when its signal aborts", async () => {
+    const signal = AbortSignal.abort();
+    expect(isErr(await client.streamVoice("af_sky", "hi", { signal }))).toBe(
+      true,
+    );
+  });
+
+  it("aligns a text with its audio", async () => {
+    const r = unwrapOk(await client.alignText(new Blob(["x"]), "hi"));
+    expect(seen.text).toBe("hi");
+    expect(r.words[0]?.start).toBe(0.1);
   });
 
   it("uploads with a format-hint filename", async () => {

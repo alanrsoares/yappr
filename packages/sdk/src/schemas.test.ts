@@ -7,6 +7,7 @@ import {
   DeleteVoiceResponseSchema,
   ElevenLabsVoiceSchema,
   ElevenLabsVoicesResponseSchema,
+  ForcedAlignmentResponseSchema,
   HealthResponseSchema,
   SynthesizeRequestSchema,
   TranscribeResponseSchema,
@@ -57,6 +58,7 @@ describe("wire contract vs openapi.json", () => {
     ["TranscribeResponse", TranscribeResponseSchema],
     ["ElevenLabsVoice", ElevenLabsVoiceSchema],
     ["ElevenLabsVoicesResponse", ElevenLabsVoicesResponseSchema],
+    ["ForcedAlignmentResponse", ForcedAlignmentResponseSchema],
     ["AddVoiceResponse", AddVoiceResponseSchema],
     ["DeleteVoiceResponse", DeleteVoiceResponseSchema],
   ] as const)("response %s", (name, schema) => {

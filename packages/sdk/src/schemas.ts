@@ -84,6 +84,18 @@ export const TranscribeResponseSchema = z.object({
 });
 export type Transcript = z.infer<typeof TranscribeResponseSchema>;
 
+export const ForcedAlignmentResponseSchema = z.object({
+  words: z.array(
+    z.object({
+      text: z.string(),
+      start: z.number().describe("Seconds from the start of the audio."),
+      end: z.number().describe("Seconds from the start of the audio."),
+      loss: z.number().describe("0 is measured, 1 is a guess."),
+    }),
+  ),
+});
+export type ForcedAlignment = z.infer<typeof ForcedAlignmentResponseSchema>;
+
 export const ElevenLabsVoiceSchema = z.object({
   voice_id: z.string().min(1),
   name: z.string().min(1),
