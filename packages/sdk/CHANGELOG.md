@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.6.0...sdk-v0.7.0) (2026-12-24)
+
+
+### Features
+
+* **studio:** redesign around speaker colours ([#70](https://github.com/alanrsoares/yappr/issues/70)) ([755de3b](https://github.com/alanrsoares/yappr/commit/755de3be409a68364acfec9744e6f0b73a521ca5))
+
+
+### Bug Fixes
+
+* **cli:** stop doctor giving wrong advice ([#72](https://github.com/alanrsoares/yappr/issues/72)) ([1c5aa9a](https://github.com/alanrsoares/yappr/commit/1c5aa9a244308fd1710518972de16923479dfdf2))
+
 ## [0.6.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.5.0...sdk-v0.6.0) (2026-12-24)
 
 

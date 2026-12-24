@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/alanrsoares/yappr/compare/cli-v0.8.0...cli-v0.9.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** add a spoken round trip to doctor ([#73](https://github.com/alanrsoares/yappr/issues/73)) ([e41d83f](https://github.com/alanrsoares/yappr/commit/e41d83f32d0ff5088963eb0e6727e2439098afcc))
+* **studio:** redesign around speaker colours ([#70](https://github.com/alanrsoares/yappr/issues/70)) ([755de3b](https://github.com/alanrsoares/yappr/commit/755de3be409a68364acfec9744e6f0b73a521ca5))
+
+
+### Bug Fixes
+
+* **cli:** stop doctor giving wrong advice ([#72](https://github.com/alanrsoares/yappr/issues/72)) ([1c5aa9a](https://github.com/alanrsoares/yappr/commit/1c5aa9a244308fd1710518972de16923479dfdf2))
+
 ## [0.8.0](https://github.com/alanrsoares/yappr/compare/cli-v0.7.0...cli-v0.8.0) (2026-12-24)
 
 
