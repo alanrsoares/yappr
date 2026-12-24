@@ -50,7 +50,7 @@ curl -s http://127.0.0.1:8000/synthesize \
 | Field       | Type   | Meaning                                                                 |
 | :---------- | :----- | :---------------------------------------------------------------------- |
 | `text`      | string | Required. Plain text to speak.                                          |
-| `voice`     | string | Voice id, matched case-insensitively. Missing or unknown ids use the default. |
+| `voice`     | string | Voice id: an engine voice, matched case-insensitively, or a saved voice on an engine that clones. Missing or unknown ids use the default. |
 | `speed`     | number | Rate multiplier, default `1.0`. Ignored when `tts_features.speed` is false. |
 | `reference` | object | `{ "audio_path", "transcript" }` for voice cloning. Ignored unless `tts_features.cloning` is true. |
 | `design`    | string | A voice described in words, 1–500 characters, e.g. `"A warm, unhurried older woman."` Used only when `tts_features.design` is true (Breeze), but the length is checked on every engine (422 when out of range). A `reference` wins over it. |

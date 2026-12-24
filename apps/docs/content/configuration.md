@@ -38,14 +38,16 @@ setting changes.
 | `provider` | `--provider`, `-p` | `ollama`    | `ollama` or `openrouter`.                     |
 | `model`    | `--model`, `-m`  | `qwen2.5:14b` (Ollama) | Chat model id. Required for OpenRouter. |
 | `device`   | `--device`, `-d` | macOS: index `0`; Linux: system default | Mic id from `yappr devices`. |
-| `server`   | `YAPPR_SERVER_URL` (env) | `http://localhost:8000` | Speech server URL, for a server on another machine. |
+| `server`   | `YAPPR_SERVER_URL` (env) | the server's `port` on localhost | Speech server URL, for a server on another machine. |
 
 ## Server settings
 
 Every server setting is a `YAPPR_*` environment variable. In `config.toml`,
 write it lowercase without the prefix. Priority, highest first: `YAPPR_*` env
 vars, then `.env` in the start folder, then `config.toml`, then the defaults.
-The server ignores the `[cli]` table.
+The server ignores the `[cli]` table. The CLI and Studio read the server's
+address, key and engines from the same places in the same order. A file or
+variable that they cannot read stops the command: they never guess a server.
 
 | Setting            | Default                                        | Meaning                                                        |
 | :----------------- | :--------------------------------------------- | :------------------------------------------------------------- |
@@ -93,7 +95,7 @@ loudness and silence trimming apply only to non-streamed speech. See
 | Variable             | Purpose                                              |
 | :------------------- | :--------------------------------------------------- |
 | `YAPPR_SERVER_URL`   | Speech server URL. Overrides `[cli] server`.         |
-| `YAPPR_API_KEY`      | Key to send the server. Else top-level `api_key`.    |
+| `YAPPR_API_KEY`      | Key to send the server. Else `.env`, then `api_key`. |
 | `OLLAMA_HOST`        | Ollama server URL, if not the default.               |
 | `OPENROUTER_API_KEY` | Required for `--provider openrouter`.                |
 | `YAPPR_MCP_CONFIG`   | Path to an MCP config file (overrides the cascade).  |

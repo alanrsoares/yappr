@@ -28,7 +28,7 @@ Both default to the `[cli]` table in [config.toml](@/configuration.md).
 
 ## Server key
 
-If the server has an API key, the CLI reads `YAPPR_API_KEY` from the shell or the top-level `api_key` in `config.toml`. It reads `.env` from the current folder only, so a key kept in the repo's `.env` is not found when you run `yappr` from another folder. Run from the repo, export the key, or set it in `config.toml`.
+If the server has an API key, the CLI reads `YAPPR_API_KEY` from the shell, then from the repo's `.env`, then the top-level `api_key` in `config.toml`. This works from any folder.
 
 ## Playback
 
