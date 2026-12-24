@@ -14,6 +14,8 @@ import {
   type SynthesizeRequestInput,
   SynthesizeRequestSchema,
   TranscribeResponseSchema,
+  type Transcript,
+  type Voiceprints,
   type VoicesResponse,
   VoicesResponseSchema,
 } from "./schemas.js";
@@ -120,15 +122,24 @@ export function createSpeechClient(
         return res.arrayBuffer();
       }, toSpeechError),
 
-    transcribe: (blob: Blob): ResultAsync<string, SpeechError> =>
+    /**
+     * Transcribe a recording. Pass `speakers` to label who speaks: `[]` for a new
+     * recording, then the `speakers` of the last response for each next chunk. A
+     * server without speaker labels ignores it and returns no `segments`.
+     */
+    transcribe: (
+      blob: Blob,
+      { speakers }: { speakers?: Voiceprints } = {},
+    ): ResultAsync<Transcript, SpeechError> =>
       tryAsync(async () => {
         const form = new FormData();
         form.append("file", blob, filenameFor(blob));
+        if (speakers) form.append("speakers", JSON.stringify(speakers));
         const res = await ok(
           await send("/transcribe", { method: "POST", body: form }),
           "Transcribe",
         );
-        return TranscribeResponseSchema.parse(await res.json()).text;
+        return TranscribeResponseSchema.parse(await res.json());
       }, toSpeechError),
 
     /**
@@ -231,5 +242,7 @@ export type {
   ElevenLabsVoice,
   ElevenLabsVoicesResponse,
   HealthResponse,
+  Transcript,
+  Voiceprints,
 };
 export type SpeechClient = ReturnType<typeof createSpeechClient>;

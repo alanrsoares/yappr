@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from config import Settings
-    from ports import SttEngine, TtsEngine
+    from ports import Diarizer, SttEngine, TtsEngine
     from result import Result
 
 _log = logging.getLogger(__name__)
@@ -127,6 +127,21 @@ def build_stt(settings: Settings) -> Result[SttEngine, Exception]:
         _log.exception("Failed to load STT backend %r; STT disabled.", backend)
         return Err(exc)
     return Ok(engine)
+
+
+def build_diarizer(settings: Settings) -> Diarizer | None:
+    """The speaker labeller, or ``None`` when ``stt_diarize`` is off or it fails
+    to load: transcripts then have no speaker labels."""
+    if not settings.stt_diarize:
+        return None
+    try:
+        from adapters.sherpa_diarizer import SherpaDiarizer
+
+        _log.info("Loading the diarizer…")
+        return SherpaDiarizer.load()
+    except Exception:  # noqa: BLE001 — boundary: labels are optional
+        _log.exception("Failed to load the diarizer; transcripts have no speaker labels.")
+        return None
 
 
 def _load_whisper(settings: Settings) -> SttEngine:

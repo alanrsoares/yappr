@@ -32,13 +32,14 @@ describe("loadConfig", () => {
   it("reads the [cli] table and shared backend keys, ignoring other server keys", async () => {
     const r = await loadConfig(
       await write(
-        'tts_backend = "qwen3"\nstt_backend = "parakeet"\n[pronunciations]\nSQL = "sequel"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
+        'tts_backend = "qwen3"\nstt_backend = "parakeet"\nstt_diarize = true\n[pronunciations]\nSQL = "sequel"\n[cli]\nvoice = "Ryan"\nspeed = 1.2\nprovider = "openrouter"\n',
       ),
     );
     expect(isOk(r) && r.value).toEqual({
       cli: { voice: "Ryan", speed: 1.2, provider: "openrouter" },
       ttsBackend: "qwen3",
       sttBackend: "parakeet",
+      sttDiarize: true,
     });
   });
 
@@ -119,6 +120,27 @@ describe("requiredPythonExtras", () => {
       { cli: {}, ttsBackend: "ming", sttBackend: "parakeet" },
       {},
       ["mlx", "parakeet"],
+    ],
+    [
+      "speaker labels from config",
+      {},
+      { cli: {}, sttDiarize: true },
+      {},
+      ["diarize"],
+    ],
+    [
+      "env turns speaker labels off",
+      { YAPPR_STT_DIARIZE: "0" },
+      { cli: {}, sttDiarize: true },
+      { YAPPR_STT_DIARIZE: "1" },
+      [],
+    ],
+    [
+      "dotenv turns speaker labels on",
+      {},
+      { cli: {} },
+      { YAPPR_STT_DIARIZE: "true" },
+      ["diarize"],
     ],
     [
       "env overrides config",

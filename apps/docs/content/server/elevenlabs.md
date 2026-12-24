@@ -162,5 +162,5 @@ curl -s http://127.0.0.1:8000/v1/speech-to-text \
 ```
 
 - `model_id` and other form fields are accepted and ignored.
-- `words` is always empty: the server has no word timings.
+- `words` is always empty: this route does not return word timings.
 - Returns `503` when STT is not loaded and `500` when transcription fails.

@@ -2,18 +2,32 @@ import { appendFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, type ResultAsync } from "@onrails/result";
+import type { Transcript, Voiceprints } from "@yappr/sdk/speech";
 
 import type { LocalAudio } from "./local-audio.js";
 
 const CHUNK_SECONDS = 30;
 
-/** Offset of chunk `index` as `[mm:ss]`, or `[h:mm:ss]` past one hour. */
-export function chunkStamp(index: number): string {
-  const total = index * CHUNK_SECONDS;
+/** An offset into the recording as `[mm:ss]`, or `[h:mm:ss]` past one hour. */
+export function timeStamp(seconds: number): string {
+  const total = Math.floor(seconds);
   const h = Math.floor(total / 3600);
   const mm = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
   const ss = String(total % 60).padStart(2, "0");
   return h ? `[${h}:${mm}:${ss}]` : `[${mm}:${ss}]`;
+}
+
+/** Notes lines of chunk `index`: one per speaker turn, or one for the whole chunk without labels. */
+export function chunkLines(
+  index: number,
+  { text, segments }: Pick<Transcript, "text" | "segments">,
+): string[] {
+  const offset = index * CHUNK_SECONDS;
+  if (segments?.length)
+    return segments.map(
+      (s) => `${timeStamp(offset + s.start)} Speaker ${s.speaker}: ${s.text}`,
+    );
+  return text.trim() ? [`${timeStamp(offset)} ${text.trim()}`] : [];
 }
 
 /** Chunk files safe to transcribe: ffmpeg may still write the newest one until recording stops. */
@@ -24,8 +38,11 @@ export function readyChunks(files: string[], stopped: boolean): string[] {
 
 interface ScribeOptions {
   audio: Pick<LocalAudio, "recordSegments">;
-  /** Transcribe one chunk file; empty string when nothing was heard. */
-  transcribe: (file: string) => ResultAsync<string, { message: string }>;
+  /** Transcribe one chunk file, labelling the `speakers` heard so far when the server can. */
+  transcribe: (
+    file: string,
+    speakers: Voiceprints,
+  ) => ResultAsync<Transcript, { message: string }>;
   device: string | undefined;
   outPath: string;
   /** Parent of the scribe chunks dir; never removed by per-run cleanup. */
@@ -69,22 +86,24 @@ export async function scribe({
   const lines: string[] = [];
   let next = 0;
   let failures = 0;
+  let speakers: Voiceprints = [];
 
   async function flush(stopped: boolean) {
     const ready = readyChunks(await readdir(dir), stopped);
     for (; next < ready.length; next++) {
       const file = ready[next] as string;
-      const result = await transcribe(path.join(dir, file));
+      const result = await transcribe(path.join(dir, file), speakers);
       if (isErr(result)) {
         failures++;
         console.error(`${file}: ${result.error.message}`);
         continue;
       }
-      if (!result.value) continue;
-      const line = `${chunkStamp(next)} ${result.value}`;
-      lines.push(line);
-      console.log(line);
-      await appendFile(outPath, `\n${line}\n`);
+      speakers = result.value.speakers ?? speakers;
+      for (const line of chunkLines(next, result.value)) {
+        lines.push(line);
+        console.log(line);
+        await appendFile(outPath, `\n${line}\n`);
+      }
     }
   }
 

@@ -13,7 +13,17 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).parents[1]
-_CORE = ("server", "speech", "narration", "codec", "ports", "result", "config", "voices")
+_CORE = (
+    "server",
+    "speech",
+    "narration",
+    "codec",
+    "ports",
+    "result",
+    "config",
+    "voices",
+    "diarization",
+)
 
 
 def _imports(path: Path) -> set[str]:

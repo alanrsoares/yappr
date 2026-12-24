@@ -145,7 +145,7 @@ async function main(): Promise<void> {
 
   console.log("▶ STT: transcribing…");
   const sttStart = Date.now();
-  const transcript = await orExit(
+  const { text: transcript } = await orExit(
     speech.transcribe(new Blob([wav], { type: "audio/wav" })),
     "transcribe",
   );

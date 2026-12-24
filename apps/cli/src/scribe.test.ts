@@ -5,17 +5,39 @@ import path from "node:path";
 import { errAsync, okAsync, type ResultAsync, tryAsync } from "@onrails/result";
 import { toError } from "@yappr/lib/result";
 
-import { chunkStamp, readyChunks, scribe } from "./scribe.js";
+import type { Transcript, Voiceprints } from "@yappr/sdk/speech";
+import { chunkLines, readyChunks, scribe, timeStamp } from "./scribe.js";
 
-describe("chunkStamp", () => {
+describe("timeStamp", () => {
   it.each([
     [0, "[00:00]"],
-    [1, "[00:30]"],
-    [5, "[02:30]"],
-    [120, "[1:00:00]"],
-    [121, "[1:00:30]"],
-  ])("chunk %i → %s", (index, stamp) => {
-    expect(chunkStamp(index)).toBe(stamp);
+    [30, "[00:30]"],
+    [151.9, "[02:31]"],
+    [3600, "[1:00:00]"],
+    [3630, "[1:00:30]"],
+  ])("%d s → %s", (seconds, stamp) => {
+    expect(timeStamp(seconds)).toBe(stamp);
+  });
+});
+
+describe("chunkLines", () => {
+  it("has one line per speaker turn, stamped from the start of the recording", () => {
+    const segments = [
+      { speaker: 2, start: 0.4, text: "Shall we?" },
+      { speaker: 1, start: 12.8, text: "Yes." },
+    ];
+    expect(chunkLines(1, { text: "Shall we? Yes.", segments })).toEqual([
+      "[00:30] Speaker 2: Shall we?",
+      "[00:42] Speaker 1: Yes.",
+    ]);
+  });
+
+  it.each([
+    ["no labels", { text: " hi " }, ["[00:30] hi"]],
+    ["labels failed", { text: "hi", segments: [] }, ["[00:30] hi"]],
+    ["silence", { text: " ", segments: [] }, []],
+  ])("falls back to the whole chunk: %s", (_, transcript, lines) => {
+    expect(chunkLines(1, transcript)).toEqual(lines);
   });
 });
 
@@ -76,7 +98,10 @@ const fakeAudio = (n: number) => ({
 
 async function runScribe(
   chunks: number,
-  transcribe: (file: string) => ResultAsync<string, { message: string }>,
+  transcribe: (
+    file: string,
+    speakers: Voiceprints,
+  ) => ResultAsync<Transcript, { message: string }>,
 ) {
   const root = await mkdtemp(path.join(tmpdir(), "scribe-test-"));
   const outPath = path.join(root, "notes.md");
@@ -103,7 +128,10 @@ async function runScribe(
 describe("scribe", () => {
   it("transcribes every chunk in order, summarises, and removes the chunks", async () => {
     const r = await runScribe(3, (f) =>
-      tryAsync(async () => `said ${await readFile(f, "utf8")}`, toError),
+      tryAsync(
+        async () => ({ text: `said ${await readFile(f, "utf8")}` }),
+        toError,
+      ),
     );
     expect(r.summaries).toEqual([
       "[00:00] said 0\n[00:30] said 1\n[01:00] said 2",
@@ -112,11 +140,22 @@ describe("scribe", () => {
     expect(r.left).toEqual([]);
   });
 
+  it("sends each chunk the speakers of the last one that worked", async () => {
+    const sent: Voiceprints[] = [];
+    await runScribe(3, (f, speakers) => {
+      sent.push(speakers);
+      return f.endsWith("00001.wav")
+        ? errAsync({ message: "stt down" })
+        : okAsync({ text: "hi", speakers: [...speakers, [sent.length]] });
+    });
+    expect(sent).toEqual([[], [[1]], [[1]]]);
+  });
+
   it("keeps the chunks when a transcription fails", async () => {
     const r = await runScribe(2, (f) =>
       f.endsWith("00001.wav")
         ? errAsync({ message: "stt down" })
-        : okAsync("hi"),
+        : okAsync({ text: "hi" }),
     );
     expect(r.notes).toContain("[00:00] hi");
     expect(r.left.length).toBe(1);

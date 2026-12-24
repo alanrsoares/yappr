@@ -173,6 +173,28 @@ cd python && uv sync --extra parakeet
 It reads WAV, FLAC and OGG but not webm or m4a, and it reports no language or
 confidence.
 
+## Speaker labels
+
+`YAPPR_STT_DIARIZE=1` (or `stt_diarize = true`) lets `POST /transcribe` say who
+speaks, with either STT engine. `yappr setup` installs what it needs; by hand:
+
+```sh
+cd python && uv sync --inexact --extra diarize
+```
+
+`--inexact` keeps the engine extras that are already installed.
+
+It runs on the CPU through sherpa-onnx: pyannote segmentation 3.0 finds the
+turns and NeMo TitaNet small tells the voices apart. On an M-series Mac, a 30 s
+chunk takes about 4 s with Whisper. If the models fail to load, transcripts come
+back without labels and `stt_features.diarization` in `/health` is `false`; the
+reason is in `yappr logs`.
+
+Limits: a word at the exact moment the speaker changes can land on the wrong
+side, a very short reply can stay in the other speaker's turn, words spoken at
+the same time get one speaker, and a voice first heard for only a second or two
+can get a second number later.
+
 ## Narration
 
 Three server settings shape the speech on every TTS route:
@@ -219,7 +241,8 @@ curl -s http://127.0.0.1:8000/health
   "stt": "ready",
   "tts_backend": "kokoro",
   "stt_backend": "whisper",
-  "tts_features": { "cloning": false, "speed": true, "named_voices": true, "design": false }
+  "tts_features": { "cloning": false, "speed": true, "named_voices": true, "design": false },
+  "stt_features": { "diarization": false }
 }
 ```
 

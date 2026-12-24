@@ -565,7 +565,8 @@ async function createRuntime(flags: SpeechFlags = {}) {
     return pendingEnter;
   }
 
-  const transcribe = (wav: Blob) => speech.transcribe(wav).map((t) => t.trim());
+  const transcribe = (wav: Blob) =>
+    speech.transcribe(wav).map((t) => t.text.trim());
 
   async function listen(untilSilence?: number): Promise<string> {
     const stop = new AbortController();
@@ -1000,7 +1001,8 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
         const prov = rt.provider();
         await scribe({
           audio: rt.audio,
-          transcribe: (file) => rt.transcribe(Bun.file(file)),
+          transcribe: (file, speakers) =>
+            rt.speech.transcribe(Bun.file(file), { speakers }),
           device: rt.opts.device,
           outPath:
             merged.out ??

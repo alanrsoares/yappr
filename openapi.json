@@ -498,7 +498,7 @@
     "/transcribe": {
       "post": {
         "summary": "Transcribe",
-        "description": "Transcribe uploaded audio to text and language metadata.\n\n**Response:** JSON ``{text, language, probability}``. Returns 503 if STT is unavailable.",
+        "description": "Transcribe uploaded audio to text and language metadata.\n\n**Response:** JSON ``{text, language, probability}``, plus ``segments`` and\n``speakers`` when speaker labels were asked for. 503 when STT is unavailable,\n422 when ``speakers`` is malformed, 500 when transcription fails.",
         "operationId": "transcribe_transcribe_post",
         "requestBody": {
           "content": {
@@ -515,7 +515,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TranscribeResponse"
+                }
               }
             }
           },
@@ -535,7 +537,7 @@
     "/v1/speech-to-text": {
       "post": {
         "summary": "Elevenlabs Speech To Text",
-        "description": "ElevenLabs-compatible speech-to-text. Other form fields are ignored.\n\n**Response:** JSON ``{text, language_code, language_probability, words}``.\n``words`` is always empty: the STT port has no word timings. 503 when STT\nisn't loaded, 500 when transcription fails.",
+        "description": "ElevenLabs-compatible speech-to-text. Other form fields are ignored.\n\n**Response:** JSON ``{text, language_code, language_probability, words}``.\n``words`` is always empty: this route does not ask for word timings. 503 when STT\nisn't loaded, 500 when transcription fails.",
         "operationId": "elevenlabs_speech_to_text_v1_speech_to_text_post",
         "requestBody": {
           "content": {
@@ -686,6 +688,18 @@
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "Audio upload (e.g. WAV). Transcribed with the active STT engine (``faster-whisper small.en`` by default)."
+          },
+          "speakers": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speakers",
+            "description": "Send to label speakers: ``[]`` for a new recording, or the ``speakers`` of the previous response so the numbers stay the same across chunks. Ignored when ``stt_features.diarization`` is false."
           }
         },
         "type": "object",
@@ -984,6 +998,17 @@
             ],
             "description": "Capability metaconfig of the active TTS adapter; ``null`` when TTS is unavailable. Apps render controls conditionally off these."
           },
+          "stt_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SttFeaturesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Speech-to-text capability flags; ``null`` when STT is unavailable."
+          },
           "tts_error": {
             "anyOf": [
               {
@@ -1013,6 +1038,19 @@
         "required": ["tts", "stt"],
         "title": "HealthResponse",
         "description": "JSON body for ``GET /health``."
+      },
+      "SttFeaturesResponse": {
+        "properties": {
+          "diarization": {
+            "type": "boolean",
+            "title": "Diarization",
+            "description": "``POST /transcribe`` honours the ``speakers`` field (speaker labels)."
+          }
+        },
+        "type": "object",
+        "required": ["diarization"],
+        "title": "SttFeaturesResponse",
+        "description": "Capability flags of speech-to-text on this server."
       },
       "SynthesizeRequest": {
         "properties": {
@@ -1069,6 +1107,89 @@
         "required": ["text"],
         "title": "SynthesizeRequest",
         "description": "JSON body for ``POST /synthesize``.\n\nProduces a WAV-encoded audio stream from the configured TTS engine. Voice\nid and sample rate are engine-specific \u2014 see ``GET /voices`` for the\nactive catalog and its default voice."
+      },
+      "TranscribeResponse": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The whole transcript."
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "description": "Detected language; empty when not reported."
+          },
+          "probability": {
+            "type": "number",
+            "title": "Probability",
+            "description": "Language confidence; 0 when not reported."
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptSegment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments",
+            "description": "The transcript by speaker. Absent unless ``speakers`` was sent and ``stt_features.diarization`` is true. Empty when labelling failed."
+          },
+          "speakers": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speakers",
+            "description": "Voiceprints of every speaker so far, in number order. Send them back as ``speakers`` with the next chunk of the recording."
+          }
+        },
+        "type": "object",
+        "required": ["text", "language", "probability"],
+        "title": "TranscribeResponse",
+        "description": "JSON body for ``POST /transcribe``."
+      },
+      "TranscriptSegment": {
+        "properties": {
+          "speaker": {
+            "type": "integer",
+            "title": "Speaker",
+            "description": "Speaker number, from 1."
+          },
+          "start": {
+            "type": "number",
+            "title": "Start",
+            "description": "Seconds from the start of the upload."
+          },
+          "end": {
+            "type": "number",
+            "title": "End",
+            "description": "Seconds from the start of the upload."
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": ["speaker", "start", "end", "text"],
+        "title": "TranscriptSegment",
+        "description": "Consecutive words of one speaker."
       },
       "TtsFeaturesResponse": {
         "properties": {

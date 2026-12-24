@@ -72,6 +72,7 @@ The server ignores the `[cli]` table.
 | `stt_compute_type` | `int8`                                         | CTranslate2 precision.                                         |
 | `stt_beam_size`    | `1`                                            | Whisper beam size.                                             |
 | `stt_vad`          | `true`                                         | Voice-activity filter before transcription.                    |
+| `stt_diarize`      | `false`                                        | [Speaker labels](@/server/running.md#speaker-labels) in `scribe` notes. Needs the `diarize` extra (`yappr setup` installs it). |
 
 `pronunciations` is a table in `config.toml`:
 

@@ -7,7 +7,12 @@ import {
   ServerUnreachableError,
 } from "./speech.js";
 
-const seen: { synth?: unknown; filename?: string; key?: string | null } = {};
+const seen: {
+  synth?: unknown;
+  filename?: string;
+  speakers?: unknown;
+  key?: string | null;
+} = {};
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
@@ -31,7 +36,9 @@ const server = Bun.serve({
       return new Response(new Uint8Array([1, 2, 3]));
     }
     if (pathname === "/transcribe") {
-      const file = (await req.formData()).get("file");
+      const form = await req.formData();
+      const file = form.get("file");
+      seen.speakers = form.get("speakers");
       seen.filename = file instanceof File ? file.name : undefined;
       return Response.json({ text: "hello" });
     }
@@ -95,8 +102,17 @@ describe("createSpeechClient", () => {
 
   it("uploads with a format-hint filename", async () => {
     const blob = new Blob([new Uint8Array([0])], { type: "audio/wav" });
-    expect(unwrapOk(await client.transcribe(blob))).toBe("hello");
+    expect(unwrapOk(await client.transcribe(blob)).text).toBe("hello");
     expect(seen.filename).toBe("recording.wav");
+    expect(seen.speakers).toBeNull();
+  });
+
+  it("asks for speaker labels only when given speakers", async () => {
+    const blob = new Blob([new Uint8Array([0])], { type: "audio/wav" });
+    unwrapOk(await client.transcribe(blob, { speakers: [] }));
+    expect(seen.speakers).toBe("[]");
+    unwrapOk(await client.transcribe(blob, { speakers: [[0.5, 1]] }));
+    expect(seen.speakers).toBe("[[0.5,1]]");
   });
 
   it("sends the API key on every request, and no key header without one", async () => {

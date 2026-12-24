@@ -4,20 +4,30 @@ from __future__ import annotations
 
 import io
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.whisper_engine import WhisperEngine
-from ports import Transcription
+from ports import Transcription, Word
 from result import Err, Ok
+
+
+@dataclass
+class _Word:
+    word: str
+    start: float
+    end: float
 
 
 @dataclass
 class _Segment:
     text: str
+    words: list[_Word] | None = field(default=None)
+    start: float = 0.5
+    end: float = 0.9
 
 
 @dataclass
@@ -36,12 +46,14 @@ class FakeWhisperModel:
         self._error = error
 
     def transcribe(self, source: Any, **kwargs: Any) -> tuple[list[_Segment], _Info]:
-        _ = kwargs
         self.sources.append(source)
         if isinstance(source, str):
             self.paths_existed.append(os.path.exists(source))
         if self._error is not None:
             raise self._error
+        if kwargs["word_timestamps"]:
+            timed = _Segment(" hello", [_Word(" hello", 0.1, 0.4)])
+            return [timed, _Segment(" untimed words", []), _Segment(" ", [])], _Info()
         return [_Segment(" hello"), _Segment(" world ")], _Info()
 
 
@@ -75,3 +87,9 @@ async def test_model_failure_is_err() -> None:
     boom = RuntimeError("boom")
     result = await WhisperEngine(FakeWhisperModel(error=boom)).transcribe(_wav(16_000))
     assert result == Err(boom)
+
+
+async def test_word_timings_on_request() -> None:
+    result = await WhisperEngine(FakeWhisperModel()).transcribe(_wav(16_000), words=True)
+    assert isinstance(result, Ok)
+    assert result.value.words == (Word(" hello", 0.1, 0.4), Word(" untimed words", 0.5, 0.9))

@@ -53,6 +53,9 @@ Transcript lines appear in `standup.md` every 30 seconds. Press **Enter** when
 the meeting ends; the summary (key points, decisions, action items) is
 appended under `## Summary`.
 
+To see who said what, turn on
+[speaker labels](@/commands/scribe.md#speaker-labels).
+
 Save the device so you can drop the flag next time:
 
 ```toml

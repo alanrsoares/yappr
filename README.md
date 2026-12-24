@@ -116,7 +116,7 @@ Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--devic
 
 ### 5. Meeting notes (scribe)
 
-`scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools.
+`scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools. Set `stt_diarize = true` in `config.toml` and run `yappr setup` to label speakers (`Speaker 1`, `Speaker 2`, …).
 
 ```bash
 yappr scribe --device 0 --out notes.md --model qwen2.5:14b

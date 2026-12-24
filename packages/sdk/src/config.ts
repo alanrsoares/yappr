@@ -48,6 +48,7 @@ const ConfigFileSchema = z.object({
   host: z.string().optional(),
   tts_backend: z.string().optional(),
   stt_backend: z.string().optional(),
+  stt_diarize: z.boolean().optional(),
   breeze_url: z.string().optional(),
 });
 
@@ -58,6 +59,7 @@ export interface ConfigFile {
   host?: string;
   ttsBackend?: string;
   sttBackend?: string;
+  sttDiarize?: boolean;
   breezeUrl?: string;
 }
 
@@ -88,6 +90,7 @@ export const loadConfig = (
         ...(host ? { host } : {}),
         ...(ttsBackend ? { ttsBackend } : {}),
         ...(sttBackend ? { sttBackend } : {}),
+        ...(parsed.data.stt_diarize ? { sttDiarize: true } : {}),
         ...(breezeUrl ? { breezeUrl } : {}),
       };
     },
@@ -174,6 +177,9 @@ export function readDotEnv(dir: string): Record<string, string> {
   }
 }
 
+/** The spellings of true that the server's settings accept. */
+const TRUTHY = /^(1|t|true|y|yes|on)$/i;
+
 /** Optional Python extras (`uv sync --extra …`) needed for the configured TTS/STT backends. */
 export function requiredPythonExtras(
   env: Readonly<Record<string, string | undefined>>,
@@ -204,5 +210,8 @@ export function requiredPythonExtras(
     extras.add(BACKEND_EXTRA[tts]);
   }
   if (stt && BACKEND_EXTRA[stt]) extras.add(BACKEND_EXTRA[stt]);
+  const diarize =
+    env.YAPPR_STT_DIARIZE?.trim() || dotenv.YAPPR_STT_DIARIZE?.trim();
+  if (diarize ? TRUTHY.test(diarize) : file.sttDiarize) extras.add("diarize");
   return [...extras];
 }

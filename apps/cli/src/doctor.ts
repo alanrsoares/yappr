@@ -55,6 +55,7 @@ const EXTRA_MODULES: Readonly<Record<string, readonly string[]>> = {
   qwen3: ["qwen_tts"],
   pocket: ["pocket_tts"],
   parakeet: ["parakeet_mlx", "onnx_asr"],
+  diarize: ["sherpa_onnx"],
 };
 
 export interface DoctorEnv {
