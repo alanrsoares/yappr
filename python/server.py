@@ -29,9 +29,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, ValidationError
 
+import alignment
 import composition
 import diarization
-from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
+from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat, duration
 from config import load_settings
 from ports import Diarizer, SttEngine, VoiceReference
 from result import Err, Ok
@@ -39,9 +40,11 @@ from speech import Speech, UnknownVoiceError
 from voices import InvalidSampleError, VoiceStore, decode_sample
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 
     from starlette.types import Receive, Scope, Send
+
+    from ports import Word
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -157,8 +160,13 @@ def _speech(request: Request) -> Speech:
     return speech
 
 
-def _stt(request: Request) -> SttEngine:
+def _loaded_stt(request: Request) -> SttEngine | None:
     engine: SttEngine | None = getattr(request.app.state, "stt", None)
+    return engine
+
+
+def _stt(request: Request) -> SttEngine:
+    engine = _loaded_stt(request)
     if engine is None:
         raise HTTPException(status_code=503, detail="Speech-to-text is unavailable.")
     return engine
@@ -496,8 +504,8 @@ def _raise_speech_error(exc: Exception) -> NoReturn:
 
 
 class ElevenLabsAlignment(BaseModel):
-    """Per-character timings, in seconds. yappr estimates them by spreading the
-    characters evenly over the clip: no engine reports real timings."""
+    """Per-character timings, in seconds. Words come from the STT engine, which
+    listens to the clip; the characters share the time of their word."""
 
     characters: list[str]
     character_start_times_seconds: list[float]
@@ -527,24 +535,25 @@ async def elevenlabs_text_to_speech_with_timestamps(
     """``POST /v1/text-to-speech/{voice_id}`` with character timings: same body,
     voices, formats and errors, but the audio comes base64-encoded in JSON.
 
-    The timings are **estimates**: characters are spread evenly over the clip,
-    so they drift around pauses. Good enough for rough captions or highlighting.
+    The active STT engine listens to the clip to time its words, which makes this
+    route slower than the plain one. Without an STT engine, or when it fails, the
+    characters are spread evenly over the clip.
     """
     fmt = _output_format(output_format)
     speed = body.voice_settings.speed if body.voice_settings else None
     result = await _speech(request).synthesize_with_alignment(
-        body.text, voice=voice_id, speed=speed, fmt=fmt
+        body.text, voice=voice_id, speed=speed, fmt=fmt, stt=_loaded_stt(request)
     )
     data, timings = result.match(ok=lambda r: r, err=_raise_internal_server_error)
-    alignment = ElevenLabsAlignment(
+    spoken = ElevenLabsAlignment(
         characters=timings.characters,
         character_start_times_seconds=timings.starts,
         character_end_times_seconds=timings.ends,
     )
     return ElevenLabsTimestampsResponse(
         audio_base64=base64.b64encode(data).decode("ascii"),
-        alignment=alignment,
-        normalized_alignment=alignment,
+        alignment=spoken,
+        normalized_alignment=spoken,
     )
 
 
@@ -940,24 +949,108 @@ async def elevenlabs_speech_to_text(
         str | None,
         Form(description="Accepted for compatibility and ignored; the active engine is used."),
     ] = None,
+    timestamps_granularity: Annotated[
+        Literal["none", "word", "character"],
+        Form(
+            description=(
+                "``none`` leaves ``words`` empty, which is faster. ``character`` gives the "
+                "same as ``word``: yappr times whole words."
+            )
+        ),
+    ] = "word",
 ) -> Response:
     """ElevenLabs-compatible speech-to-text. Other form fields are ignored.
 
-    **Response:** JSON ``{text, language_code, language_probability, words}``.
-    ``words`` is always empty: this route does not ask for word timings. 503 when STT
-    isn't loaded, 500 when transcription fails.
+    **Response:** JSON ``{text, language_code, language_probability, words}``. Each
+    entry of ``words`` is ``{text, type, start, end}``, in seconds, where ``type`` is
+    ``word`` or ``spacing``. 503 when STT isn't loaded, 500 when transcription fails.
     """
     engine = _stt(request)
     content = await file.read()
-    result = await engine.transcribe(content, filename=file.filename)
+    timed = timestamps_granularity != "none"
+    result = await engine.transcribe(content, filename=file.filename, words=timed)
     return result.match(
         ok=lambda t: JSONResponse(
             content={
                 "text": t.text,
                 "language_code": t.language,
                 "language_probability": t.confidence,
-                "words": [],
+                "words": _elevenlabs_words(t.words) if timed else [],
             },
+        ),
+        err=_raise_internal_server_error,
+    )
+
+
+def _elevenlabs_words(words: Sequence[Word]) -> list[dict[str, str | float]]:
+    """Words and, as ElevenLabs does, the spaces between them."""
+    out: list[dict[str, str | float]] = []
+    previous: Word | None = None
+    for word in words:
+        if previous is not None and word.text[:1].isspace():
+            gap = {"start": previous.end, "end": max(previous.end, word.start)}
+            out.append({"text": " ", "type": "spacing", **gap})
+        out.append(
+            {"text": word.text.strip(), "type": "word", "start": word.start, "end": word.end}
+        )
+        previous = word
+    return out
+
+
+class AlignedCharacter(BaseModel):
+    """One character of the text, in seconds from the start of the audio."""
+
+    text: str
+    start: float
+    end: float
+
+
+class AlignedWord(AlignedCharacter):
+    """One word of the text, with its punctuation."""
+
+    loss: float = Field(
+        ...,
+        description="Share of the word not heard as written: 0 is measured, 1 is a guess.",
+    )
+
+
+class ForcedAlignmentResponse(BaseModel):
+    """JSON body of ``POST /v1/forced-alignment``."""
+
+    characters: list[AlignedCharacter]
+    words: list[AlignedWord]
+    loss: float = Field(..., description="Mean ``loss`` of the words.")
+
+
+@app.post("/v1/forced-alignment", response_model=ForcedAlignmentResponse)
+async def elevenlabs_forced_alignment(
+    request: Request,
+    file: Annotated[UploadFile, File(description="Audio upload (e.g. WAV, MP3).")],
+    text: Annotated[str, Form(min_length=1, description="The words spoken in the audio.")],
+) -> ForcedAlignmentResponse:
+    """ElevenLabs-compatible forced alignment: when each word and character of
+    ``text`` is spoken in ``file``.
+
+    The active STT engine listens to the audio, and ``text`` keeps its own spelling.
+    A word that was heard differently has a ``loss`` above 0 and a time between its
+    neighbours. **Response:** JSON ``{characters, words, loss}``. 503 when STT isn't
+    loaded, 500 when transcription fails.
+    """
+    engine = _stt(request)
+    content = await file.read()
+    result = await alignment.listen(
+        engine, content, text, duration(content), filename=file.filename
+    )
+    return result.match(
+        ok=lambda a: ForcedAlignmentResponse(
+            characters=[
+                AlignedCharacter(text=c, start=start, end=end)
+                for c, start, end in zip(a.characters, a.starts, a.ends, strict=True)
+            ],
+            words=[
+                AlignedWord(text=w.text, start=w.start, end=w.end, loss=w.loss) for w in a.words
+            ],
+            loss=a.loss,
         ),
         err=_raise_internal_server_error,
     )

@@ -24,6 +24,7 @@ _CORE = (
     "config",
     "voices",
     "diarization",
+    "alignment",
 )
 
 

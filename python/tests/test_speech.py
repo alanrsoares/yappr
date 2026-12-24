@@ -20,7 +20,7 @@ from codec import OUTPUT_FORMATS
 from narration import Lexicon, Narration
 from ports import Audio, TtsFeatures, Voice, VoiceReference
 from result import Err, Ok, Result
-from speech import Alignment, Speech, UnknownVoiceError, estimate_alignment, resolve_voice
+from speech import Speech, UnknownVoiceError, resolve_voice
 from tests.conftest import FakeKokoroPipeline, mount
 from tests.test_qwen3 import FakeQwen3Model
 from voices import Sample, VoiceStore
@@ -375,7 +375,3 @@ def test_a_stream_that_cannot_start_is_err_and_gives_up_its_turn(
     assert isinstance(failed, Err)
     assert str(failed.error) == "no MP3 support"
     assert isinstance(after, Ok)
-
-
-def test_estimate_alignment_without_text_is_empty() -> None:
-    assert estimate_alignment("", 1.0) == Alignment([], [], [])

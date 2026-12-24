@@ -155,7 +155,7 @@
     "/v1/text-to-speech/{voice_id}/with-timestamps": {
       "post": {
         "summary": "Elevenlabs Text To Speech With Timestamps",
-        "description": "``POST /v1/text-to-speech/{voice_id}`` with character timings: same body,\nvoices, formats and errors, but the audio comes base64-encoded in JSON.\n\nThe timings are **estimates**: characters are spread evenly over the clip,\nso they drift around pauses. Good enough for rough captions or highlighting.",
+        "description": "``POST /v1/text-to-speech/{voice_id}`` with character timings: same body,\nvoices, formats and errors, but the audio comes base64-encoded in JSON.\n\nThe active STT engine listens to the clip to time its words, which makes this\nroute slower than the plain one. Without an STT engine, or when it fails, the\ncharacters are spread evenly over the clip.",
         "operationId": "elevenlabs_text_to_speech_with_timestamps_v1_text_to_speech__voice_id__with_timestamps_post",
         "parameters": [
           {
@@ -537,7 +537,7 @@
     "/v1/speech-to-text": {
       "post": {
         "summary": "Elevenlabs Speech To Text",
-        "description": "ElevenLabs-compatible speech-to-text. Other form fields are ignored.\n\n**Response:** JSON ``{text, language_code, language_probability, words}``.\n``words`` is always empty: this route does not ask for word timings. 503 when STT\nisn't loaded, 500 when transcription fails.",
+        "description": "ElevenLabs-compatible speech-to-text. Other form fields are ignored.\n\n**Response:** JSON ``{text, language_code, language_probability, words}``. Each\nentry of ``words`` is ``{text, type, start, end}``, in seconds, where ``type`` is\n``word`` or ``spacing``. 503 when STT isn't loaded, 500 when transcription fails.",
         "operationId": "elevenlabs_speech_to_text_v1_speech_to_text_post",
         "requestBody": {
           "content": {
@@ -555,6 +555,45 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/forced-alignment": {
+      "post": {
+        "summary": "Elevenlabs Forced Alignment",
+        "description": "ElevenLabs-compatible forced alignment: when each word and character of\n``text`` is spoken in ``file``.\n\nThe active STT engine listens to the audio, and ``text`` keeps its own spelling.\nA word that was heard differently has a ``loss`` above 0 and a time between its\nneighbours. **Response:** JSON ``{characters, words, loss}``. 503 when STT isn't\nloaded, 500 when transcription fails.",
+        "operationId": "elevenlabs_forced_alignment_v1_forced_alignment_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_elevenlabs_forced_alignment_v1_forced_alignment_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForcedAlignmentResponse"
+                }
               }
             }
           },
@@ -607,6 +646,51 @@
         "title": "AddVoiceResponse",
         "description": "JSON body for ``POST /v1/voices/add``."
       },
+      "AlignedCharacter": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": ["text", "start", "end"],
+        "title": "AlignedCharacter",
+        "description": "One character of the text, in seconds from the start of the audio."
+      },
+      "AlignedWord": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "title": "End"
+          },
+          "loss": {
+            "type": "number",
+            "title": "Loss",
+            "description": "Share of the word not heard as written: 0 is measured, 1 is a guess."
+          }
+        },
+        "type": "object",
+        "required": ["text", "start", "end", "loss"],
+        "title": "AlignedWord",
+        "description": "One word of the text, with its punctuation."
+      },
       "Body_elevenlabs_add_voice_v1_voices_add_post": {
         "properties": {
           "name": {
@@ -654,6 +738,26 @@
         "required": ["name", "files"],
         "title": "Body_elevenlabs_add_voice_v1_voices_add_post"
       },
+      "Body_elevenlabs_forced_alignment_v1_forced_alignment_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Audio upload (e.g. WAV, MP3)."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Text",
+            "description": "The words spoken in the audio."
+          }
+        },
+        "type": "object",
+        "required": ["file", "text"],
+        "title": "Body_elevenlabs_forced_alignment_v1_forced_alignment_post"
+      },
       "Body_elevenlabs_speech_to_text_v1_speech_to_text_post": {
         "properties": {
           "file": {
@@ -674,6 +778,13 @@
             ],
             "title": "Model Id",
             "description": "Accepted for compatibility and ignored; the active engine is used."
+          },
+          "timestamps_granularity": {
+            "type": "string",
+            "enum": ["none", "word", "character"],
+            "title": "Timestamps Granularity",
+            "description": "``none`` leaves ``words`` empty, which is faster. ``character`` gives the same as ``word``: yappr times whole words.",
+            "default": "word"
           }
         },
         "type": "object",
@@ -768,7 +879,7 @@
           "character_end_times_seconds"
         ],
         "title": "ElevenLabsAlignment",
-        "description": "Per-character timings, in seconds. yappr estimates them by spreading the\ncharacters evenly over the clip: no engine reports real timings."
+        "description": "Per-character timings, in seconds. Words come from the STT engine, which\nlistens to the clip; the characters share the time of their word."
       },
       "ElevenLabsDialogueRequest": {
         "properties": {
@@ -937,6 +1048,33 @@
         "required": ["voices"],
         "title": "ElevenLabsVoicesResponse",
         "description": "JSON body for ``GET /v1/voices``."
+      },
+      "ForcedAlignmentResponse": {
+        "properties": {
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/AlignedCharacter"
+            },
+            "type": "array",
+            "title": "Characters"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/AlignedWord"
+            },
+            "type": "array",
+            "title": "Words"
+          },
+          "loss": {
+            "type": "number",
+            "title": "Loss",
+            "description": "Mean ``loss`` of the words."
+          }
+        },
+        "type": "object",
+        "required": ["characters", "words", "loss"],
+        "title": "ForcedAlignmentResponse",
+        "description": "JSON body of ``POST /v1/forced-alignment``."
       },
       "HTTPValidationError": {
         "properties": {

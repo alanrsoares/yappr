@@ -18,10 +18,11 @@ voice, so pick an ID from `GET /v1/voices` when you want a specific one.
 | :----- | :-------------------------------------- | :----------------------------------- |
 | `POST` | `/v1/text-to-speech/{voice_id}`         | Render the whole clip, then respond. |
 | `POST` | `/v1/text-to-speech/{voice_id}/stream`  | Send audio as the engine renders it. |
-| `POST` | `/v1/text-to-speech/{voice_id}/with-timestamps` | Audio plus estimated character timings. |
+| `POST` | `/v1/text-to-speech/{voice_id}/with-timestamps` | Audio plus the time of each character. |
 | `POST` | `/v1/text-to-dialogue`                  | Several voices in one clip.          |
 | `GET`  | `/v1/voices`                            | `{"voices": [{"voice_id", "name"}]}` |
 | `POST` | `/v1/speech-to-text`                    | Transcribe an audio upload.          |
+| `POST` | `/v1/forced-alignment`                  | Find when each word of a text is spoken. |
 | `POST` | `/v1/voices/add`                        | Clone a voice from an audio sample.  |
 | `DELETE` | `/v1/voices/{voice_id}`             | Delete an added voice.               |
 
@@ -94,9 +95,11 @@ for each character:
 }
 ```
 
-The timings are estimates. No engine reports real timings, so the characters
-are spread evenly over the clip and drift around pauses. They suit rough
-captions or highlighting, not lip sync.
+No TTS engine reports timings, so the loaded STT engine listens to the finished
+clip. That adds the time of one transcription. Without an STT engine the
+characters are spread evenly over the clip, so they drift around pauses.
+
+To time audio that you already have, use [forced alignment](#forced-alignment).
 
 ## Text to dialogue
 
@@ -159,9 +162,43 @@ curl -s http://127.0.0.1:8000/v1/speech-to-text \
 ```
 
 ```json
-{ "text": "Hello from yappr.", "language_code": "en", "language_probability": 0.98, "words": [] }
+{
+  "text": "Hello from yappr.",
+  "language_code": "en",
+  "language_probability": 0.98,
+  "words": [
+    { "text": "Hello", "type": "word", "start": 0.0, "end": 0.32 },
+    { "text": " ", "type": "spacing", "start": 0.32, "end": 0.36 }
+  ]
+}
 ```
 
+- `timestamps_granularity` is `word` (the default) or `none`, which leaves
+  `words` empty. `character` is accepted and gives words.
+- `words` has no `logprob`.
 - `model_id` and other form fields are accepted and ignored.
-- `words` is always empty: this route does not return word timings.
+- Returns `503` when STT is not loaded and `500` when transcription fails.
+
+## Forced alignment
+
+`POST /v1/forced-alignment` finds when each word and character of a text is
+spoken in a recording. Use it for captions and highlighting.
+
+```sh
+curl -s http://127.0.0.1:8000/v1/forced-alignment \
+  -F file=@clip.wav -F 'text=Hello from yappr.'
+```
+
+```json
+{
+  "characters": [{ "text": "H", "start": 0.0, "end": 0.06 }],
+  "words": [{ "text": "Hello", "start": 0.0, "end": 0.32, "loss": 0.0 }],
+  "loss": 0.0
+}
+```
+
+- The active STT engine listens to the audio. The text keeps its own spelling,
+  so `$3.50` stays one word however it is heard.
+- `loss` is `0` for a word that was heard as written, and up to `1` for a word
+  whose time is a guess between its neighbours.
 - Returns `503` when STT is not loaded and `500` when transcription fails.

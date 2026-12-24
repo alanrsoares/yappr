@@ -73,6 +73,14 @@ def decode(data: bytes, sample_rate: int) -> Result[FloatArray, Exception]:
         return Err(exc)
 
 
+def duration(data: bytes) -> float | None:
+    """Seconds of audio in ``data``; ``None`` for formats soundfile can't read."""
+    try:
+        return float(sf.info(io.BytesIO(data)).duration)
+    except Exception:  # noqa: BLE001 — boundary, unknown is an answer
+        return None
+
+
 def encode(audio: Audio, fmt: OutputFormat) -> Result[bytes, Exception]:
     """Resample ``audio`` to ``fmt.sample_rate`` and encode it. Samples are
     clipped to [-1, 1] first so integer conversion never wraps."""

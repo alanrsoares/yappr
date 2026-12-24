@@ -18,7 +18,7 @@ import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.kokoro_engine import KokoroEngine
-from ports import Transcription
+from ports import Transcription, Word
 from result import Err, Ok
 from server import app
 from tests.conftest import FakeKokoroPipeline, RaisingPipeline, mount
@@ -296,17 +296,21 @@ class FakeStt:
         self.calls: list[tuple[bytes, str | None]] = []
 
     async def transcribe(
-        self, audio: bytes, *, filename: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str | None = None,
+        words: bool = False,  # noqa: ARG002 — the result decides
     ) -> Result[Transcription, Exception]:
         self.calls.append((audio, filename))
         return self.result
 
 
-def _stt(client: TestClient) -> Any:
+def _stt(client: TestClient, **fields: str) -> Any:
     return client.post(
         "/v1/speech-to-text",
         files={"file": ("clip.wav", b"RIFFdata", "audio/wav")},
-        data={"model_id": "scribe_v1", "diarize": "true"},
+        data={"model_id": "scribe_v1", "diarize": "true", **fields},
         headers={"xi-api-key": "ignored"},
     )
 
@@ -323,6 +327,44 @@ def test_speech_to_text_returns_elevenlabs_shape(client: TestClient) -> None:
         "words": [],
     }
     assert engine.calls == [(b"RIFFdata", "clip.wav")]
+
+
+_HEARD = Transcription(text="hello", words=(Word(" hel", 0.02, 0.05), Word(" lo", 0.06, 0.09)))
+
+
+def test_speech_to_text_times_words_and_the_spaces_between(client: TestClient) -> None:
+    app.state.stt = FakeStt(Ok(_HEARD))
+    assert _stt(client).json()["words"] == [
+        {"text": "hel", "type": "word", "start": 0.02, "end": 0.05},
+        {"text": " ", "type": "spacing", "start": 0.05, "end": 0.06},
+        {"text": "lo", "type": "word", "start": 0.06, "end": 0.09},
+    ]
+    assert _stt(client, timestamps_granularity="none").json()["words"] == []
+
+
+def _align(client: TestClient) -> Any:
+    return client.post(
+        "/v1/forced-alignment",
+        files={"file": ("clip.webm", b"not a wav", "audio/webm")},
+        data={"text": "Hel, lo"},
+    )
+
+
+def test_forced_alignment_returns_elevenlabs_shape(client: TestClient) -> None:
+    app.state.stt = FakeStt(Ok(_HEARD))
+    body = _align(client).json()
+    assert body["words"] == [
+        {"text": "Hel,", "start": 0.02, "end": 0.05, "loss": 0.0},
+        {"text": "lo", "start": 0.06, "end": 0.09, "loss": 0.0},
+    ]
+    assert body["characters"][0] == {"text": "H", "start": 0.02, "end": 0.03}
+    assert body["loss"] == 0.0
+
+
+def test_forced_alignment_needs_a_working_stt_engine(client: TestClient) -> None:
+    assert _align(client).status_code == 503
+    app.state.stt = FakeStt(Err(RuntimeError("boom")))
+    assert _align(client).status_code == 500
 
 
 def test_speech_to_text_503_when_stt_unavailable(client: TestClient) -> None:
@@ -542,6 +584,23 @@ def test_with_timestamps_returns_audio_and_even_character_timings(client: TestCl
     assert alignment["character_start_times_seconds"] == [0.0, 0.02, 0.04, 0.06, 0.08]
     assert alignment["character_end_times_seconds"] == [0.02, 0.04, 0.06, 0.08, 0.1]
     assert body["normalized_alignment"] == alignment
+
+
+def test_with_timestamps_uses_the_words_the_stt_engine_hears(client: TestClient) -> None:
+    stt = FakeStt(Ok(Transcription(text="hello", words=(Word(" hello", 0.05, 0.1),))))
+    app.state.stt = stt
+    response = _tts(client, "/v1/text-to-speech/af_sky/with-timestamps")
+    starts = response.json()["alignment"]["character_start_times_seconds"]
+    assert starts == [0.05, 0.06, 0.07, 0.08, 0.09]
+    # It hears the clip as WAV, whatever format the caller asked for.
+    assert stt.calls[0][0].startswith(b"RIFF")
+
+
+def test_with_timestamps_estimates_when_the_stt_engine_fails(client: TestClient) -> None:
+    app.state.stt = FakeStt(Err(RuntimeError("boom")))
+    response = _tts(client, "/v1/text-to-speech/af_sky/with-timestamps")
+    assert response.status_code == 200
+    assert response.json()["alignment"]["character_start_times_seconds"][1] == 0.02
 
 
 def test_with_timestamps_failure_is_500(client: TestClient) -> None:
