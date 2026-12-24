@@ -443,16 +443,19 @@ describe("doctor", () => {
   });
 
   describe("--deep", () => {
-    const deep = async (transcribe: () => Response, up = true) => {
+    const deep = async (
+      transcribe: () => Response,
+      up = true,
+      overrides: Partial<DoctorEnv> = {},
+      synthesize = () => new Response(new Uint8Array(4)),
+    ) => {
       const calls: string[] = [];
       const server = Bun.serve({
         port: 0,
         fetch(req) {
           const { pathname } = new URL(req.url);
           calls.push(pathname);
-          return pathname === "/synthesize"
-            ? new Response(new Uint8Array(4))
-            : transcribe();
+          return pathname === "/synthesize" ? synthesize() : transcribe();
         },
       });
       const env = makeEnv({
@@ -460,6 +463,7 @@ describe("doctor", () => {
         ...(!up && {
           checkHealth: async () => ({ ok: false, message: "down" }),
         }),
+        ...overrides,
       });
       const outcomes = await diagnose(env, { deep: true });
       await server.stop(true);
@@ -478,13 +482,37 @@ describe("doctor", () => {
     it("fails on noise, although the engines are ready", async () => {
       const { speech } = await deep(hears("Thank you."));
       expect(speech?.status).toBe("fail");
-      expect(speech?.detail).toContain('heard "Thank you."');
+      expect(speech?.detail).toMatch(
+        /heard "Thank you\." \(spoke in [\d.]+ s, transcribed in [\d.]+ s\)$/,
+      );
     });
 
     it("fails when an engine errors", async () => {
       const { speech } = await deep(() => new Response("no", { status: 503 }));
       expect(speech?.status).toBe("fail");
-      expect(speech?.detail).toContain("could not transcribe");
+      expect(speech?.detail).toMatch(
+        /^spoke in [\d.]+ s, could not transcribe after [\d.]+ s: /,
+      );
+    });
+
+    it("times a failed synthesis and does not transcribe", async () => {
+      const { calls, speech } = await deep(
+        hears(""),
+        true,
+        {},
+        () => new Response("no", { status: 503 }),
+      );
+      expect(calls).toEqual(["/synthesize"]);
+      expect(speech?.status).toBe("fail");
+      expect(speech?.detail).toMatch(/^could not speak after [\d.]+ s: /);
+    });
+
+    it("does not test a fallback server when the config is broken", async () => {
+      const { calls, speech } = await deep(hears(""), true, {
+        loadConfig: async () => ({ ok: false, message: "bad toml" }),
+      });
+      expect(calls).toEqual([]);
+      expect(speech?.status).toBe("skip");
     });
 
     it("does not queue a render on a server that does not answer", async () => {
@@ -500,6 +528,14 @@ describe("doctor", () => {
 
     it("does not count an empty transcript as heard", () => {
       expect(heardPhrase("")).toBe(false);
+    });
+
+    it("counts each heard word once", () => {
+      expect(heardPhrase("the quick brown fox")).toBe(false);
+      expect(heardPhrase("quick brown fox jumps")).toBe(false);
+      expect(heardPhrase("The quick brown fox jumps over the lazy dog.")).toBe(
+        true,
+      );
     });
   });
 

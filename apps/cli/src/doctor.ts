@@ -359,9 +359,15 @@ const wordsOf = (text: string): string[] =>
 
 /** Speech-to-text may miss a word or two; noise or silence misses nearly all of them. */
 export function heardPhrase(heard: string): boolean {
-  const words = new Set(wordsOf(heard));
+  const words = wordsOf(heard);
   const said = wordsOf(PHRASE);
-  return said.filter((w) => words.has(w)).length > said.length / 2;
+  // Each heard word counts once: "the" is in the phrase twice.
+  const matched = said.filter((w) => {
+    const at = words.indexOf(w);
+    if (at !== -1) words.splice(at, 1);
+    return at !== -1;
+  });
+  return matched.length > said.length / 2;
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -370,30 +376,40 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const speechCheck = (env: DoctorEnv): Check => ({
   id: "speech",
   run: async () => {
-    const { url, apiKey } = await serverTarget(env, env.loadConfig());
+    const loaded = env.loadConfig();
+    // Without the config, the URL falls back to a server that the user did not choose.
+    if (!(await loaded).ok) return skip("the config does not load");
+    const { url, apiKey } = await serverTarget(env, loaded);
     if (isErr(url) || !(await env.checkHealth(url.value, apiKey)).ok) {
       return skip("the server does not answer");
     }
     const client = createSpeechClient(url.value, { apiKey });
     const start = performance.now();
     const spoken = await client.synthesize(PHRASE);
-    if (isErr(spoken)) {
-      return fail(`could not speak: ${spoken.error.message}`, "yappr logs");
-    }
     const spokenAt = performance.now();
+    const spokeIn = `spoke in ${seconds(spokenAt - start)}`;
+    if (isErr(spoken)) {
+      return fail(
+        `could not speak after ${seconds(spokenAt - start)}: ${spoken.error.message}`,
+        "yappr logs",
+      );
+    }
     const heard = await client.transcribe(
       new Blob([spoken.value], { type: "audio/wav" }),
     );
+    const heardIn = seconds(performance.now() - spokenAt);
     if (isErr(heard)) {
-      return fail(`could not transcribe: ${heard.error.message}`, "yappr logs");
+      return fail(
+        `${spokeIn}, could not transcribe after ${heardIn}: ${heard.error.message}`,
+        "yappr logs",
+      );
     }
+    const timing = `${spokeIn}, transcribed in ${heardIn}`;
     const { text } = heard.value;
     return heardPhrase(text)
-      ? ok(
-          `spoke in ${seconds(spokenAt - start)}, transcribed in ${seconds(performance.now() - spokenAt)}`,
-        )
+      ? ok(timing)
       : fail(
-          `said "${PHRASE}" but heard "${text.trim()}"`,
+          `said "${PHRASE}" but heard "${text.trim()}" (${timing})`,
           `listen to: yappr speak "${PHRASE}"`,
         );
   },
