@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as p from "@clack/prompts";
 import { userHomeDir } from "@yappr/sdk/paths";
-import { isLoopback, type ServerSettings } from "@yappr/sdk/server-settings";
+import { type EngineSettings, isLoopback } from "@yappr/sdk/server-settings";
 import { dim } from "./paint.js";
 
 /** Where a Breeze server on this machine listens. */
@@ -24,7 +24,7 @@ export function localBreezeAddress(url: string): BreezeAddress | null {
 }
 
 /** Where the settings want a Breeze server on this machine, or null when they want none. */
-export const wantedBreeze = ({ ttsBackend, breezeUrl }: ServerSettings) =>
+export const wantedBreeze = ({ ttsBackend, breezeUrl }: EngineSettings) =>
   ttsBackend === "breeze" && breezeUrl ? localBreezeAddress(breezeUrl) : null;
 
 const run = (cmd: readonly string[], cwd?: string) =>

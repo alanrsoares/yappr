@@ -5,6 +5,7 @@ import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
 import {
   isLoopback,
+  loadEngineSettings,
   loadServerSettings,
   requiredPythonExtras,
   serverSettings,
@@ -57,6 +58,24 @@ describe("serverSettings", () => {
     );
     expect(isOk(r) && r.value.url).toBe("http://localhost:9100");
   });
+
+  it.each([
+    ["127.0.0.1", "http://localhost:9000"],
+    ["0.0.0.0", "http://localhost:9000"],
+    ["::", "http://localhost:9000"],
+    ["192.168.1.20", "http://192.168.1.20:9000"],
+    ["fd00::1", "http://[fd00::1]:9000"],
+  ])(
+    "finds this machine's server on host %s, also when clients use another",
+    (host, expected) => {
+      const r = serverSettings(
+        { cli, host, port: 9000 },
+        {},
+        { YAPPR_SERVER_URL: "http://b:2" },
+      );
+      expect(isOk(r) && r.value.localUrl).toBe(expected);
+    },
+  );
 
   it("rejects a bad port in config.toml, unless YAPPR_PORT replaces it", () => {
     const file = { cli: {}, port: "broken" };
@@ -123,6 +142,23 @@ describe("loadServerSettings", () => {
     const file = path.join(repo, "missing.toml");
     const r = await loadServerSettings({ env: {}, repo, file });
     expect(isErr(r) && r.error.message).toStartWith(`Cannot read ${dotenv}:`);
+  });
+});
+
+it("loads the engines although a client setting is bad", async () => {
+  const repo = await mkdtemp(path.join(dir, "engines-"));
+  const file = path.join(repo, "config.toml");
+  await Bun.write(file, 'tts_backend = "breeze"\n');
+  await Bun.write(
+    path.join(repo, ".env"),
+    "YAPPR_SERVER_URL=gpu:1\nYAPPR_BREEZE_URL=http://127.0.0.1:7860\n",
+  );
+  const options = { env: {}, repo, file };
+  expect(isErr(await loadServerSettings(options))).toBe(true);
+  const engines = await loadEngineSettings(options);
+  expect(isOk(engines) && engines.value).toMatchObject({
+    ttsBackend: "breeze",
+    breezeUrl: "http://127.0.0.1:7860",
   });
 });
 

@@ -184,12 +184,13 @@ async function doctor(
   return exitCode(outcomes);
 }
 
-/** Wait for the server's `/health` endpoint after a service (re)start: up to 60 s. */
-async function waitForHealth(): Promise<boolean> {
-  const settings = await loadServerSettings();
+/** Wait up to 60 s for the service that was just (re)started, not for the server clients use. */
+async function waitForHealth({ repo }: ServicePaths): Promise<boolean> {
+  // Without the shell's variables: the service does not inherit them.
+  const settings = await loadServerSettings({ env: {}, repo });
   if (isErr(settings)) return false;
-  const { url, apiKey } = settings.value;
-  const speech = createSpeechClient(url, { apiKey });
+  const { localUrl, apiKey } = settings.value;
+  const speech = createSpeechClient(localUrl, { apiKey });
   return waitUntilHealthy(
     async (signal) => !isErr(await speech.health({ signal })),
     60_000,
@@ -253,20 +254,25 @@ async function setup(
   });
   if (py.exitCode !== 0) return 1;
 
+  let ready = true;
   if (process.platform === "darwin") {
     step("service", "LaunchAgent");
     if ((await installService(paths)) !== 0) return 1;
-    await waitForHealth();
+    ready = await waitForHealth(paths);
   } else if (process.platform === "linux" && Bun.which("systemctl")) {
     step("service", "systemd user unit");
     if ((await installService(paths)) !== 0) return 1;
-    await waitForHealth();
+    ready = await waitForHealth(paths);
   } else {
     step("service", "background service unavailable here (use `yappr serve`)");
   }
 
   step("doctor", "checking setup");
-  return doctor(paths);
+  const code = await doctor(paths);
+  if (ready) return code;
+  // Doctor asks the server that clients use, which can be another one.
+  console.error("The yappr service does not answer. Check `yappr logs`.");
+  return 1;
 }
 
 async function logs(
@@ -300,7 +306,7 @@ async function runServiceAction(
     const code = await installService(paths);
     if (code !== 0) return code;
     console.log("Waiting for yappr server to become ready…");
-    const ready = await waitForHealth();
+    const ready = await waitForHealth(paths);
     if (!ready) {
       console.error(
         "Timed out waiting for /health. Check `yappr logs` or run `yappr doctor`.",

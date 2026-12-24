@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { isErr } from "@onrails/result";
-import { loadServerSettings } from "@yappr/sdk/server-settings";
+import { loadEngineSettings } from "@yappr/sdk/server-settings";
 import { type LocalBreeze, localBreeze, wantedBreeze } from "./breeze.js";
 import { step } from "./paint.js";
 
@@ -143,7 +143,7 @@ export async function supervise(
 async function breezeCompanion(
   breeze: LocalBreeze,
 ): Promise<Companion | undefined> {
-  const settings = await loadServerSettings();
+  const settings = await loadEngineSettings();
   if (isErr(settings)) {
     // The Python server reads its own settings, so it can still start.
     console.error(`Warning: ${settings.error.message}`);
