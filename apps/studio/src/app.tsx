@@ -1,24 +1,25 @@
 import { isErr } from "@onrails/result";
 import { useContainer, useStoreValues } from "@re-reduced/react";
-import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { type CloneShortcuts, CloneView } from "./components/clone-view.js";
 import { DesignView } from "./components/design-view.js";
+import {
+  Header,
+  Sidebar,
+  type Theme,
+  WORKSPACES,
+  type Workspace,
+} from "./components/nav.js";
 import { Player } from "./components/player.js";
+import { SettingsPanel } from "./components/settings-panel.js";
 import { ShortcutsDialog } from "./components/shortcuts-dialog.js";
 import { SpeakView } from "./components/speak-view.js";
 import { TakeList } from "./components/take-list.js";
-import {
-  type Theme,
-  TopBar,
-  WORKSPACES,
-  type Workspace,
-} from "./components/top-bar.js";
 import { Button, Notice } from "./components/ui.js";
-import { VoiceList } from "./components/voice-list.js";
+import { VoicePicker } from "./components/voice-picker.js";
 import { fetchStudioMeta, saveVoice, studioClient } from "./lib/api.js";
+import { mouthAt } from "./lib/audio.js";
 import { measureClip, wavName } from "./lib/clip.js";
 import { engineProblem } from "./lib/engine-status.js";
 import { useStudioEvents } from "./lib/events.js";
@@ -34,15 +35,6 @@ const isTyping = (target: EventTarget | null) =>
 const isControl = (target: EventTarget | null) =>
   target instanceof Element &&
   target.closest("button, a[href], input, label, [role='slider']") !== null;
-
-/** Beside the work on a wide window, a drawer over it on a narrow one. */
-const VoicePanel = tw.aside(
-  [
-    "w-72 shrink-0 border-r border-line bg-panel max-lg:absolute",
-    "max-lg:inset-y-0 max-lg:left-0 max-lg:z-20",
-  ],
-  { variants: { $open: { false: "max-lg:hidden" } } },
-);
 
 const THEME_KEY = "yappr-studio-theme";
 const savedTheme = (): Theme => {
@@ -83,12 +75,11 @@ export const App: FC = () => {
   const [workspace, setWorkspace] = useState<Workspace>("speak");
   const [theme, setTheme] = useState<Theme>(savedTheme);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showVoices, setShowVoices] = useState(false);
+  const [pickingVoice, setPickingVoice] = useState(false);
+  const [panel, setPanel] = useState<"settings" | "takes">("settings");
   const [recording, setRecording] = useState(false);
 
-  const [text, setText] = useState(
-    "Every voice in this room has a colour. Pick one, and hear these words again.",
-  );
+  const [text, setText] = useState("");
   const [speed, setSpeed] = useState(1);
   const [description, setDescription] = useState(
     "Warm, grounded narrator in their 30s, crisp diction, calm documentary pace",
@@ -104,7 +95,6 @@ export const App: FC = () => {
   const [loop, setLoop] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement>(null);
-  const filterRef = useRef<HTMLInputElement>(null);
   const cloneRef = useRef<CloneShortcuts | null>(null);
   const designRef = useRef(() => {});
   // Bumped by every refresh and voice change; stale list results are dropped.
@@ -331,7 +321,7 @@ export const App: FC = () => {
 
   const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   onKeyRef.current = (e) => {
-    if (showShortcuts || e.defaultPrevented) return;
+    if (showShortcuts || pickingVoice || e.defaultPrevented) return;
     const shortcut = shortcutFor({
       key: e.key,
       command: e.metaKey || e.ctrlKey,
@@ -361,16 +351,13 @@ export const App: FC = () => {
         cloneRef.current?.toggleRecord();
         break;
       case "filter":
-        // A hidden input cannot take focus, so open the drawer first.
-        flushSync(() => setShowVoices(true));
-        filterRef.current?.focus();
+        setPickingVoice(true);
         break;
       case "help":
         setShowShortcuts(true);
         break;
       case "escape":
-        if (showVoices) setShowVoices(false);
-        else if (isTyping(e.target)) (e.target as HTMLElement).blur();
+        if (isTyping(e.target)) (e.target as HTMLElement).blur();
         else if (workspace === "clone") cloneRef.current?.cancelRecord();
         break;
     }
@@ -385,55 +372,39 @@ export const App: FC = () => {
     renderError?.in === id ? renderError.message : null;
   const engine = health?.tts_backend ?? null;
   const canClone = Boolean(health?.tts_features?.cloning);
+  const progress = duration > 0 ? currentTime / duration : 0;
+  const mouth =
+    isPlaying && track ? mouthAt(track.peaks, progress, duration) : null;
+  // Only text to speech has settings.
+  const shownPanel = workspace === "speak" ? panel : "takes";
 
   return (
-    <div className="flex h-dvh flex-col">
-      <TopBar
+    <div className="flex h-dvh">
+      <Sidebar
         active={workspace}
-        health={health}
-        job={activeJob}
-        jobMs={liveElapsedMs}
-        loading={loading}
-        onRefresh={() => void refresh()}
         onSelect={setWorkspace}
-        onShowShortcuts={() => setShowShortcuts(true)}
-        onShowVoices={() => setShowVoices((v) => !v)}
-        onToggleTheme={() => {
-          const next = theme === "dark" ? "light" : "dark";
-          localStorage.setItem(THEME_KEY, next);
-          setTheme(next);
-        }}
-        ready={ready}
         recording={recording}
-        theme={theme}
       />
-      <div className="relative flex min-h-0 flex-1">
-        {showVoices && (
-          <button
-            aria-label="Hide voices"
-            className="absolute inset-0 z-10 bg-black/50 lg:hidden"
-            onClick={() => setShowVoices(false)}
-            type="button"
-          />
-        )}
-        <VoicePanel $open={showVoices} aria-label="Voices">
-          <VoiceList
-            available={ready && !voicesError}
-            filterRef={filterRef}
-            loading={loading}
-            onDeleted={(id) => {
-              voicesGenRef.current++;
-              actions.voiceDeleted(id);
-            }}
-            onPlay={play}
-            onSelect={(id) => actions.voiceSelected(id)}
-            selectedId={selectedVoiceId}
-            voices={voices}
-          />
-        </VoicePanel>
-        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
-          <main className="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 md:px-8 xl:overflow-y-auto">
-            <div className="mx-auto w-full max-w-5xl empty:hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          active={workspace}
+          health={health}
+          job={activeJob}
+          jobMs={liveElapsedMs}
+          loading={loading}
+          onRefresh={() => void refresh()}
+          onShowShortcuts={() => setShowShortcuts(true)}
+          onToggleTheme={() => {
+            const next = theme === "dark" ? "light" : "dark";
+            localStorage.setItem(THEME_KEY, next);
+            setTheme(next);
+          }}
+          ready={ready}
+          theme={theme}
+        />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
+          <main className="flex min-w-0 flex-1 flex-col px-4 md:px-8 xl:overflow-y-auto">
+            <div className="mx-auto w-full max-w-[52rem] pt-6 empty:hidden">
               {problem ? (
                 <Notice detail={problem.detail} title={problem.title}>
                   <Button onClick={() => void refresh()} type="button">
@@ -453,22 +424,21 @@ export const App: FC = () => {
             {/* All three stay mounted, so a switch never loses a recording or a draft. */}
             {WORKSPACES.map((id) => (
               <div
-                className="flex-1 pb-6 last:pb-0"
+                className="flex-1 data-padded:py-6 md:data-padded:py-12"
+                data-padded={id !== "speak" || undefined}
                 hidden={workspace !== id}
                 key={id}
               >
                 {id === "speak" && (
                   <SpeakView
                     error={errorIn("speak")}
-                    health={health}
+                    onPickVoice={() => setPickingVoice(true)}
                     onSpeak={speak}
-                    onSpeed={setSpeed}
                     onText={setText}
-                    progress={duration > 0 ? currentTime / duration : 0}
-                    playing={isPlaying}
+                    mouth={mouth}
+                    progress={progress}
                     ready={ready}
                     speaking={rendering}
-                    speed={speed}
                     text={text}
                     track={track}
                     voice={voice}
@@ -502,42 +472,78 @@ export const App: FC = () => {
               </div>
             ))}
           </main>
-          <div className="flex shrink-0 flex-col border-line max-xl:border-t xl:w-80 xl:border-l">
-            <TakeList
-              canSave={canClone && ready}
-              onPlay={(take) => play(takeTrack(take))}
-              onRemove={removeTake}
-              onReuse={(take) => {
-                setText(take.text);
-                setWorkspace("speak");
-              }}
-              onSave={saveTake}
-              playingId={track?.id ?? null}
-              takes={takes}
-            />
-          </div>
+          <aside
+            aria-label="Settings and takes"
+            className="flex shrink-0 flex-col border-line max-xl:border-t xl:w-96 xl:border-l"
+          >
+            <div className="mx-4 flex gap-4 border-b border-line">
+              {(["settings", "takes"] as const).map((id) => (
+                <button
+                  aria-pressed={shownPanel === id}
+                  className="-mb-px h-11 border-b border-transparent text-sm font-medium text-muted transition-colors duration-150 hover:text-ink aria-pressed:border-ink aria-pressed:text-ink"
+                  hidden={id === "settings" && workspace !== "speak"}
+                  key={id}
+                  onClick={() => setPanel(id)}
+                  type="button"
+                >
+                  {id === "settings" ? "Settings" : "Takes"}
+                  {id === "takes" && takes.length > 0 && (
+                    <span className="ml-1.5 text-muted tabular-nums">
+                      {takes.length}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            {shownPanel === "settings" ? (
+              <SettingsPanel
+                health={health}
+                onPickVoice={() => setPickingVoice(true)}
+                onSpeed={setSpeed}
+                speed={speed}
+                voice={voice}
+              />
+            ) : (
+              <TakeList
+                canSave={canClone && ready}
+                onPlay={(take) => play(takeTrack(take))}
+                onRemove={removeTake}
+                onReuse={(take) => {
+                  setText(take.text);
+                  setWorkspace("speak");
+                }}
+                onSave={saveTake}
+                playingId={track?.id ?? null}
+                progress={progress}
+                takes={takes}
+              />
+            )}
+          </aside>
         </div>
+        {track && (
+          <Player
+            duration={duration}
+            loop={loop}
+            onLoop={() => setLoop((v) => !v)}
+            onRate={setRate}
+            onSeek={(sec) => {
+              if (audioRef.current) audioRef.current.currentTime = sec;
+              actions.timeUpdated(sec);
+            }}
+            onToggle={togglePlay}
+            onVolume={setVolume}
+            mouth={mouth}
+            playing={isPlaying}
+            rate={rate}
+            time={currentTime}
+            track={track}
+            voiceName={
+              voices.find((v) => v.voice_id === track.voiceId)?.name ?? null
+            }
+            volume={volume}
+          />
+        )}
       </div>
-      <Player
-        duration={duration}
-        loop={loop}
-        onLoop={() => setLoop((v) => !v)}
-        onRate={setRate}
-        onSeek={(sec) => {
-          if (audioRef.current) audioRef.current.currentTime = sec;
-          actions.timeUpdated(sec);
-        }}
-        onToggle={togglePlay}
-        onVolume={setVolume}
-        playing={isPlaying}
-        rate={rate}
-        time={currentTime}
-        track={track}
-        voiceName={
-          voices.find((v) => v.voice_id === track?.voiceId)?.name ?? null
-        }
-        volume={volume}
-      />
       <audio
         onEnded={() => actions.playingChanged(false)}
         onLoadedMetadata={(e) =>
@@ -549,6 +555,21 @@ export const App: FC = () => {
         onTimeUpdate={(e) => actions.timeUpdated(e.currentTarget.currentTime)}
         ref={audioRef}
       />
+      {pickingVoice && (
+        <VoicePicker
+          available={ready && !voicesError}
+          loading={loading}
+          onClose={() => setPickingVoice(false)}
+          onDeleted={(id) => {
+            voicesGenRef.current++;
+            actions.voiceDeleted(id);
+          }}
+          onPlay={play}
+          onSelect={(id) => actions.voiceSelected(id)}
+          selectedId={selectedVoiceId}
+          voices={voices}
+        />
+      )}
       {showShortcuts && (
         <ShortcutsDialog onClose={() => setShowShortcuts(false)} />
       )}

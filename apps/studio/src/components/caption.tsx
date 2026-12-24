@@ -5,12 +5,12 @@ interface CaptionProps {
   spoken: number;
 }
 
-/** Words that light up in the voice's colour as they are spoken. */
+/** Words that darken from grey to ink as they are spoken. */
 export const Caption: FC<CaptionProps> = ({ words, spoken }) =>
   words.map((word, i) => (
     <span
-      className="word data-lit:text-voice"
-      data-lit={i < spoken || undefined}
+      className="word data-ahead:text-muted"
+      data-ahead={i >= spoken || undefined}
       key={i}
     >
       {word}

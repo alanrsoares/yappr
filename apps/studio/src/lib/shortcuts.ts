@@ -1,4 +1,4 @@
-import type { Workspace } from "../components/top-bar.js";
+import type { Workspace } from "../components/nav.js";
 
 export type Shortcut =
   | { do: "main" | "escape" | "play" | "record" | "help" | "filter" }

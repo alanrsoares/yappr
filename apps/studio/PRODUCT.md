@@ -33,7 +33,7 @@ Speech, cloning and voice design run on the user's own machine. What Studio offe
 
 ## Brand Commitments
 
-The name "Yappr Studio". The earlier audio hardware look is retired by the owner's choice (2026-12-24).
+The name "Yappr Studio", always spelled "Yappr". The Yappr face is the mascot and the logo: two eyes over a waveform mouth (see `DESIGN.md`). The earlier audio hardware look is retired by the owner's choice (2026-12-24).
 
 ## Evidence on Hand
 

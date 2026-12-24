@@ -100,7 +100,7 @@ describe("startStudioServer", () => {
       { cwd: tmpdir(), stdout: "pipe" },
     );
     const css = await new Response(child.stdout).text();
-    expect(css).toContain(".bg-voice");
+    expect(css).toContain(".bg-ink");
     expect(css).not.toMatch(/@(theme|tailwind|apply)\b/);
   });
 

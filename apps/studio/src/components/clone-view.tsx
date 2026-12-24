@@ -42,8 +42,11 @@ import {
 } from "./ui.js";
 import { Waveform } from "./waveform.js";
 
+/** More live bars than the column can show. */
+const MAX_LEVELS = 240;
+
 const DropZone = tw.section(
-  "mx-auto flex w-full max-w-5xl flex-col gap-6 rounded-lg",
+  "mx-auto flex w-full max-w-[52rem] flex-col gap-6 rounded-lg",
   {
     variants: {
       $over: "outline-2 outline-offset-8 outline-ink outline-dashed",
@@ -116,7 +119,7 @@ export const CloneView: FC<CloneViewProps> = ({
     const now = performance.now();
     if (now - lastLevelRef.current < 50) return;
     lastLevelRef.current = now;
-    setLevels((prev) => [...prev, level].slice(-CLIP_BUCKETS));
+    setLevels((prev) => [...prev, level].slice(-MAX_LEVELS));
   }, []);
 
   const buildTrimmedWav = useCallback((): Blob | null => {
@@ -375,14 +378,14 @@ export const CloneView: FC<CloneViewProps> = ({
         />
       )}
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col items-center gap-5 rounded-2xl border border-dashed border-line px-4 py-10 text-center">
         <div>
-          <h2 className="text-lg font-semibold">Record or open a voice</h2>
+          <h2 className="text-lg font-medium">Record or open a voice</h2>
           <Hint>
             5 to 10 seconds of one person speaking clearly, with no music.
           </Hint>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <Button
             $look={recording ? "alert" : "plain"}
             $size="md"
@@ -397,7 +400,7 @@ export const CloneView: FC<CloneViewProps> = ({
             {recording ? "Stop recording" : "Record"}
             <Kbd>R</Kbd>
           </Button>
-          <label className="inline-flex h-10 items-center gap-2 rounded-md border border-line px-4 text-sm font-semibold transition-colors duration-150 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink">
+          <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-sm font-medium transition-colors duration-150 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink">
             <UploadSimpleIcon size={18} />
             Open a file
             <input
@@ -416,10 +419,7 @@ export const CloneView: FC<CloneViewProps> = ({
       </div>
 
       {recording ? (
-        <Bars
-          className="h-32 w-full"
-          peaks={[...Array(CLIP_BUCKETS - levels.length).fill(0), ...levels]}
-        />
+        <Bars className="h-32 w-full" live peaks={levels} />
       ) : (
         audioBuffer && (
           <div className="flex flex-col gap-2">
@@ -490,7 +490,7 @@ export const CloneView: FC<CloneViewProps> = ({
             onChange={(e) => voiceName.onChange(e.target.value)}
             value={voiceName.value}
           />
-          <Button $look="voice" $size="md" disabled={blocked} type="submit">
+          <Button $look="primary" $size="md" disabled={blocked} type="submit">
             {saving ? "Saving…" : "Save voice"}
             <Kbd>⌘⏎</Kbd>
           </Button>
