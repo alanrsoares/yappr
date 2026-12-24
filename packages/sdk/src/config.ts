@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   err,
@@ -11,9 +11,9 @@ import { type TaggedError, tagError } from "@yappr/lib/result";
 import { z } from "zod";
 
 import { configDir } from "./paths.js";
-import { DEFAULT_SERVER_URL } from "./speech.js";
 
-const ServerUrlSchema = z.url({ protocol: /^https?$/ });
+export const ServerUrlSchema = z.url({ protocol: /^https?$/ });
+export const PortSchema = z.coerce.number().int().min(1).max(65_535);
 
 /** CLI defaults from the `[cli]` table; flags override them. Server keys sit at the top level. */
 export const CliConfigSchema = z
@@ -26,7 +26,7 @@ export const CliConfigSchema = z
     model: z.string().describe("Default chat model (--model)."),
     device: z.string().describe("Default mic id (--device)."),
     server: ServerUrlSchema.describe(
-      `Yappr server URL (default ${DEFAULT_SERVER_URL}). YAPPR_SERVER_URL overrides it.`,
+      "Yappr server URL (default http://localhost:<port>). YAPPR_SERVER_URL overrides it.",
     ),
   })
   .partial()
@@ -46,6 +46,7 @@ const ConfigFileSchema = z.object({
   // The server's key, shared so a CLI on the same machine can send it.
   api_key: z.string().optional(),
   host: z.string().optional(),
+  port: z.unknown().optional(),
   tts_backend: z.string().optional(),
   stt_backend: z.string().optional(),
   stt_diarize: z.boolean().optional(),
@@ -57,13 +58,15 @@ export interface ConfigFile {
   cli: CliConfig;
   apiKey?: string;
   host?: string;
+  /** As written: `serverSettings` checks it, because `YAPPR_PORT` can replace it. */
+  port?: unknown;
   ttsBackend?: string;
   sttBackend?: string;
   sttDiarize?: boolean;
   breezeUrl?: string;
 }
 
-/** The config file exists but is not valid TOML or has bad `[cli]` values. */
+/** `config.toml` or `.env` exists but cannot be read, or `config.toml` has bad values. */
 export type ConfigFileError = TaggedError<"ConfigFileError">;
 
 export const configFilePath = (): string =>
@@ -88,6 +91,7 @@ export const loadConfig = (
         cli: parsed.data.cli,
         ...(apiKey ? { apiKey } : {}),
         ...(host ? { host } : {}),
+        ...(parsed.data.port === undefined ? {} : { port: parsed.data.port }),
         ...(ttsBackend ? { ttsBackend } : {}),
         ...(sttBackend ? { sttBackend } : {}),
         ...(parsed.data.stt_diarize ? { sttDiarize: true } : {}),
@@ -99,38 +103,6 @@ export const loadConfig = (
       return { ...e, message: `Invalid ${file}: ${e.message}` };
     },
   );
-
-/** A `YAPPR_SERVER_URL` that is not an http(s) URL. */
-export type ServerUrlError = TaggedError<"ServerUrlError">;
-
-/** The speech server URL: `YAPPR_SERVER_URL` (blank counts as unset), then `[cli] server`, then the default. */
-export function resolveServerUrl(
-  env: string | undefined,
-  config: CliConfig,
-): Result<string, ServerUrlError> {
-  const fromEnv = env?.trim();
-  if (!fromEnv) return ok(config.server ?? DEFAULT_SERVER_URL);
-  return ServerUrlSchema.safeParse(fromEnv).success
-    ? ok(fromEnv)
-    : err({
-        kind: "ServerUrlError",
-        message: `YAPPR_SERVER_URL must be an http(s) URL, got "${fromEnv}".`,
-      });
-}
-
-/** The key to send the server: `YAPPR_API_KEY` (blank counts as unset), then `api_key` in `config.toml`. */
-export const resolveApiKey = (
-  env: string | undefined,
-  file: ConfigFile,
-): string | undefined => env?.trim() || file.apiKey;
-
-const BACKEND_EXTRA: Readonly<Record<string, string>> = {
-  qwen3: "mlx",
-  ming: "mlx",
-  breeze: "mlx",
-  pocket: "pocket",
-  parakeet: "parakeet",
-};
 
 /** Parse a `.env` file's text into key/value pairs (comments, `export`, and quotes handled). */
 export function parseDotEnv(text: string): Record<string, string> {
@@ -166,52 +138,19 @@ export function parseDotEnv(text: string): Record<string, string> {
   return out;
 }
 
-/** Read `<dir>/.env` if present; returns `{}` when missing or unreadable. */
-export function readDotEnv(dir: string): Record<string, string> {
+/** No `.env`, or a folder with that name: the server starts without one too. */
+const NO_DOTENV = new Set<unknown>(["ENOENT", "EISDIR"]);
+
+/** Read `<dir>/.env`. A missing file gives `{}`; one that cannot be read is an error. */
+export function readDotEnv(
+  dir: string,
+): Result<Record<string, string>, ConfigFileError> {
   const file = path.join(dir, ".env");
-  if (!existsSync(file)) return {};
   try {
-    return parseDotEnv(readFileSync(file, "utf8"));
-  } catch {
-    return {};
+    return ok(parseDotEnv(readFileSync(file, "utf8")));
+  } catch (cause) {
+    if (NO_DOTENV.has((cause as NodeJS.ErrnoException).code)) return ok({});
+    const e = tagError("ConfigFileError")(cause);
+    return err({ ...e, message: `Cannot read ${file}: ${e.message}` });
   }
-}
-
-/** The spellings of true that the server's settings accept. */
-const TRUTHY = /^(1|t|true|y|yes|on)$/i;
-
-/** Optional Python extras (`uv sync --extra …`) needed for the configured TTS/STT backends. */
-export function requiredPythonExtras(
-  env: Readonly<Record<string, string | undefined>>,
-  file: ConfigFile,
-  dotenv: Readonly<Record<string, string | undefined>> = {},
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): string[] {
-  const tts = (
-    env.YAPPR_TTS_BACKEND?.trim() ||
-    dotenv.YAPPR_TTS_BACKEND?.trim() ||
-    file.ttsBackend
-  )?.toLowerCase();
-  const stt = (
-    env.YAPPR_STT_BACKEND?.trim() ||
-    dotenv.YAPPR_STT_BACKEND?.trim() ||
-    file.sttBackend
-  )?.toLowerCase();
-  const breezeUrl = (
-    env.YAPPR_BREEZE_URL ??
-    dotenv.YAPPR_BREEZE_URL ??
-    file.breezeUrl
-  )?.trim();
-  const extras = new Set<string>();
-  if (tts === "qwen3") {
-    extras.add(platform === "darwin" && arch === "arm64" ? "mlx" : "qwen3");
-  } else if (tts && BACKEND_EXTRA[tts] && !(tts === "breeze" && breezeUrl)) {
-    extras.add(BACKEND_EXTRA[tts]);
-  }
-  if (stt && BACKEND_EXTRA[stt]) extras.add(BACKEND_EXTRA[stt]);
-  const diarize =
-    env.YAPPR_STT_DIARIZE?.trim() || dotenv.YAPPR_STT_DIARIZE?.trim();
-  if (diarize ? TRUTHY.test(diarize) : file.sttDiarize) extras.add("diarize");
-  return [...extras];
 }

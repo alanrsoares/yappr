@@ -162,7 +162,10 @@ export const decodeAudioBlob = (
   }, toAudioError);
 
 export interface ActiveMicRecorder {
-  stop: () => ResultAsync<Blob, StudioAudioError>;
+  /** Settles when the recording ends: by `stop`, by `cancel` or by itself (microphone unplugged). */
+  recording: ResultAsync<Blob, StudioAudioError>;
+  stop: () => void;
+  /** Stop, and free the microphone at once. */
   cancel: () => void;
 }
 
@@ -249,18 +252,18 @@ export const startMicRecorder = (
           { once: true },
         );
       });
-      // Cancel never awaits completion; keep a rejection from going unhandled.
+      // It can reject before anyone waits for it.
       completion.catch(() => {});
       recorder.start(100);
 
+      const stop = () => {
+        if (recorder.state !== "inactive") recorder.stop();
+      };
       return {
-        stop: () =>
-          tryAsync(() => {
-            if (recorder.state !== "inactive") recorder.stop();
-            return completion;
-          }, toAudioError),
+        recording: tryAsync(() => completion, toAudioError),
+        stop,
         cancel: () => {
-          if (recorder.state !== "inactive") recorder.stop();
+          stop();
           cleanup();
         },
       };

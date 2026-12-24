@@ -72,7 +72,7 @@ conflicts = [
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
 # `checks` is included so the `check` console-script entry point resolves.
-py-modules = ["server", "ports", "composition", "result", "config", "checks", "codec", "speech", "narration", "diarization"]
+py-modules = ["server", "ports", "composition", "result", "config", "checks", "codec", "speech", "narration", "diarization", "voices"]
 packages = ["adapters"]
 
 [tool.ruff]

@@ -6,7 +6,7 @@ TTS (**Kokoro** [`hexgrad/Kokoro-82M`](https://huggingface.co/hexgrad/Kokoro-82M
 
 - **Typing**: Full type hints; `mypy --strict` (see `pyproject.toml`). No untyped defs.
 - **Errors**: Use the `Result[T, E]` type (`result.py`), neverthrow-style. Core logic returns `Ok(value)` or `Err(exception)`; HTTP layer maps to status codes.
-- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Breeze/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy, `diarization.py` = speaker labels, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
+- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Breeze/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy and the turn (one render at a time), `voices.py` = saved voices, `diarization.py` = speaker labels, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
 - **Lint/format**: Ruff (lint + format). Run `ruff check .` and `ruff format .`.
 - **Tests**: pytest in `tests/`. Use `YAPPR_TEST=1` so the server does not load Kokoro/Whisper in process.
 
@@ -38,7 +38,7 @@ uv run python server.py
 
 Set `api_key` (`YAPPR_API_KEY`) to require a key. Then every route except `/health` and the API docs (`/docs`, `/openapi.json`) needs it, as `xi-api-key: <key>` or `Authorization: Bearer <key>`. Otherwise the server returns 401 `{"detail": "Invalid or missing API key."}`. CORS preflights pass. ElevenLabs clients already send `xi-api-key`, so set their key to the same value. Unset means no auth.
 
-The CLI sends `YAPPR_API_KEY`, else the top-level `api_key` in `~/.config/yappr/config.toml`. `bun run stop:py` sends `YAPPR_API_KEY`.
+The CLI and Studio send `YAPPR_API_KEY`, else the key in the repo's `.env`, else the top-level `api_key` in `~/.config/yappr/config.toml`. `bun run stop:py` sends `YAPPR_API_KEY`.
 
 ## Container
 
@@ -170,7 +170,7 @@ Non-streamed speech always has leading and trailing silence trimmed (frames 45 d
 
 ElevenLabs clients work against yappr by swapping the base URL to `http://127.0.0.1:8000`:
 
-- `POST /v1/text-to-speech/{voice_id}?output_format=pcm_24000` with `{"text": "...", "model_id": "..."}`. `voice_id` is an engine voice (`af_sky`, see `GET /v1/voices`); `model_id` is ignored; `xi-api-key` is checked only when `api_key` is set; `voice_settings.speed` maps to the engine speed. Unknown ids use the engine's default voice; add `strict=1` to get a 404 instead.
+- `POST /v1/text-to-speech/{voice_id}?output_format=pcm_24000` with `{"text": "...", "model_id": "..."}`. `voice_id` is an engine voice (`af_sky`, see `GET /v1/voices`); `model_id` is ignored; `xi-api-key` is checked only when `api_key` is set; `voice_settings.speed` maps to the engine speed. Unknown ids use the engine's default voice; add `strict=1` to get a 404 instead, also for a saved voice when the engine cannot clone. `voice` on `POST /synthesize` takes the same ids, saved voices included.
 - `output_format`: `pcm_<rate>` (raw s16le mono, no header) or `wav_<rate>` for 8000/16000/22050/24000/44100/48000, or `mp3_22050_32`, `mp3_24000_48`, `mp3_44100_{32,64,96,128,192}`. Default `mp3_44100_128`, as on ElevenLabs. Anything else is a 422.
 - `POST /v1/text-to-speech/{voice_id}/stream` takes the same body and formats, and sends audio as the engine renders it (Qwen3: about 0.5 s pieces, first byte in about 0.5 s; Kokoro: one piece per text segment). Errors before the first piece are 4xx/5xx as above; a failure after that ends the stream early.
 - `POST /v1/text-to-speech/{voice_id}/with-timestamps` takes the same body and formats and returns JSON `{"audio_base64", "alignment", "normalized_alignment"}`, each alignment with `characters`, `character_start_times_seconds` and `character_end_times_seconds`. The timings are estimates: the characters are spread evenly over the clip, so they drift around pauses. `normalized_alignment` equals `alignment`.

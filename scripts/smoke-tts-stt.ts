@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isErr, type ResultAsync } from "@onrails/result";
 
-import { loadConfig, resolveApiKey } from "../packages/sdk/src/config.ts";
+import { loadServerSettings } from "../packages/sdk/src/server-settings.ts";
 import { createSpeechClient } from "../packages/sdk/src/speech.ts";
 
 const DEFAULT_TEXT =
@@ -99,13 +99,11 @@ async function main(): Promise<void> {
   const args = parseCliArgs();
 
   // An explicit env key wins, so a broken config.toml need not stop the probe.
-  const envKey = Bun.env.YAPPR_API_KEY;
-  const config = envKey?.trim()
-    ? { cli: {} }
-    : await orExit(loadConfig(), "config unreadable");
-  const speech = createSpeechClient(args.baseUrl, {
-    apiKey: resolveApiKey(envKey, config),
-  });
+  const envKey = Bun.env.YAPPR_API_KEY?.trim();
+  const { apiKey } = envKey
+    ? { apiKey: envKey }
+    : await orExit(loadServerSettings(), "settings unreadable");
+  const speech = createSpeechClient(args.baseUrl, { apiKey });
 
   console.log(`▶ probing ${args.baseUrl}/health…`);
   const health = await orExit(speech.health(), "daemon unreachable");

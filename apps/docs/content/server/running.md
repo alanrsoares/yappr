@@ -63,8 +63,8 @@ On the other machines, point the CLI at it with `YAPPR_SERVER_URL` or
 YAPPR_SERVER_URL=http://192.168.1.20:8000 YAPPR_API_KEY=change-me yappr speak "hi"
 ```
 
-The CLI sends `YAPPR_API_KEY`, else the top-level `api_key` in
-`config.toml`. ElevenLabs clients already send `xi-api-key`: set their key to
+The CLI and Studio send `YAPPR_API_KEY`, else the key in the repo's `.env`,
+else the top-level `api_key` in `config.toml`. ElevenLabs clients already send `xi-api-key`: set their key to
 the same value.
 
 ## Stopping it

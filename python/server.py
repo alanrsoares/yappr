@@ -1,7 +1,7 @@
 """FastAPI driver adapter.
 
-Routes are thin: they pull the configured engine from ``app.state``, translate
-the wire format, call :mod:`speech` (TTS) or the port (STT), and map the
+Routes are thin: they translate the wire format, call :class:`speech.Speech`
+(TTS) or the port (STT) from ``app.state``, and map the
 :class:`result.Result` to an HTTP response. All model/runtime specifics live
 behind ports in :mod:`adapters`.
 
@@ -12,7 +12,6 @@ checks).
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import hmac
 import logging
@@ -20,10 +19,9 @@ import os
 import threading
 import time
 import warnings
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
-from weakref import WeakKeyDictionary
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -33,18 +31,17 @@ from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, ValidationError
 
 import composition
 import diarization
-import speech
 from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
 from config import load_settings
-from narration import Narration
-from ports import Diarizer, SttEngine, TtsEngine, VoiceReference
+from ports import Diarizer, SttEngine, VoiceReference
 from result import Err, Ok
+from speech import Speech, UnknownVoiceError
 from voices import InvalidSampleError, VoiceStore, decode_sample
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 
-    from result import Result
+    from starlette.types import Receive, Scope, Send
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -61,10 +58,9 @@ def _format_load_error(exc: Exception) -> str:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
     app.state.api_key = settings.api_key
-    app.state.narration = composition.build_narration(settings)
     app.state.voices = VoiceStore(Path(settings.voices_dir).expanduser())
     if settings.test:
-        app.state.tts = None
+        app.state.speech = None
         app.state.stt = None
         app.state.diarizer = None
         app.state.tts_error = None
@@ -72,18 +68,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         return
     tts_res = composition.build_tts(settings)
-    app.state.tts = tts_res.value if isinstance(tts_res, Ok) else None
+    app.state.speech = (
+        Speech(
+            tts_res.value,
+            narration=composition.build_narration(settings),
+            voices=app.state.voices,
+        )
+        if isinstance(tts_res, Ok)
+        else None
+    )
     app.state.tts_error = None if isinstance(tts_res, Ok) else _format_load_error(tts_res.error)
     stt_res = composition.build_stt(settings)
     app.state.stt = stt_res.value if isinstance(stt_res, Ok) else None
     app.state.stt_error = None if isinstance(stt_res, Ok) else _format_load_error(stt_res.error)
     app.state.diarizer = composition.build_diarizer(settings)
-    if app.state.tts is not None:
-        # Warm-up on the loop thread (see /synthesize): the first real request skips
-        # one-time compile/shader setup. A failure only logs; the routes report it.
+    if app.state.speech is not None:
+        # The first real request skips one-time compile/shader setup.
+        # A failure only logs; the routes report it.
         _log.info("Warming up TTS…")
         start = time.perf_counter()
-        warm_up = speech.synthesize(app.state.tts, "Ready.", narration=app.state.narration)
+        warm_up = await app.state.speech.synthesize("Ready.")
         if isinstance(warm_up, Err):
             _log.warning("TTS warm-up failed: %s", warm_up.error)
         else:
@@ -141,31 +145,16 @@ app.add_middleware(
 )
 
 
-def _tts(request: Request) -> TtsEngine:
-    engine: TtsEngine | None = getattr(request.app.state, "tts", None)
-    if engine is None:
+def _loaded_speech(request: Request) -> Speech | None:
+    speech: Speech | None = getattr(request.app.state, "speech", None)
+    return speech
+
+
+def _speech(request: Request) -> Speech:
+    speech = _loaded_speech(request)
+    if speech is None:
         raise HTTPException(status_code=503, detail="TTS not loaded")
-    return engine
-
-
-def _narration(request: Request) -> Narration:
-    narration: Narration = getattr(request.app.state, "narration", None) or Narration()
-    return narration
-
-
-def _voice(request: Request, voice_id: str) -> tuple[str | None, VoiceReference | None]:
-    """Split an ElevenLabs ``voice_id`` into an engine voice and a reference:
-    a cloned voice (``POST /v1/voices/add``) speaks through its reference clip."""
-    store: VoiceStore = request.app.state.voices
-    cloned = store.get(voice_id)
-    return (None, cloned.reference) if cloned else (voice_id, None)
-
-
-def _is_engine_voice(engine: TtsEngine, voice_id: str) -> bool:
-    return engine.voices().match(
-        ok=lambda voices: any(v.id == voice_id for v in voices),
-        err=lambda _: False,
-    )
+    return speech
 
 
 def _stt(request: Request) -> SttEngine:
@@ -213,8 +202,8 @@ class SynthesizeRequest(BaseModel):
     voice: str | None = Field(
         default=None,
         description=(
-            "Engine-specific voice id, matched case-insensitively. Omitted or "
-            "unknown ids use the engine's default voice (``GET /voices``)."
+            "Engine voice id, matched case-insensitively, or a saved voice's id. Omitted "
+            "or unknown ids use the engine's default voice (``GET /voices``)."
         ),
     )
     speed: float = Field(
@@ -317,7 +306,8 @@ class HealthResponse(BaseModel):
 def get_health(request: Request) -> HealthResponse:
     """Report which inference subsystems are ready, which adapters are bound,
     and the active TTS adapter's capability metaconfig."""
-    tts: TtsEngine | None = getattr(request.app.state, "tts", None)
+    speech = _loaded_speech(request)
+    tts = speech.engine if speech is not None else None
     stt: SttEngine | None = getattr(request.app.state, "stt", None)
     tts_error: str | None = getattr(request.app.state, "tts_error", None)
     stt_error: str | None = getattr(request.app.state, "stt_error", None)
@@ -361,7 +351,7 @@ def get_voices(request: Request) -> VoicesResponse:
     Engine-specific: Kokoro returns ``af_*`` / ``am_*`` ids. Engines without a
     named catalog (``tts_features.named_voices`` false) return one sentinel id.
     """
-    engine = _tts(request)
+    engine = _speech(request).engine
     return engine.voices().match(
         ok=lambda voices: VoicesResponse(
             voices=[v.id for v in voices], default=engine.default_voice
@@ -376,13 +366,9 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
 
     **Response:** ``audio/wav`` bytes (HTTP 200). Returns 503 when TTS isn't loaded.
 
-    Declared ``async`` even though :meth:`TtsEngine.synthesize` is sync so the
-    call runs on the asyncio loop thread (where lifespan loaded the weights)
-    rather than a worker thread. CPU backends (Kokoro) don't care, but
-    GPU/accelerator backends that pin their compute stream to the loading
-    thread would otherwise fault — keeping this ``async`` is the safe default.
+    ``voice`` may also name a saved voice (``POST /v1/voices/add``).
     """
-    engine = _tts(request)
+    speech = _speech(request)
     reference = (
         VoiceReference(
             audio_path=body.reference.audio_path,
@@ -391,16 +377,13 @@ async def synthesize(request: Request, body: SynthesizeRequest) -> Response:
         if body.reference is not None
         else None
     )
-    async with _tts_lock():
-        result = speech.synthesize(
-            engine,
-            body.text,
-            voice=body.voice,
-            speed=body.speed,
-            reference=reference,
-            design=body.design,
-            narration=_narration(request),
-        )
+    result = await speech.synthesize(
+        body.text,
+        voice=body.voice,
+        speed=body.speed,
+        reference=reference,
+        design=body.design,
+    )
     return result.match(
         ok=lambda data: Response(content=data, media_type="audio/wav"),
         err=_raise_internal_server_error,
@@ -491,30 +474,25 @@ async def elevenlabs_text_to_speech(
     ``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:
     foreign ElevenLabs ids fall back to the engine's default voice, unless
     ``?strict=1``. ``xi-api-key`` is accepted and ignored. **Response:** audio
-    bytes in ``output_format`` (HTTP 200); 404 for an unknown voice with
-    ``strict``; 422 for an unsupported format, 503 when TTS isn't loaded, 500
-    when synthesis fails. ``async`` for the same reason as ``/synthesize``.
+    bytes in ``output_format`` (HTTP 200); with ``strict``, 404 for an unknown
+    voice, or for a saved voice when the engine can't clone; 422 for an
+    unsupported format, 503 when TTS isn't loaded, 500 when synthesis fails.
     """
     fmt = _output_format(output_format)
-    engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    voice, reference = _voice(request, voice_id)
-    if strict and reference is None and not _is_engine_voice(engine, voice_id):
-        raise HTTPException(status_code=404, detail="Voice not found.")
-    async with _tts_lock():
-        result = speech.synthesize(
-            engine,
-            body.text,
-            voice=voice,
-            speed=speed,
-            reference=reference,
-            fmt=fmt,
-            narration=_narration(request),
-        )
+    result = await _speech(request).synthesize(
+        body.text, voice=voice_id, speed=speed, fmt=fmt, strict=strict
+    )
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
-        err=_raise_internal_server_error,
+        err=_raise_speech_error,
     )
+
+
+def _raise_speech_error(exc: Exception) -> NoReturn:
+    if isinstance(exc, UnknownVoiceError):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    _raise_internal_server_error(exc)
 
 
 class ElevenLabsAlignment(BaseModel):
@@ -553,19 +531,10 @@ async def elevenlabs_text_to_speech_with_timestamps(
     so they drift around pauses. Good enough for rough captions or highlighting.
     """
     fmt = _output_format(output_format)
-    engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    voice, reference = _voice(request, voice_id)
-    async with _tts_lock():
-        result = speech.synthesize_with_alignment(
-            engine,
-            body.text,
-            voice=voice,
-            speed=speed,
-            reference=reference,
-            fmt=fmt,
-            narration=_narration(request),
-        )
+    result = await _speech(request).synthesize_with_alignment(
+        body.text, voice=voice_id, speed=speed, fmt=fmt
+    )
     data, timings = result.match(ok=lambda r: r, err=_raise_internal_server_error)
     alignment = ElevenLabsAlignment(
         characters=timings.characters,
@@ -577,6 +546,19 @@ async def elevenlabs_text_to_speech_with_timestamps(
         alignment=alignment,
         normalized_alignment=alignment,
     )
+
+
+class _SpeechStream(StreamingResponse):
+    """Closes the stream when the response ends. Starlette drops it unclosed when the
+    client leaves, and an open stream keeps its turn, so no one could speak after it."""
+
+    def __init__(self, chunks: AsyncGenerator[bytes], media_type: str) -> None:
+        super().__init__(chunks, media_type=media_type)
+        self._chunks = chunks
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async with aclosing(self._chunks):
+            await super().__call__(scope, receive, send)
 
 
 @app.post(
@@ -599,61 +581,12 @@ async def elevenlabs_text_to_speech_stream(
     route; a failure after that ends the stream early (logged).
     """
     fmt = _output_format(output_format)
-    engine = _tts(request)
     speed = body.voice_settings.speed if body.voice_settings else None
-    narration = _narration(request)
-    voice, reference = _voice(request, voice_id)
-    stream = _serialized_stream(
-        lambda: speech.synthesize_stream(
-            engine,
-            body.text,
-            voice=voice,
-            speed=speed,
-            reference=reference,
-            fmt=fmt,
-            narration=narration,
-        )
+    result = await _speech(request).stream(body.text, voice=voice_id, speed=speed, fmt=fmt)
+    return result.match(
+        ok=lambda chunks: _SpeechStream(chunks, fmt.media_type),
+        err=_raise_internal_server_error,
     )
-    await anext(stream)  # waits its turn, renders the first piece; a failure is a 500 here
-    return StreamingResponse(stream, media_type=fmt.media_type)
-
-
-# One TTS synthesis/stream at a time per event loop: Qwen3's streaming decoder
-# keeps state on the shared model, and HTTP-backed engines (Breeze) hold a sync
-# lock across a stream, so interleaving a non-stream route with a suspended
-# stream on the same event loop would corrupt state or deadlock.
-_TTS_LOCKS: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
-
-
-def _tts_lock() -> asyncio.Lock:
-    loop = asyncio.get_running_loop()
-    lock = _TTS_LOCKS.get(loop)
-    if lock is None:
-        lock = asyncio.Lock()
-        _TTS_LOCKS[loop] = lock
-    return lock
-
-
-async def _serialized_stream(
-    start: Callable[[], Result[Iterator[bytes], Exception]],
-) -> AsyncIterator[bytes]:
-    """Hold the per-loop TTS lock from the first piece to the end of the stream.
-
-    Yields ``b""`` once the first piece is ready, so the route can turn an
-    up-front failure into a 500 before the response starts. Pieces are pulled
-    on the loop thread: Starlette would iterate a sync iterator on a worker
-    thread, which MLX engines cannot use (see ``/synthesize``). If the client
-    disconnects, closing this generator releases the lock.
-    """
-    async with _tts_lock():
-        chunks = start().match(ok=lambda c: c, err=_raise_internal_server_error)
-        first = next(chunks, b"")  # opens the encoder, so its failure is a 500 too
-        yield b""
-        if first:
-            yield first
-        for chunk in chunks:
-            if chunk:
-                yield chunk
 
 
 class DialogueInput(BaseModel):
@@ -696,14 +629,11 @@ async def elevenlabs_text_to_dialogue(
     Turns get the same narration policy as ``/v1/text-to-speech`` (respelling,
     trim, pace); loudness is set once over the whole clip. **Response:** audio
     bytes in ``output_format`` (HTTP 200); 422 for an unsupported format or no
-    turns, 503 when TTS isn't loaded, 500 when a turn fails. ``async`` for the
-    same reason as ``/synthesize``.
+    turns, 503 when TTS isn't loaded, 500 when a turn fails.
     """
     fmt = _output_format(output_format)
-    engine = _tts(request)
-    turns = [(turn.text, *_voice(request, turn.voice_id)) for turn in body.inputs]
-    async with _tts_lock():
-        result = speech.dialogue(engine, turns, fmt=fmt, narration=_narration(request))
+    turns = [(turn.text, turn.voice_id) for turn in body.inputs]
+    result = await _speech(request).dialogue(turns, fmt=fmt)
     return result.match(
         ok=lambda data: Response(content=data, media_type=fmt.media_type),
         err=_raise_internal_server_error,
@@ -769,7 +699,7 @@ def get_elevenlabs_voices(
     Cloned voices (``POST /v1/voices/add``) follow the engine's own when the
     engine can clone or when ``?all=1`` is passed. ``transcript`` and ``design``
     are only returned with ``?metadata=1``."""
-    engine = _tts(request)
+    engine = _speech(request).engine
     store: VoiceStore = request.app.state.voices
     cloned = store.list() if (all_voices or engine.features.cloning) else []
     return engine.voices().match(
@@ -832,7 +762,7 @@ async def elevenlabs_add_voice(
     when TTS isn't loaded (or STT isn't loaded and ``transcript`` was omitted);
     500 when transcription or saving fails.
     """
-    if not _tts(request).features.cloning:
+    if not _speech(request).engine.features.cloning:
         raise HTTPException(status_code=422, detail="The active TTS engine can't clone voices.")
     provided_transcript = transcript.strip() if transcript else ""
     stt = None if provided_transcript else _stt(request)

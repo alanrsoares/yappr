@@ -2,7 +2,7 @@
 
 ``YAPPR_TEST=1`` short-circuits the server lifespan so no real ML models load.
 The ``client`` fixture additionally installs an in-memory fake TTS engine on
-``app.state.tts`` so route tests (``/voices``, ``/synthesize``) exercise the
+``app.state.speech`` so route tests (``/voices``, ``/synthesize``) exercise the
 full ports → adapter → response path without weights on disk.
 """
 
@@ -18,6 +18,8 @@ from fastapi.testclient import TestClient
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
     from pathlib import Path
+
+    from ports import TtsEngine
 
 FloatArray = np.ndarray[Any, np.dtype[np.float32]]
 
@@ -86,6 +88,14 @@ def raising_pipeline() -> RaisingPipeline:
     return RaisingPipeline()
 
 
+def mount(engine: TtsEngine) -> None:
+    """Make ``engine`` the one the server speaks with, as the lifespan does."""
+    from server import app
+    from speech import Speech
+
+    app.state.speech = Speech(engine, voices=app.state.voices)
+
+
 @pytest.fixture
 def client(fake_kokoro_pipeline: FakeKokoroPipeline, tmp_path: Path) -> Iterator[TestClient]:
     """FastAPI test client with a fake Kokoro engine pre-mounted on app.state."""
@@ -94,8 +104,8 @@ def client(fake_kokoro_pipeline: FakeKokoroPipeline, tmp_path: Path) -> Iterator
     from voices import VoiceStore
 
     with TestClient(app) as test_client:
-        app.state.tts = KokoroEngine(fake_kokoro_pipeline)
-        app.state.stt = None
         app.state.voices = VoiceStore(tmp_path / "voices")  # never the real ~/.yappr/voices
+        mount(KokoroEngine(fake_kokoro_pipeline))
+        app.state.stt = None
         app.state.api_key = None  # a developer's configured key must not gate these tests
         yield test_client

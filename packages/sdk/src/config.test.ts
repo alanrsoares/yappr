@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
@@ -9,11 +9,7 @@ import {
   loadConfig,
   parseDotEnv,
   readDotEnv,
-  requiredPythonExtras,
-  resolveApiKey,
-  resolveServerUrl,
 } from "./config.js";
-import { DEFAULT_SERVER_URL } from "./speech.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "yappr-config-"));
 
@@ -43,14 +39,15 @@ describe("loadConfig", () => {
     });
   });
 
-  it("reads the server's api_key and host, blank as unset", async () => {
+  it("reads the server's api_key, host and port, blank as unset", async () => {
     const keyed = await loadConfig(
-      await write('api_key = "s3cret"\nhost = "0.0.0.0"\n'),
+      await write('api_key = "s3cret"\nhost = "0.0.0.0"\nport = 9000\n'),
     );
     expect(isOk(keyed) && keyed.value).toEqual({
       cli: {},
       apiKey: "s3cret",
       host: "0.0.0.0",
+      port: 9000,
     });
     const blank = await loadConfig(await write('api_key = " "\nhost = " "\n'));
     expect(isOk(blank) && blank.value).toEqual({ cli: {} });
@@ -65,15 +62,6 @@ describe("loadConfig", () => {
     const file = await write(toml);
     const r = await loadConfig(file);
     expect(isErr(r) && r.error.message).toStartWith(`Invalid ${file}:`);
-  });
-});
-
-describe("resolveApiKey", () => {
-  it("prefers YAPPR_API_KEY, treating blank as unset", () => {
-    const file = { cli: {}, apiKey: "from-file" };
-    expect(resolveApiKey("from-env", file)).toBe("from-env");
-    expect(resolveApiKey("  ", file)).toBe("from-file");
-    expect(resolveApiKey(undefined, { cli: {} })).toBeUndefined();
   });
 });
 
@@ -103,141 +91,17 @@ describe("parseDotEnv", () => {
     });
   });
 
-  it("readDotEnv returns {} for missing directory and reads existing .env", async () => {
-    expect(readDotEnv(path.join(dir, "missing-dir"))).toEqual({});
+  it("readDotEnv returns {} without a .env file and reads existing .env", async () => {
+    const read = (from: string) => {
+      const r = readDotEnv(from);
+      return isOk(r) && r.value;
+    };
+    expect(read(path.join(dir, "missing-dir"))).toEqual({});
+    const venv = await mkdtemp(path.join(dir, "venv-"));
+    await mkdir(path.join(venv, ".env"));
+    expect(read(venv)).toEqual({});
     const sub = await mkdtemp(path.join(dir, "dotenv-"));
     await Bun.write(path.join(sub, ".env"), "YAPPR_TTS_BACKEND=pocket\n");
-    expect(readDotEnv(sub)).toEqual({ YAPPR_TTS_BACKEND: "pocket" });
+    expect(read(sub)).toEqual({ YAPPR_TTS_BACKEND: "pocket" });
   });
-});
-
-describe("requiredPythonExtras", () => {
-  it.each([
-    ["defaults", {}, { cli: {} }, {}, []],
-    [
-      "ming + parakeet",
-      {},
-      { cli: {}, ttsBackend: "ming", sttBackend: "parakeet" },
-      {},
-      ["mlx", "parakeet"],
-    ],
-    [
-      "speaker labels from config",
-      {},
-      { cli: {}, sttDiarize: true },
-      {},
-      ["diarize"],
-    ],
-    [
-      "env turns speaker labels off",
-      { YAPPR_STT_DIARIZE: "0" },
-      { cli: {}, sttDiarize: true },
-      { YAPPR_STT_DIARIZE: "1" },
-      [],
-    ],
-    [
-      "dotenv turns speaker labels on",
-      {},
-      { cli: {} },
-      { YAPPR_STT_DIARIZE: "true" },
-      ["diarize"],
-    ],
-    [
-      "env overrides config",
-      { YAPPR_TTS_BACKEND: "kokoro" },
-      { cli: {}, ttsBackend: "qwen3" },
-      {},
-      [],
-    ],
-    [
-      "pocket from env",
-      { YAPPR_TTS_BACKEND: "POCKET" },
-      { cli: {} },
-      {},
-      ["pocket"],
-    ],
-    [
-      "dotenv overrides config",
-      {},
-      { cli: {}, ttsBackend: "kokoro" },
-      { YAPPR_TTS_BACKEND: "pocket" },
-      ["pocket"],
-    ],
-    [
-      "env overrides dotenv",
-      { YAPPR_TTS_BACKEND: "kokoro" },
-      { cli: {}, ttsBackend: "qwen3" },
-      { YAPPR_TTS_BACKEND: "pocket" },
-      [],
-    ],
-    [
-      "breeze without url needs mlx",
-      {},
-      { cli: {}, ttsBackend: "breeze" },
-      {},
-      ["mlx"],
-    ],
-    [
-      "breeze with url skips mlx",
-      {},
-      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
-      {},
-      [],
-    ],
-    [
-      "breeze with env url skips mlx",
-      { YAPPR_BREEZE_URL: "http://gpu:7860" },
-      { cli: {}, ttsBackend: "breeze" },
-      {},
-      [],
-    ],
-    [
-      "blank env breeze url overrides config and needs mlx",
-      { YAPPR_BREEZE_URL: "  " },
-      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
-      {},
-      ["mlx"],
-    ],
-    [
-      "blank dotenv breeze url overrides config and needs mlx",
-      {},
-      { cli: {}, ttsBackend: "breeze", breezeUrl: "http://127.0.0.1:7860" },
-      { YAPPR_BREEZE_URL: "" },
-      ["mlx"],
-    ],
-  ])("%s", (_, env, file, dotenv, expected) => {
-    expect(requiredPythonExtras(env, file, dotenv)).toEqual(expected);
-  });
-
-  it("picks mlx for qwen3 on Apple Silicon and qwen3 elsewhere", () => {
-    const cfg = { cli: {}, ttsBackend: "qwen3" };
-    expect(requiredPythonExtras({}, cfg, {}, "darwin", "arm64")).toEqual([
-      "mlx",
-    ]);
-    expect(requiredPythonExtras({}, cfg, {}, "linux", "x64")).toEqual([
-      "qwen3",
-    ]);
-  });
-});
-
-describe("resolveServerUrl", () => {
-  const config = { server: "http://gpu-box:8000" };
-
-  it.each([
-    ["env over config", "http://lan:9000", config, "http://lan:9000"],
-    ["config when env is unset", undefined, config, config.server],
-    ["config when env is blank", "  ", config, config.server],
-    ["the default with neither", undefined, {}, DEFAULT_SERVER_URL],
-  ])("picks %s", (_, env, cfg, expected) => {
-    const r = resolveServerUrl(env, cfg);
-    expect(isOk(r) && r.value).toBe(expected);
-  });
-
-  it.each([["mac-mini:8000"], ["ftp://box"], ["not a url"]])(
-    "rejects YAPPR_SERVER_URL=%s",
-    (env) => {
-      const r = resolveServerUrl(env, config);
-      expect(isErr(r) && r.error.kind).toBe("ServerUrlError");
-    },
-  );
 });

@@ -18,11 +18,11 @@ import { SpeakView } from "./components/speak-view.js";
 import { TakeList } from "./components/take-list.js";
 import { Button, Notice } from "./components/ui.js";
 import { VoicePicker } from "./components/voice-picker.js";
-import { fetchStudioMeta, saveVoice, studioClient } from "./lib/api.js";
+import { saveVoice, studioClient } from "./lib/api.js";
 import { mouthAt } from "./lib/audio.js";
 import { measureClip, wavName } from "./lib/clip.js";
+import { type EngineLink, openEngineLink } from "./lib/engine-link.js";
 import { engineProblem } from "./lib/engine-status.js";
-import { useStudioEvents } from "./lib/events.js";
 import { shortcutFor } from "./lib/shortcuts.js";
 import { studioContainer, type Take, type Track } from "./state/studio.js";
 
@@ -64,6 +64,7 @@ export const App: FC = () => {
     offline,
     locked,
     loading,
+    jobs,
     voicesError,
     takes,
     track,
@@ -97,78 +98,23 @@ export const App: FC = () => {
   const audioRef = useRef<HTMLAudioElement>(null);
   const cloneRef = useRef<CloneShortcuts | null>(null);
   const designRef = useRef(() => {});
-  // Bumped by every refresh and voice change; stale list results are dropped.
-  const voicesGenRef = useRef(0);
+  const linkRef = useRef<EngineLink | null>(null);
 
-  const refresh = useCallback(
-    async (selectId?: string) => {
-      if (selectId) actions.selectionRequested(selectId);
-      actions.refreshStarted();
-      const [meta, healthRes] = await Promise.all([
-        fetchStudioMeta(),
-        studioClient.health(),
-      ]);
-      if (!isErr(meta)) {
-        if (meta.value.serverUrl === null) {
-          actions.lockedOut();
-          return;
-        }
-        actions.serverUrlResolved(meta.value.serverUrl);
-      }
-      if (isErr(healthRes)) {
-        actions.healthReceived({ online: false, health: null });
-        actions.refreshSettled();
-        return;
-      }
-      actions.healthReceived({ online: true, health: healthRes.value });
-
-      const gen = ++voicesGenRef.current;
-      const list = await studioClient.listStudioVoices({
-        all: true,
-        metadata: true,
-      });
-      if (gen === voicesGenRef.current) {
-        if (isErr(list)) actions.voicesFailed(list.error.message);
-        else actions.voicesLoaded(list.value.voices);
-      }
-      actions.refreshSettled();
-    },
-    [actions],
-  );
+  const refresh = () => void linkRef.current?.refresh();
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    const link = openEngineLink(actions);
+    linkRef.current = link;
+    return () => link.close();
+  }, [actions]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  const jobRef = useRef(false);
-  const { activeJob, liveElapsedMs, lastJob } = useStudioEvents({
-    onServerUrl: (url) => actions.serverUrlResolved(url),
-    onHealth: (online, next) => {
-      // A busy engine can miss a health check; that is not an outage.
-      if (!online && jobRef.current) return;
-      actions.healthReceived({ online, health: next });
-      actions.refreshSettled();
-    },
-    onVoices: (list) => {
-      voicesGenRef.current++;
-      actions.voicesLoaded(list);
-    },
-    onVoicesError: (message) => {
-      voicesGenRef.current++;
-      actions.voicesFailed(message);
-    },
-  });
-  jobRef.current = activeJob !== null;
-
-  useEffect(() => {
-    if (activeJob || lastJob?.phase === "done") actions.jobObserved();
-  }, [actions, activeJob, lastJob]);
-
-  const isOffline = offline && !activeJob;
+  const job = jobs[0] ?? null;
+  // A busy engine can miss a health check; that is not an outage.
+  const isOffline = offline && !job;
   const problem = engineProblem({
     locked,
     offline: isOffline,
@@ -300,7 +246,7 @@ export const App: FC = () => {
       voiceId: res.value.voice_id,
       voiceName: name,
     });
-    void refresh(res.value.voice_id);
+    actions.selectionRequested(res.value.voice_id);
   };
 
   const removeTake = (take: Take) => {
@@ -389,10 +335,9 @@ export const App: FC = () => {
         <Header
           active={workspace}
           health={health}
-          job={activeJob}
-          jobMs={liveElapsedMs}
+          job={job}
           loading={loading}
-          onRefresh={() => void refresh()}
+          onRefresh={refresh}
           onShowShortcuts={() => setShowShortcuts(true)}
           onToggleTheme={() => {
             const next = theme === "dark" ? "light" : "dark";
@@ -407,14 +352,14 @@ export const App: FC = () => {
             <div className="mx-auto w-full max-w-[52rem] pt-6 empty:hidden">
               {problem ? (
                 <Notice detail={problem.detail} title={problem.title}>
-                  <Button onClick={() => void refresh()} type="button">
+                  <Button onClick={refresh} type="button">
                     Try again
                   </Button>
                 </Notice>
               ) : (
                 voicesError && (
                   <Notice detail={voicesError} title="The voices did not load">
-                    <Button onClick={() => void refresh()} type="button">
+                    <Button onClick={refresh} type="button">
                       Try again
                     </Button>
                   </Notice>
@@ -451,7 +396,7 @@ export const App: FC = () => {
                     offline={isOffline}
                     onPlay={play}
                     onRecording={setRecording}
-                    onVoiceSaved={(voiceId) => void refresh(voiceId)}
+                    onVoiceSaved={(id) => actions.selectionRequested(id)}
                     shortcutsRef={cloneRef}
                     sttReady={health?.stt === "ready"}
                   />
@@ -560,10 +505,7 @@ export const App: FC = () => {
           available={ready && !voicesError}
           loading={loading}
           onClose={() => setPickingVoice(false)}
-          onDeleted={(id) => {
-            voicesGenRef.current++;
-            actions.voiceDeleted(id);
-          }}
+          onDeleted={(id) => actions.voiceDeleted(id)}
           onPlay={play}
           onSelect={(id) => actions.voiceSelected(id)}
           selectedId={selectedVoiceId}

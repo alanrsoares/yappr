@@ -29,13 +29,13 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 
 ## 3. Repository layout
 
-| Path                | Role                                                                                                                                                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/cli/src/`     | CLI entry (`index.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, Audiobook (`book.ts`, `epub.ts`), `services/yappr/chat` (Chat provider, chat turn).                                   |
-| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), CLI config (`config.ts`).                                                                                              |
-| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                                                                                                   |
-| `python/`           | FastAPI server, Speech module, Narration policy (`narration.py`), Codec, engine ports/adapters (Kokoro, Qwen3, Pocket, Ming, Breeze, Whisper, Parakeet), ElevenLabs-compatible routes, CPU `Dockerfile`, pytest suite. |
-| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                                                                                         |
+| Path                | Role                                                                                                                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/cli/src/`     | CLI entry (`index.ts`), `serve` (`serve.ts`), Local Breeze (`breeze.ts`), Local audio (`local-audio.ts`), Voice session (`voice.ts`), `scribe.ts`, Audiobook (`book.ts`, `epub.ts`), `services/yappr/chat` (Chat provider, chat turn). |
+| `packages/sdk/src/` | Speech client (`speech.ts`, `schemas.ts`), MCP tools (`mcp.ts`), MCP path cascade (`paths.ts`), Server settings (`server-settings.ts`), `config.toml` (`config.ts`).                                                                   |
+| `packages/lib/src/` | Shared utilities (`result.ts`, `narration-text.ts`).                                                                                                                                                                                   |
+| `python/`           | FastAPI server, Speech module, Narration policy (`narration.py`), Codec, engine ports/adapters (Kokoro, Qwen3, Pocket, Ming, Breeze, Whisper, Parakeet), ElevenLabs-compatible routes, CPU `Dockerfile`, pytest suite.                 |
+| `openapi.json`      | Exported schema; source of truth is the Python OpenAPI export.                                                                                                                                                                         |
 
 **Imports in TS**:
 
@@ -67,7 +67,7 @@ bun run openapi:export   # Regenerate TS types from Python OpenAPI
 bun run config:schema    # Regenerate config.schema.json (config.toml autocomplete)
 ```
 
-CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` reads piped stdin when no text is given; `chat` appends it to the prompt. `yappr serve` runs the server in the foreground; `cd apps/cli && bun link` puts `yappr` on PATH (without it, use `bun run <command>` from the root). Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; loaded by `packages/sdk/src/config.ts` and `python/config.py`).
+CLI flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>`. `speak` reads piped stdin when no text is given; `chat` appends it to the prompt. `yappr serve` runs the server in the foreground; `cd apps/cli && bun link` puts `yappr` on PATH (without it, use `bun run <command>` from the root). Env: `YAPPR_SERVER_URL`, `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`. Defaults: `~/.config/yappr/config.toml` (server keys top-level, CLI defaults in `[cli]`; read through `packages/sdk/src/server-settings.ts` and `python/config.py`).
 
 ## 5. Conventions
 

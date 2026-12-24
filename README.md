@@ -79,7 +79,7 @@ yappr service install     # (re)start the LaunchAgent
 yappr service uninstall   # stop it and remove the agent
 ```
 
-The LaunchAgent does not inherit your shell env: put server settings (`api_key`, `host`, backends) in `~/.config/yappr/config.toml` or the repo's `.env`. The CLI reads `.env` from the current folder only, so for a server key kept in the repo's `.env`, run `yappr` from the repo, export `YAPPR_API_KEY`, or set `api_key` in `config.toml`.
+The LaunchAgent does not inherit your shell env: put server settings (`api_key`, `host`, backends) in `~/.config/yappr/config.toml` or the repo's `.env`. The CLI and Studio read the same two files, from any folder, so they find the server's key and port without more setup.
 
 ## Usage
 
@@ -124,7 +124,7 @@ yappr devices                    # list mic ids for --device
 
 Piped stdin works too: `speak` reads it when no text is given, and `chat` adds it after the prompt: `git diff | yappr chat "review this" | yappr speak`.
 
-Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `YAPPR_API_KEY` (the server's key, else top-level `api_key` in `config.toml`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
+Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default: the server's `port` on localhost, 8000), `YAPPR_API_KEY` (the server's key, else the repo's `.env`, else top-level `api_key` in `config.toml`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
 ### 5. Yappr Studio
 

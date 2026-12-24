@@ -15,3 +15,7 @@ export const green = paint("green");
 export const yellow = paint("yellow");
 export const red = paint("red");
 export const cyan = paint("cyan");
+
+/** One line that names the step a command is at. */
+export const step = (name: string, detail: string) =>
+  console.log(`\n${cyan("›")} ${bold(name)} ${dim(detail)}`);

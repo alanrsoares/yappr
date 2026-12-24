@@ -98,9 +98,14 @@ export function createSpeechClient(
       }, toSpeechError),
 
     /** Voice ids the active engine accepts, plus its default voice. */
-    listVoices: (): ResultAsync<VoicesResponse, SpeechError> =>
+    listVoices: (options?: {
+      signal?: AbortSignal;
+    }): ResultAsync<VoicesResponse, SpeechError> =>
       tryAsync(async () => {
-        const res = await ok(await send("/voices"), "List voices");
+        const res = await ok(
+          await send("/voices", { signal: options?.signal }),
+          "List voices",
+        );
         return VoicesResponseSchema.parse(await res.json());
       }, toSpeechError),
 
@@ -149,6 +154,7 @@ export function createSpeechClient(
     listStudioVoices: (options?: {
       all?: boolean;
       metadata?: boolean;
+      signal?: AbortSignal;
     }): ResultAsync<ElevenLabsVoicesResponse, SpeechError> =>
       tryAsync(async () => {
         const params = new URLSearchParams();
@@ -156,7 +162,7 @@ export function createSpeechClient(
         if (options?.metadata) params.set("metadata", "1");
         const query = params.size ? `?${params}` : "";
         const res = await ok(
-          await send(`/v1/voices${query}`),
+          await send(`/v1/voices${query}`, { signal: options?.signal }),
           "List studio voices",
         );
         return ElevenLabsVoicesResponseSchema.parse(await res.json());

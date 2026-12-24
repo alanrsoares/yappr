@@ -58,32 +58,14 @@ describe("launchAgent", () => {
 });
 
 describe("validateServiceAuth", () => {
-  it("allows loopback hosts without an api_key", () => {
-    expect(validateServiceAuth({ cli: {} }, {})).toBeUndefined();
+  it("needs an api_key only for a host off this machine", () => {
+    expect(validateServiceAuth({ host: "::1" })).toBeUndefined();
     expect(
-      validateServiceAuth({ cli: {}, host: "127.0.0.1" }, {}),
+      validateServiceAuth({ host: "0.0.0.0", apiKey: "s3cret" }),
     ).toBeUndefined();
-    expect(
-      validateServiceAuth({ cli: {}, host: "0.0.0.0" }, { YAPPR_HOST: "::1" }),
-    ).toBeUndefined();
-  });
-
-  it("blocks non-loopback host when neither config.toml nor .env sets api_key", () => {
-    const err = validateServiceAuth({ cli: {}, host: "0.0.0.0" }, {});
-    expect(err).toContain('host "0.0.0.0"');
-    expect(err).toContain("api_key");
-  });
-
-  it("allows non-loopback host when api_key is in config.toml or .env", () => {
-    expect(
-      validateServiceAuth({ cli: {}, host: "0.0.0.0", apiKey: "s3cret" }, {}),
-    ).toBeUndefined();
-    expect(
-      validateServiceAuth(
-        { cli: {}, host: "0.0.0.0" },
-        { YAPPR_API_KEY: "s3cret" },
-      ),
-    ).toBeUndefined();
+    const refused = validateServiceAuth({ host: "0.0.0.0" });
+    expect(refused).toContain('host "0.0.0.0"');
+    expect(refused).toContain("api_key");
   });
 });
 

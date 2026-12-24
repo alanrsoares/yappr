@@ -1,5 +1,15 @@
-import { defineContainer } from "@re-reduced/react";
+import {
+  type Actions,
+  type ContainerDef,
+  defineContainer,
+} from "@re-reduced/react";
 import type { ElevenLabsVoice, HealthResponse } from "@yappr/sdk/speech";
+import type {
+  StudioConnectedEvent,
+  StudioHealthEvent,
+  StudioJobEvent,
+  StudioVoicesEvent,
+} from "../lib/event-types.js";
 
 /** One render, kept until the user removes it. */
 export interface Take {
@@ -32,13 +42,21 @@ export interface Track {
   ephemeral?: boolean;
 }
 
-/** App-wide Studio state: server link, voices, takes and player. */
+/** A request that the engine works on now. */
+export interface ActiveStudioJob extends StudioJobEvent {
+  /** When it started, by this page's clock. */
+  startedClientAt: number;
+}
+
+/** App-wide Studio state: engine, voices, takes and player. */
 type StudioState = {
   serverUrl: string;
   health: HealthResponse | null;
   offline: boolean;
   locked: boolean;
   loading: boolean;
+  /** Oldest first. */
+  jobs: ActiveStudioJob[];
   voices: ElevenLabsVoice[];
   voicesError: string | null;
   selectedVoiceId: string | null;
@@ -58,6 +76,7 @@ const initialState: StudioState = {
   offline: false,
   locked: false,
   loading: true,
+  jobs: [],
   voices: [],
   voicesError: null,
   selectedVoiceId: null,
@@ -70,45 +89,73 @@ const initialState: StudioState = {
   duration: 0,
 };
 
-// Keep the current selection while it still exists; else fall back to the first voice.
-const keepSelection = (curr: string | null, voices: ElevenLabsVoice[]) =>
-  curr && voices.some((v) => v.voice_id === curr)
-    ? curr
-    : (voices[0]?.voice_id ?? null);
+/** The first of these voices that the list has, else its first voice. */
+const pickVoice = (
+  voices: readonly ElevenLabsVoice[],
+  wanted: readonly (string | null | undefined)[],
+) =>
+  wanted.find((id) => id && voices.some((v) => v.voice_id === id)) ??
+  voices[0]?.voice_id ??
+  null;
 
 export const studioContainer = defineContainer("studio", {
   state: initialState,
   actions: (on) => ({
-    serverUrlResolved: on<string>((_, serverUrl) => ({
+    connected: on<StudioConnectedEvent>((s, { serverUrl, activeJobIds }) => ({
       serverUrl,
       locked: false,
+      jobs: s.jobs.filter((job) => activeJobIds.includes(job.id)),
     })),
     lockedOut: on(() => ({ locked: true, loading: false })),
     refreshStarted: on(() => ({ loading: true })),
     refreshSettled: on(() => ({ loading: false })),
-    healthReceived: on<{ online: boolean; health: HealthResponse | null }>(
-      (_, { online, health }) => ({ offline: !online, health }),
-    ),
-    jobObserved: on(() => ({ offline: false })),
-    selectionRequested: on<string>((_, pendingSelectId) => ({
-      pendingSelectId,
+    healthReceived: on<StudioHealthEvent>((s, { online, health }) => ({
+      offline: !online,
+      health,
+      // The voices follow only when the engine answers.
+      loading: online && s.loading,
     })),
-    voicesLoaded: on<ElevenLabsVoice[]>((s, voices) => {
-      const pending = s.pendingSelectId;
-      return pending && voices.some((v) => v.voice_id === pending)
-        ? {
-            voices,
-            voicesError: null,
-            selectedVoiceId: pending,
-            pendingSelectId: null,
-          }
-        : {
-            voices,
-            voicesError: null,
-            selectedVoiceId: keepSelection(s.selectedVoiceId, voices),
-          };
+    jobReceived: on<ActiveStudioJob>((s, job) => {
+      if (job.phase === "done" || job.phase === "error") {
+        return {
+          jobs: s.jobs.filter(({ id }) => id !== job.id),
+          offline: s.offline && job.phase === "error",
+        };
+      }
+      const known = s.jobs.find(({ id }) => id === job.id);
+      if (!known) return { jobs: [...s.jobs, job] };
+      const { startedClientAt } = known;
+      return {
+        jobs: s.jobs.map((j) =>
+          j === known ? { ...job, startedClientAt } : j,
+        ),
+      };
     }),
-    voicesFailed: on<string>((_, voicesError) => ({ voicesError })),
+    // Its list can arrive before or after this request.
+    selectionRequested: on<string>((s, id) =>
+      s.voices.some((v) => v.voice_id === id)
+        ? { selectedVoiceId: id, pendingSelectId: null }
+        : { pendingSelectId: id },
+    ),
+    voicesLoaded: on<StudioVoicesEvent>((s, { voices, defaultId }) => {
+      const selectedVoiceId = pickVoice(voices, [
+        s.pendingSelectId,
+        s.selectedVoiceId,
+        defaultId,
+      ]);
+      return {
+        voices,
+        voicesError: null,
+        loading: false,
+        selectedVoiceId,
+        pendingSelectId:
+          selectedVoiceId === s.pendingSelectId ? null : s.pendingSelectId,
+      };
+    }),
+    voicesFailed: on<string>((_, voicesError) => ({
+      voicesError,
+      loading: false,
+    })),
     voiceSelected: on<string | null>((_, selectedVoiceId) => ({
       selectedVoiceId,
       pendingSelectId: null,
@@ -152,3 +199,13 @@ export const studioContainer = defineContainer("studio", {
     durationLoaded: on<number>((_, duration) => ({ duration })),
   }),
 });
+
+export type StudioActions =
+  typeof studioContainer extends ContainerDef<
+    infer _S,
+    infer R,
+    infer _D,
+    infer _I
+  >
+    ? Actions<R>
+    : never;

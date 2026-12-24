@@ -6,7 +6,9 @@ real route → speech → adapter → codec path.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import gc
 import io
 import json
 from typing import TYPE_CHECKING, Any
@@ -19,17 +21,18 @@ from adapters.kokoro_engine import KokoroEngine
 from ports import Transcription
 from result import Err, Ok
 from server import app
-from tests.conftest import FakeKokoroPipeline, RaisingPipeline
+from tests.conftest import FakeKokoroPipeline, RaisingPipeline, mount
 from tests.test_speech import FakeEngine
 from voices import VoiceStore
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator
     from pathlib import Path
 
     from fastapi.testclient import TestClient
 
     from result import Result
+    from speech import Speech
     from tests.conftest import FloatArray
 
 _FAKE_SAMPLES_24K = 2 * 1_200  # two 50 ms chunks at 24 kHz (see conftest)
@@ -106,7 +109,7 @@ def test_voice_id_and_speed_reach_engine_and_unknown_fields_ignored(
     client: TestClient,
 ) -> None:
     pipeline = RecordingPipeline()
-    app.state.tts = KokoroEngine(pipeline)
+    mount(KokoroEngine(pipeline))
     response = _tts(
         client,
         "/v1/text-to-speech/am_onyx?output_format=pcm_24000",
@@ -119,14 +122,14 @@ def test_voice_id_and_speed_reach_engine_and_unknown_fields_ignored(
 
 def test_engine_failure_is_500_without_leaking(client: TestClient) -> None:
     """Same contract as /synthesize: an engine failure is a bare 500."""
-    app.state.tts = KokoroEngine(RaisingPipeline())
+    mount(KokoroEngine(RaisingPipeline()))
     response = _tts(client, "/v1/text-to-speech/nope?output_format=pcm_24000")
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
 
 
 def test_503_when_engine_unloaded(client: TestClient) -> None:
-    app.state.tts = None
+    app.state.speech = None
     response = _tts(client, "/v1/text-to-speech/af_sky?output_format=pcm_24000")
     assert response.status_code == 503
 
@@ -180,148 +183,77 @@ def test_stream_unsupported_format_is_422(client: TestClient) -> None:
 
 
 def test_stream_failure_before_audio_is_500(client: TestClient) -> None:
-    app.state.tts = KokoroEngine(RaisingPipeline())
+    mount(KokoroEngine(RaisingPipeline()))
     response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
 
 
 def test_stream_failure_part_way_ends_stream_early(client: TestClient) -> None:
-    app.state.tts = KokoroEngine(FailsAfterFirstPipeline())
+    mount(KokoroEngine(FailsAfterFirstPipeline()))
     response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
     assert response.status_code == 200
     assert len(response.content) == 1_200 * 2
 
 
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("pieces_heard", [0, 1])
+def test_a_client_that_leaves_a_stream_gives_up_its_turn(pieces_heard: int) -> None:
+    """Straight ASGI: TestClient always reads a response to its end."""
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "path": _STREAM,
+        "raw_path": _STREAM.encode(),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "state": {},
+    }
+
+    async def leave() -> None:
+        gone = asyncio.Event()
+        heard = 0
+        asked = False
+        if not pieces_heard:
+            gone.set()
+
+        async def receive() -> dict[str, Any]:
+            nonlocal asked
+            if not asked:
+                asked = True
+                return {"type": "http.request", "body": b'{"text": "hi"}'}
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Any) -> None:
+            nonlocal heard
+            heard += bool(message.get("body"))
+            if heard == pieces_heard:
+                gone.set()
+            await asyncio.sleep(0)  # as a socket does: the disconnect gets noticed
+
+        await app(scope, receive, send)
+        speech: Speech = app.state.speech
+        rendered = await asyncio.wait_for(speech.synthesize("next"), timeout=2)
+        assert isinstance(rendered, Ok)
+
+    gc.disable()  # the collector would close the dropped stream, some day
+    try:
+        asyncio.run(leave())
+    finally:
+        gc.enable()
+
+
 def test_stream_503_when_engine_unloaded(client: TestClient) -> None:
-    app.state.tts = None
+    app.state.speech = None
     assert _tts(client, f"{_STREAM}?output_format=pcm_24000").status_code == 503
-
-
-def test_streams_run_one_at_a_time() -> None:
-    """A second stream waits until the first one has sent its last piece."""
-    import asyncio
-
-    from result import Ok
-    from server import _serialized_stream
-
-    events: list[str] = []
-
-    def pieces(name: str) -> Iterator[bytes]:
-        for i in range(2):
-            events.append(f"{name}{i}")
-            yield b"x"
-
-    async def consume(name: str) -> None:
-        async for _ in _serialized_stream(lambda: Ok(pieces(name))):
-            await asyncio.sleep(0)  # give the other stream a chance to interleave
-
-    async def both() -> None:
-        await asyncio.gather(consume("a"), consume("b"))
-
-    asyncio.run(both())
-    assert events == ["a0", "a1", "b0", "b1"]
-
-
-def test_nonstream_route_waits_for_suspended_stream_without_deadlock() -> None:
-    """A non-stream route awaiting _TTS_LOCK yields to a suspended stream holding a sync lock."""
-    import asyncio
-    import threading
-    from types import SimpleNamespace
-
-    import numpy as np
-
-    import server
-    import speech
-    from adapters.breeze_engine import BreezeTtsEngine, _HttpBreeze
-    from codec import OutputFormat
-
-    pcm = np.array([16384, -16384], dtype="<i2").tobytes()
-
-    class _Resp:
-        status_code = 200
-        headers = {"X-Sample-Rate": "24000"}  # noqa: RUF012
-
-        def __enter__(self) -> _Resp:
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-        def raise_for_status(self) -> None:
-            return None
-
-        def iter_content(self, chunk_size: int = 4096) -> Iterator[bytes]:  # noqa: ARG002
-            yield pcm
-            yield pcm
-
-    class _Session:
-        def post(self, _url: str, **_kwargs: object) -> _Resp:
-            return _Resp()
-
-    engine = BreezeTtsEngine(_HttpBreeze("http://gpu:7860", _Session()), {"narrator": "calm"})
-    fake_request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(tts=engine, narration=None, voices=None))
-    )
-    stream_primed = asyncio.Event()
-
-    async def run_stream() -> int:
-        stream = server._serialized_stream(
-            lambda: speech.synthesize_stream(
-                engine, "streaming", voice="narrator", fmt=OutputFormat("pcm", 24_000)
-            )
-        )
-        await anext(stream)  # primes generator; _HttpBreeze._lock is now held
-        stream_primed.set()
-        chunks = 0
-        async for chunk in stream:
-            if chunk:
-                chunks += 1
-            await asyncio.sleep(0)  # simulate write backpressure between chunks
-        return chunks
-
-    async def run_nonstream() -> int:
-        await stream_primed.wait()
-        resp = await server.synthesize(
-            fake_request,  # type: ignore[arg-type]
-            server.SynthesizeRequest(text="nonstream", voice="narrator"),
-        )
-        return resp.status_code
-
-    async def both() -> tuple[int, int]:
-        return await asyncio.wait_for(
-            asyncio.gather(run_stream(), run_nonstream()),
-            timeout=2.0,
-        )
-
-    assert isinstance(engine._runtime, _HttpBreeze)
-    assert isinstance(engine._runtime._lock, type(threading.Lock()))
-    chunks, status = asyncio.run(both())
-    assert chunks >= 1
-    assert status == 200
-
-
-def test_stream_encoder_failure_raises_before_response_starts() -> None:
-    """The first piece (and the encoder it opens) is pulled before the readiness sentinel."""
-    import asyncio
-
-    from result import Ok
-    from server import _serialized_stream
-
-    def pieces() -> Iterator[bytes]:
-        raise RuntimeError("no MP3 support")
-        yield b""
-
-    async def first() -> bytes:
-        return await anext(_serialized_stream(lambda: Ok(pieces())))
-
-    with pytest.raises(RuntimeError, match="no MP3 support"):
-        asyncio.run(first())
 
 
 def test_dialogue_returns_one_clip_with_turns_in_order(client: TestClient) -> None:
     pipeline = RecordingPipeline()
-    app.state.tts = KokoroEngine(pipeline)
+    mount(KokoroEngine(pipeline))
     response = client.post(
         "/v1/text-to-dialogue?output_format=pcm_24000",
         json={
@@ -348,7 +280,7 @@ def test_dialogue_rejects_empty_input(client: TestClient, body: dict[str, Any]) 
 
 
 def test_dialogue_turn_failure_is_500(client: TestClient) -> None:
-    app.state.tts = KokoroEngine(RaisingPipeline())
+    mount(KokoroEngine(RaisingPipeline()))
     response = client.post(
         "/v1/text-to-dialogue", json={"inputs": [{"text": "hi", "voice_id": "a"}]}
     )
@@ -425,7 +357,7 @@ def _add_voice(client: TestClient, sample: bytes) -> Any:
 def cloning(client: TestClient) -> FakeEngine:
     _ = client  # mount after the client fixture sets its own engines
     engine = FakeEngine(speed=False, cloning=True)
-    app.state.tts = engine
+    mount(engine)
     app.state.stt = FakeStt(Ok(Transcription(text=" Hello, I am Ada. ", language="en")))
     return engine
 
@@ -433,6 +365,7 @@ def cloning(client: TestClient) -> FakeEngine:
 @pytest.mark.parametrize(
     ("path", "body"),
     [
+        ("/synthesize", {"text": "hi", "voice": "{id}"}),
         ("/v1/text-to-speech/{id}", {"text": "hi"}),
         ("/v1/text-to-speech/{id}/stream", {"text": "hi"}),
         ("/v1/text-to-speech/{id}/with-timestamps", {"text": "hi"}),
@@ -510,7 +443,7 @@ def test_voices_all_query_includes_saved_voices_on_non_cloning_engine(
 ) -> None:
     _ = cloning
     voice_id = _add_voice(client, _wav()).json()["voice_id"]
-    app.state.tts = FakeEngine(speed=True, cloning=False)
+    mount(FakeEngine(speed=True, cloning=False))
     default_ids = [v["voice_id"] for v in client.get("/v1/voices").json()["voices"]]
     all_ids = [v["voice_id"] for v in client.get("/v1/voices?all=1").json()["voices"]]
     assert voice_id not in default_ids
@@ -526,6 +459,14 @@ def test_strict_tts_404s_unknown_voice_but_serves_known(
     assert _tts(client, "/v1/text-to-speech/nope").status_code == 200
     assert _tts(client, "/v1/text-to-speech/a?strict=1").status_code == 200
     assert _tts(client, f"/v1/text-to-speech/{voice_id}?strict=1").status_code == 200
+    assert _tts(client, "/v1/text-to-speech/A?strict=1").status_code == 200  # ids ignore case
+    # The voice is saved, but this engine would speak in another one.
+    mount(FakeEngine(speed=False, cloning=False))
+    refused = _tts(client, f"/v1/text-to-speech/{voice_id}?strict=1")
+    assert (refused.status_code, refused.json()) == (
+        404,
+        {"detail": "fake can't speak saved voices."},
+    )
 
 
 def test_voice_sample_serves_saved_wav_and_404s_unknown(
@@ -604,7 +545,7 @@ def test_with_timestamps_returns_audio_and_even_character_timings(client: TestCl
 
 
 def test_with_timestamps_failure_is_500(client: TestClient) -> None:
-    app.state.tts = KokoroEngine(RaisingPipeline())
+    mount(KokoroEngine(RaisingPipeline()))
     response = _tts(client, "/v1/text-to-speech/af_sky/with-timestamps")
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}

@@ -9,8 +9,8 @@ import {
   WaveformIcon,
 } from "@phosphor-icons/react";
 import type { HealthResponse } from "@yappr/sdk/speech";
-import type { FC } from "react";
-import type { ActiveStudioJob } from "../lib/events.js";
+import { type FC, useEffect, useState } from "react";
+import type { ActiveStudioJob } from "../state/studio.js";
 import { Button, Mono } from "./ui.js";
 import { YapprFace } from "./yappr-face.js";
 
@@ -65,13 +65,26 @@ export const Sidebar: FC<SidebarProps> = ({ active, recording, onSelect }) => (
   </aside>
 );
 
+/** Seconds since `since`, in tenths. */
+const Stopwatch: FC<{ since: number }> = ({ since }) => {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <Mono className="text-ink">
+      {(Math.max(0, now - since) / 1000).toFixed(1)} s
+    </Mono>
+  );
+};
+
 interface HeaderProps {
   active: Workspace;
   health: HealthResponse | null;
   ready: boolean;
   loading: boolean;
   job: ActiveStudioJob | null;
-  jobMs: number;
   theme: Theme;
   onToggleTheme: () => void;
   onRefresh: () => void;
@@ -84,7 +97,6 @@ export const Header: FC<HeaderProps> = ({
   ready,
   loading,
   job,
-  jobMs,
   theme,
   onToggleTheme,
   onRefresh,
@@ -103,7 +115,7 @@ export const Header: FC<HeaderProps> = ({
             <span className="hidden max-w-72 truncate md:block">
               {job.label}
             </span>
-            <Mono className="text-ink">{(jobMs / 1000).toFixed(1)} s</Mono>
+            <Stopwatch since={job.startedClientAt} />
           </>
         ) : (
           <>

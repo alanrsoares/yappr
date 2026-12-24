@@ -1,9 +1,14 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import * as p from "@clack/prompts";
 import { isErr } from "@onrails/result";
 import { configFilePath, loadConfig } from "@yappr/sdk/config";
-import { dim } from "./paint.js";
+import {
+  type BreezeAddress,
+  type LocalBreeze,
+  localBreeze,
+  localBreezeAddress,
+} from "./breeze.js";
 
 export type TtsBackend = "kokoro" | "qwen3" | "breeze" | "pocket" | "ming";
 export type SttBackend = "whisper" | "parakeet";
@@ -151,38 +156,6 @@ export function sttOptions(info: PlatformInfo): SelectOption<SttBackend>[] {
         : "25 European languages via onnx-asr CPU (WAV/FLAC/OGG)",
     },
   ];
-}
-
-export function isLocalhostUrl(url: string): boolean {
-  try {
-    const { hostname } = new URL(url);
-    return (
-      hostname === "127.0.0.1" ||
-      hostname === "localhost" ||
-      hostname === "::1" ||
-      hostname === "[::1]"
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function parseLocalHttpEndpoint(
-  url: string,
-): { url: string; host: string; port: string } | null {
-  if (!isLocalhostUrl(url)) return null;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:") return null;
-    const host = parsed.hostname.replace(/^\[|\]$/g, "");
-    return {
-      url,
-      host,
-      port: parsed.port || "80",
-    };
-  } catch {
-    return null;
-  }
 }
 
 const tomlString = (value: string): string => JSON.stringify(value);
@@ -399,75 +372,12 @@ export function selectionToTomlUpdates(
   };
 }
 
-const BREEZE_INSTALLED_MARKER = ".yappr-installed";
-
-export const breezeVenvPython = (targetDir: string) =>
-  path.join(targetDir, ".venv", "bin", "python");
-
-const breezeInstalledMarker = (targetDir: string) =>
-  path.join(targetDir, ".venv", BREEZE_INSTALLED_MARKER);
-
-/** True only when the Breeze venv exists and dependency installation completed. */
-export const isLocalBreezeInstalled = (targetDir: string) =>
-  existsSync(breezeVenvPython(targetDir)) &&
-  existsSync(breezeInstalledMarker(targetDir));
-
-/** Clone and install the upstream `breezeblue-ai/breeze-tts` PyTorch server into `targetDir`. */
-function setupLocalBreezeServer(targetDir: string): boolean {
-  const venvPython = breezeVenvPython(targetDir);
-  if (isLocalBreezeInstalled(targetDir)) {
-    p.log.info(`Breeze server already installed at ${dim(targetDir)}`);
-    return true;
-  }
-  mkdirSync(path.dirname(targetDir), { recursive: true });
-  if (!existsSync(targetDir)) {
-    p.log.step(`Cloning breezeblue-ai/breeze-tts → ${targetDir}`);
-    const clone = Bun.spawnSync(
-      [
-        "git",
-        "clone",
-        "https://github.com/breezeblue-ai/breeze-tts.git",
-        targetDir,
-      ],
-      { stdout: "inherit", stderr: "inherit" },
-    );
-    if (clone.exitCode !== 0) {
-      p.log.error("Failed to clone breezeblue-ai/breeze-tts.");
-      return false;
-    }
-  }
-  p.log.step(`Creating uv venv and installing Breeze dependencies`);
-  const venv = Bun.spawnSync(["uv", "venv", "--python", "3.12"], {
-    cwd: targetDir,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (venv.exitCode !== 0) {
-    p.log.error("Failed to create Breeze venv.");
-    return false;
-  }
-  const install = Bun.spawnSync(
-    ["uv", "pip", "install", "--python", venvPython, "-r", "requirements.txt"],
-    {
-      cwd: targetDir,
-      stdout: "inherit",
-      stderr: "inherit",
-    },
-  );
-  if (install.exitCode !== 0) {
-    p.log.error("Failed to install Breeze dependencies.");
-    return false;
-  }
-  writeFileSync(breezeInstalledMarker(targetDir), "");
-  return true;
-}
-
 /**
  * Interactive wizard to choose TTS and STT backends and persist them to
  * `~/.config/yappr/config.toml`. Returns `true` if saved, `false` if cancelled.
  */
 export async function runBackendWizard(
-  breezeDir: string,
+  breeze: LocalBreeze = localBreeze(),
   info: PlatformInfo = detectPlatform(),
   cfgPath: string = configFilePath(),
 ): Promise<boolean> {
@@ -487,7 +397,6 @@ export async function runBackendWizard(
   let qwen3Model: string | undefined;
   let breezeModel: string | undefined;
   let breezeUrl: string | null | undefined;
-  let installedLocalBreeze = false;
 
   if (ttsChoice === "qwen3") {
     const model = await p.select<string>({
@@ -576,21 +485,16 @@ export async function runBackendWizard(
       }
       breezeUrl = urlInput.trim();
 
-      if (
-        parseLocalHttpEndpoint(breezeUrl) !== null &&
-        !isLocalBreezeInstalled(breezeDir)
-      ) {
+      if (localBreezeAddress(breezeUrl) !== null && !breeze.isInstalled()) {
         const installLocal = await p.confirm({
-          message: `Clone and set up breezeblue-ai/breeze-tts in ${breezeDir}?`,
+          message: `Clone and set up breezeblue-ai/breeze-tts in ${breeze.dir}?`,
           initialValue: true,
         });
         if (p.isCancel(installLocal)) {
           p.cancel("Cancelled.");
           return false;
         }
-        if (installLocal) {
-          installedLocalBreeze = setupLocalBreezeServer(breezeDir);
-        }
+        if (installLocal) breeze.install();
       }
     }
   }
@@ -701,17 +605,24 @@ export async function runBackendWizard(
   await Bun.write(cfgPath, updated);
   p.log.success(`Saved backend settings to ${cfgPath}`);
 
-  const localBreeze =
-    ttsChoice === "breeze" && breezeUrl
-      ? parseLocalHttpEndpoint(breezeUrl)
-      : null;
-  if (localBreeze) {
-    const startCmd = `cd ${breezeDir} && .venv/bin/python -m breeze_infer.api BreezeBlue/breeze-tts-2 --host ${localBreeze.host} --port ${localBreeze.port} --fast-text-encoder --fast-backbone-decode --fast-depth-decoder --fast-codec`;
-    p.note(
-      `Start the Breeze server before \`yappr serve\`:\n\n${startCmd}`,
-      installedLocalBreeze ? "Breeze server ready" : "Breeze server",
-    );
-  }
+  const at =
+    ttsChoice === "breeze" && breezeUrl ? localBreezeAddress(breezeUrl) : null;
+  if (at) p.note(breezeNote(breeze, at, info.platform), "Breeze server");
 
   return true;
+}
+
+/** Who starts the Breeze server at `at`. */
+export function breezeNote(
+  breeze: Pick<LocalBreeze, "dir" | "isInstalled" | "command">,
+  at: BreezeAddress,
+  platform: NodeJS.Platform,
+): string {
+  if (!breeze.isInstalled()) {
+    return `Start your Breeze server at ${at.url} before \`yappr serve\`.`;
+  }
+  // The LaunchAgent runs the Python server alone; the systemd unit runs `yappr serve`.
+  return platform === "darwin"
+    ? `\`yappr serve\` starts it for you. The background service does not; for that, run:\n\ncd ${breeze.dir} && ${breeze.command(at).join(" ")}`
+    : "`yappr serve` and the background service start it for you.";
 }

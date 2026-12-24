@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  extractStringFlags,
-  positionalText,
-  shouldOpenMenu,
-  waitUntilHealthy,
-} from "./index.js";
+import { extractStringFlags, positionalText, shouldOpenMenu } from "./index.js";
 
 describe("extractStringFlags", () => {
   it("preserves numeric-looking string operands and leading zeros", () => {
@@ -76,42 +71,5 @@ describe("shouldOpenMenu", () => {
     ["CI=0", [], { CI: "0" }, true, true, true],
   ])("%s → %s", (_, args, env, stdinTty, stdoutTty, expected) => {
     expect(shouldOpenMenu(args, env, stdinTty, stdoutTty)).toBe(expected);
-  });
-});
-
-describe("waitUntilHealthy", () => {
-  it("enforces the total deadline across slow health checks and caps sleep", async () => {
-    let clock = 0;
-    const sleeps: number[] = [];
-    let attempts = 0;
-    const ok = await waitUntilHealthy(
-      async () => {
-        attempts++;
-        clock += 400;
-        return false;
-      },
-      1000,
-      500,
-      async (ms) => {
-        sleeps.push(ms);
-        clock += ms;
-      },
-      () => clock,
-    );
-    expect(ok).toBe(false);
-    expect(attempts).toBe(2);
-    expect(sleeps).toEqual([500]);
-  });
-
-  it("returns true as soon as health succeeds", async () => {
-    let calls = 0;
-    const ok = await waitUntilHealthy(
-      async () => ++calls >= 2,
-      5000,
-      10,
-      async () => {},
-    );
-    expect(ok).toBe(true);
-    expect(calls).toBe(2);
   });
 });
