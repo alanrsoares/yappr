@@ -192,6 +192,25 @@ describe("doctor", () => {
     expect(py?.detail).toContain("missing extra: pocket");
   });
 
+  it("does not call the default server when the settings do not load", async () => {
+    const asked: string[] = [];
+    const checkHealth: DoctorEnv["checkHealth"] = async (url) => {
+      asked.push(url);
+      return { ok: false, message: "down" };
+    };
+    const broken = makeEnv({
+      checkHealth,
+      loadConfig: async () => ({ ok: false, message: "bad toml" }),
+    });
+    expect((await find(broken, "server"))?.status).toBe("skip");
+    const badUrl = makeEnv({ checkHealth, env: { YAPPR_SERVER_URL: "gpu:1" } });
+    expect(await find(badUrl, "server")).toMatchObject({
+      status: "fail",
+      fix: "fix YAPPR_SERVER_URL",
+    });
+    expect(asked).toEqual([]);
+  });
+
   it("fails server check when neither speech engine is ready", async () => {
     const outcomes = await runChecks(
       checks(

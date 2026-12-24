@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { isErr } from "@onrails/result";
-import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
 import { ElevenLabsVoicesResponseSchema } from "@yappr/sdk/schemas";
+import { loadServerSettings } from "@yappr/sdk/server-settings";
 import type {
   StudioHealthEvent,
   StudioJobEvent,
@@ -740,13 +740,9 @@ export function startStudioServer(options: StudioServerOptions) {
 }
 
 if (import.meta.main) {
-  const loaded = await loadConfig();
-  if (isErr(loaded)) throw new Error(loaded.error.message);
-  const cfg = loaded.value;
-  const resolved = resolveServerUrl(Bun.env.YAPPR_SERVER_URL, cfg.cli);
-  if (isErr(resolved)) throw new Error(resolved.error.message);
-  const serverUrl = resolved.value;
-  const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, cfg);
+  const settings = await loadServerSettings();
+  if (isErr(settings)) throw new Error(settings.error.message);
+  const { url: serverUrl, apiKey } = settings.value;
   const sessionToken = apiKey ? crypto.randomUUID() : undefined;
   const server = startStudioServer({ serverUrl, apiKey, sessionToken });
   console.log(`Yappr Studio  ${studioLaunchUrl(server, sessionToken)}`);

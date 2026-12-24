@@ -12,6 +12,7 @@
     "./paths": "./src/paths.ts",
     "./mcp": "./src/mcp.ts",
     "./schemas": "./src/schemas.ts",
+    "./server-settings": "./src/server-settings.ts",
     "./speech": "./src/speech.ts"
   },
   "dependencies": {

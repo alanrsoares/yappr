@@ -1,14 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import {
-  breezeVenvPython,
-  isLocalBreezeInstalled,
-  isLocalhostUrl,
+  breezeNote,
   type PlatformInfo,
-  parseLocalHttpEndpoint,
   qwen3ModelOptions,
   selectionToTomlUpdates,
   sttOptions,
@@ -74,18 +67,6 @@ describe("sttOptions", () => {
     expect(sttOptions(APPLE_SILICON)[0]?.hint).toContain("mps");
     expect(sttOptions(LINUX_CUDA)[0]?.hint).toContain("CUDA");
     expect(sttOptions(LINUX_CPU)[0]?.hint).toContain("CPU");
-  });
-});
-
-describe("isLocalhostUrl", () => {
-  it.each([
-    ["http://127.0.0.1:7860", true],
-    ["http://localhost:7860", true],
-    ["http://[::1]:7860", true],
-    ["http://gpu-box:7860", false],
-    ["not-a-url", false],
-  ])("%s → %s", (url, expected) => {
-    expect(isLocalhostUrl(url)).toBe(expected);
   });
 });
 
@@ -203,35 +184,29 @@ describe("updateConfigToml", () => {
   });
 });
 
-describe("parseLocalHttpEndpoint", () => {
-  it("normalizes IPv6 bind hosts and defaults HTTP port to 80", () => {
-    expect(parseLocalHttpEndpoint("http://[::1]:7860")).toEqual({
-      url: "http://[::1]:7860",
-      host: "::1",
-      port: "7860",
-    });
-    expect(parseLocalHttpEndpoint("http://localhost")).toEqual({
-      url: "http://localhost",
-      host: "localhost",
-      port: "80",
-    });
+describe("breezeNote", () => {
+  const at = { url: "http://127.0.0.1:7860", host: "127.0.0.1", port: "7860" };
+  const breeze = (installed: boolean) => ({
+    dir: "/b",
+    isInstalled: () => installed,
+    command: () => ["python", "-m", "breeze_infer.api"],
   });
 
-  it("returns null for https:// and non-localhost URLs", () => {
-    expect(parseLocalHttpEndpoint("https://localhost:7860")).toBeNull();
-    expect(parseLocalHttpEndpoint("http://gpu-box:7860")).toBeNull();
-  });
-});
-
-describe("isLocalBreezeInstalled", () => {
-  it("requires both the venv interpreter and the completion marker", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "yappr-breeze-"));
-    const py = breezeVenvPython(dir);
-    mkdirSync(path.dirname(py), { recursive: true });
-    writeFileSync(py, "");
-    expect(isLocalBreezeInstalled(dir)).toBe(false);
-
-    writeFileSync(path.join(dir, ".venv", ".yappr-installed"), "");
-    expect(isLocalBreezeInstalled(dir)).toBe(true);
-  });
+  it.each([
+    [true, "linux", "start it for you", false],
+    [true, "darwin", "background service does not", true],
+    [
+      false,
+      "linux",
+      "Start your Breeze server at http://127.0.0.1:7860",
+      false,
+    ],
+  ] as const)(
+    "installed %p on %s",
+    (installed, platform, text, showsCommand) => {
+      const note = breezeNote(breeze(installed), at, platform);
+      expect(note).toContain(text);
+      expect(note.includes("breeze_infer.api")).toBe(showsCommand);
+    },
+  );
 });

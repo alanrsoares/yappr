@@ -6,18 +6,28 @@ import {
   statSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { isErr } from "@onrails/result";
+import {
+  err,
+  fromSafePromise,
+  isErr,
+  mapErr,
+  type Result,
+  type ResultAsync,
+} from "@onrails/result";
 import {
   type ConfigFile,
   configFilePath,
   loadConfig,
   parseDotEnv,
-  requiredPythonExtras,
-  resolveApiKey,
-  resolveServerUrl,
 } from "@yappr/sdk/config";
 import { type McpServerConfig, readMcpServers } from "@yappr/sdk/mcp";
 import { resolveMcpConfigPath } from "@yappr/sdk/paths";
+import {
+  isLoopback,
+  requiredPythonExtras,
+  type ServerSettings,
+  serverSettings,
+} from "@yappr/sdk/server-settings";
 import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
 import { bold, cyan, dim, green, red, yellow } from "./paint.js";
 import { LABEL, type ServicePaths, SYSTEMD_UNIT } from "./service.js";
@@ -53,7 +63,6 @@ const fail = (detail: string, fix: string): Verdict => ({
   fix,
 });
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434";
 
 /** Importable module(s) proving each optional Python extra is installed (any match suffices). */
@@ -275,7 +284,7 @@ export function plistValue(plist: string, key: string): string | undefined {
 function localPort(url: string): number | null {
   try {
     const u = new URL(url);
-    if (!LOCAL_HOSTS.has(u.hostname)) return null;
+    if (!isLoopback(u.hostname)) return null;
     return Number(u.port) || (u.protocol === "https:" ? 443 : 80);
   } catch {
     return null;
@@ -339,18 +348,18 @@ const mcpProblem = (
 const hasModel = (models: readonly string[], model: string) =>
   models.some((m) => m === model || m === `${model}:latest`);
 
-/** The server that the CLI talks to, from the env and config. */
-async function serverTarget(
+/** The server's settings, or the verdict of every check that needs them and cannot have them. */
+const settingsOf = (
   env: DoctorEnv,
   loaded: ReturnType<DoctorEnv["loadConfig"]>,
-) {
-  const cfg = await loaded;
-  const file: ConfigFile = cfg.ok ? cfg.value : { cli: {} };
-  return {
-    url: resolveServerUrl(env.env.YAPPR_SERVER_URL, file.cli),
-    apiKey: resolveApiKey(env.env.YAPPR_API_KEY, file),
-  };
-}
+): ResultAsync<ServerSettings, Verdict> =>
+  fromSafePromise(loaded).flatMap((cfg): Result<ServerSettings, Verdict> => {
+    if (!cfg.ok) return err(skip("the config does not load"));
+    const dotenv = parseDotEnv(env.readFile(join(env.paths.repo, ".env")));
+    return mapErr(serverSettings(cfg.value, env.env, dotenv), (e) =>
+      fail(e.message, `fix ${e.setting}`),
+    );
+  });
 
 const PHRASE = "The quick brown fox jumps over the lazy dog.";
 
@@ -376,14 +385,13 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const speechCheck = (env: DoctorEnv): Check => ({
   id: "speech",
   run: async () => {
-    const loaded = env.loadConfig();
-    // Without the config, the URL falls back to a server that the user did not choose.
-    if (!(await loaded).ok) return skip("the config does not load");
-    const { url, apiKey } = await serverTarget(env, loaded);
-    if (isErr(url) || !(await env.checkHealth(url.value, apiKey)).ok) {
+    const settings = await settingsOf(env, env.loadConfig());
+    if (isErr(settings)) return skip("the settings do not load");
+    const { url, apiKey } = settings.value;
+    if (!(await env.checkHealth(url, apiKey)).ok) {
       return skip("the server does not answer");
     }
-    const client = createSpeechClient(url.value, { apiKey });
+    const client = createSpeechClient(url, { apiKey });
     const start = performance.now();
     const spoken = await client.synthesize(PHRASE);
     const spokenAt = performance.now();
@@ -417,6 +425,7 @@ const speechCheck = (env: DoctorEnv): Check => ({
 
 export function checks(env: DoctorEnv): readonly Check[] {
   const loaded = env.loadConfig();
+  const settings = settingsOf(env, loaded);
 
   return [
     {
@@ -437,15 +446,10 @@ export function checks(env: DoctorEnv): readonly Check[] {
         if (!env.isExecutable(python)) {
           return fail(`${python} missing or not executable`, "yappr setup");
         }
-        const cfg = await loaded;
-        const dotenv = parseDotEnv(env.readFile(join(env.paths.repo, ".env")));
-        const extras = requiredPythonExtras(
-          env.env,
-          cfg.ok ? cfg.value : { cli: {} },
-          dotenv,
-          env.platform,
-          env.arch,
-        );
+        const set = await settings;
+        const extras = isErr(set)
+          ? []
+          : requiredPythonExtras(set.value, env.platform, env.arch);
         const missing = extras.filter((extra) => {
           const mods = EXTRA_MODULES[extra] ?? [];
           return (
@@ -570,11 +574,9 @@ export function checks(env: DoctorEnv): readonly Check[] {
     {
       id: "server",
       run: async () => {
-        const { url: resolved, apiKey } = await serverTarget(env, loaded);
-        if (isErr(resolved)) {
-          return fail(resolved.error.message, "fix YAPPR_SERVER_URL");
-        }
-        const url = resolved.value;
+        const set = await settings;
+        if (isErr(set)) return set.error;
+        const { url, apiKey } = set.value;
         const health = await env.checkHealth(url, apiKey);
         if (!health.ok) {
           const detail = `${health.message}${portNote(url, env)}`;

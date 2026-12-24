@@ -1,5 +1,5 @@
 import { isErr } from "@onrails/result";
-import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
+import { loadServerSettings } from "@yappr/sdk/server-settings";
 import { startStudioServer, studioLaunchUrl } from "@yappr/studio/server";
 import { bold, cyan, dim } from "./paint.js";
 
@@ -40,16 +40,9 @@ function openBrowser(url: string) {
 export async function runStudio(
   options: StudioCommandOptions = {},
 ): Promise<number> {
-  const loaded = await loadConfig();
-  if (isErr(loaded)) throw new Error(loaded.error.message);
-  const serverRes = resolveServerUrl(
-    Bun.env.YAPPR_SERVER_URL,
-    loaded.value.cli,
-  );
-  if (isErr(serverRes)) throw new Error(serverRes.error.message);
-
-  const serverUrl = serverRes.value;
-  const apiKey = resolveApiKey(Bun.env.YAPPR_API_KEY, loaded.value);
+  const settings = await loadServerSettings();
+  if (isErr(settings)) throw new Error(settings.error.message);
+  const { url: serverUrl, apiKey } = settings.value;
   const port = parsePort(options.port);
 
   // With an API key, the proxy only serves browsers that opened this launch URL.

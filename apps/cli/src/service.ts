@@ -1,8 +1,12 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isErr } from "@onrails/result";
-import { type ConfigFile, loadConfig, readDotEnv } from "@yappr/sdk/config";
 import { userHomeDir } from "@yappr/sdk/paths";
+import {
+  isLoopback,
+  loadServerSettings,
+  type ServerSettings,
+} from "@yappr/sdk/server-settings";
 
 /**
  * Yappr inference server as a login service:
@@ -158,23 +162,12 @@ export function servicePath(path: string, home: string): string {
     .join(":");
 }
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
-
-/**
- * Reject installing a LaunchAgent that binds off loopback without an `api_key`
- * in `config.toml` or `<repo>/.env` (shell env vars are not inherited by launchd).
- */
-export function validateServiceAuth(
-  config: ConfigFile,
-  dotenv: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  const host = (
-    dotenv.YAPPR_HOST?.trim() ||
-    config.host ||
-    "127.0.0.1"
-  ).toLowerCase();
-  const apiKey = dotenv.YAPPR_API_KEY?.trim() || config.apiKey;
-  if (!LOOPBACK_HOSTS.has(host) && !apiKey) {
+/** Why a server with these settings must not run as a service: it would be open to the network. */
+export function validateServiceAuth({
+  host,
+  apiKey,
+}: Pick<ServerSettings, "host" | "apiKey">): string | undefined {
+  if (!isLoopback(host) && !apiKey) {
     return `Refusing to install LaunchAgent: host "${host}" is not loopback and no api_key is set in config.toml or .env (shell YAPPR_API_KEY is not inherited by launchd). Set api_key in ~/.config/yappr/config.toml or the repository .env first.`;
   }
   return undefined;
@@ -297,12 +290,13 @@ export async function installService(
   paths: ServicePaths,
   platform: NodeJS.Platform = process.platform,
 ): Promise<number> {
-  const loaded = await loadConfig();
-  if (isErr(loaded)) {
-    console.error(`Error: ${loaded.error.message}`);
+  // Without the shell's variables: launchd and systemd do not inherit them.
+  const settings = await loadServerSettings({ env: {}, repo: paths.repo });
+  if (isErr(settings)) {
+    console.error(`Error: ${settings.error.message}`);
     return 1;
   }
-  const authErr = validateServiceAuth(loaded.value, readDotEnv(paths.repo));
+  const authErr = validateServiceAuth(settings.value);
   if (authErr) {
     console.error(`Error: ${authErr}`);
     return 1;
