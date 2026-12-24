@@ -10,8 +10,9 @@ import type {
   StudioJobEvent,
   StudioVoicesEvent,
 } from "../lib/event-types.js";
+import type { Part } from "../lib/script.js";
 
-/** One render, kept until the user removes it. */
+/** One render, kept in this browser until the user removes it. */
 export interface Take {
   id: string;
   index: number;
@@ -26,6 +27,10 @@ export interface Take {
   url: string;
   duration: number;
   peaks: number[];
+  /** The paragraphs of a script; a designed voice has none. */
+  parts?: Part[];
+  /** Second at which each word starts, once speech to text has heard the take. */
+  starts?: number[];
 }
 
 /** What the player holds: a take, a voice's reference or a trimmed clip. */
@@ -35,6 +40,7 @@ export interface Track {
   voiceId: string | null;
   /** The words spoken, when known: they become the live caption. */
   text?: string;
+  starts?: number[];
   peaks: number[];
   url: string;
   filename: string;
@@ -168,6 +174,22 @@ export const studioContainer = defineContainer("studio", {
     takeAdded: on<Omit<Take, "index">>((s, take) => ({
       takes: [{ ...take, index: s.takeCount + 1 }, ...s.takes],
       takeCount: s.takeCount + 1,
+    })),
+    // A take can be made before the saved ones arrive. It then counts on from them.
+    takesRestored: on<Take[]>((s, saved) => {
+      const older = saved.filter(({ id }) => !s.takes.some((t) => t.id === id));
+      const highest = Math.max(0, ...older.map(({ index }) => index));
+      const early = highest
+        ? s.takes.map((t) => ({ ...t, index: t.index + highest }))
+        : s.takes;
+      return {
+        takes: [...early, ...older],
+        takeCount: s.takeCount + highest,
+      };
+    }),
+    takeTimed: on<{ id: string; starts: number[] }>((s, { id, starts }) => ({
+      takes: s.takes.map((t) => (t.id === id ? { ...t, starts } : t)),
+      track: s.track?.id === id ? { ...s.track, starts } : s.track,
     })),
     takeRemoved: on<string>((s, id) => ({
       takes: s.takes.filter((t) => t.id !== id),

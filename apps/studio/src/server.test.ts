@@ -359,6 +359,24 @@ describe("startStudioServer", () => {
     expect(of("job").at(-1)).toMatchObject({ bytes: 4096 });
   });
 
+  it("reports an alignment as a job", async () => {
+    const { studio, of, until } = await watchedStudio((path) =>
+      path === "/v1/forced-alignment"
+        ? Response.json({ words: [] })
+        : lookup(path),
+    );
+    const res = await fetch(`${studio.url}api/v1/forced-alignment`, {
+      method: "POST",
+      body: new FormData(),
+    });
+    await res.text();
+    await until(() => of("job").at(-1)?.phase === "done");
+    expect(of("job")[0]).toMatchObject({
+      phase: "started",
+      label: "Aligning words",
+    });
+  });
+
   it("ends a refused request with the server's reason", async () => {
     const { of, until, synthesize } = await watchedStudio((path) =>
       path === "/synthesize"

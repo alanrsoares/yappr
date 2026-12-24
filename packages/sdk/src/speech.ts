@@ -9,6 +9,8 @@ import {
   type ElevenLabsVoice,
   type ElevenLabsVoicesResponse,
   ElevenLabsVoicesResponseSchema,
+  type ForcedAlignment,
+  ForcedAlignmentResponseSchema,
   type HealthResponse,
   HealthResponseSchema,
   type SynthesizeRequestInput,
@@ -28,6 +30,14 @@ export type SpeechError = TaggedError<"SpeechError">;
 const toSpeechError = tagError("SpeechError");
 
 export type SynthesizeOptions = Omit<SynthesizeRequestInput, "text">;
+
+/** Samples a second of `streamVoice` audio. */
+export const STREAM_SAMPLE_RATE = 24_000;
+
+interface SpeakVoiceOptions {
+  speed?: number;
+  signal?: AbortSignal;
+}
 
 /** Filename hint so the server's decoder can sniff the format. */
 export const filenameFor = (blob: Blob): string => {
@@ -69,6 +79,27 @@ export function createSpeechClient(
   { apiKey }: SpeechClientOptions = {},
 ) {
   const base = baseUrl.replace(/\/+$/, "");
+  const speakVoice = async (
+    voiceId: string,
+    route: "" | "/stream",
+    query: Record<string, string>,
+    { text, speed, signal }: { text: string } & SpeakVoiceOptions,
+  ) =>
+    ok(
+      await send(
+        `/v1/text-to-speech/${encodeURIComponent(voiceId)}${route}?${new URLSearchParams(query)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            ...(speed ? { voice_settings: { speed } } : {}),
+          }),
+          signal,
+        },
+      ),
+      "Synthesize voice",
+    );
   /** fetch a server path; an unreachable server becomes a ServerUnreachableError naming the URL. */
   const send = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -221,28 +252,56 @@ export function createSpeechClient(
       voiceId: string,
       text: string,
       // `strict` 404s an unknown id instead of falling back to the default voice.
-      options?: { outputFormat?: string; strict?: boolean; speed?: number },
+      {
+        outputFormat = "wav_24000",
+        strict,
+        ...options
+      }: SpeakVoiceOptions & { outputFormat?: string; strict?: boolean } = {},
     ): ResultAsync<ArrayBuffer, SpeechError> =>
       tryAsync(async () => {
-        const fmt = options?.outputFormat ?? "wav_24000";
-        const strict = options?.strict ? "&strict=1" : "";
-        const res = await ok(
-          await send(
-            `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${encodeURIComponent(fmt)}${strict}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                text,
-                ...(options?.speed
-                  ? { voice_settings: { speed: options.speed } }
-                  : {}),
-              }),
-            },
-          ),
-          "Synthesize voice",
+        const res = await speakVoice(
+          voiceId,
+          "",
+          { output_format: outputFormat, ...(strict && { strict: "1" }) },
+          { text, ...options },
         );
         return res.arrayBuffer();
+      }, toSpeechError),
+
+    /**
+     * `synthesizeVoice`, but the audio arrives while the engine renders it: raw
+     * 16-bit mono PCM at `STREAM_SAMPLE_RATE`. The server renders one request at a
+     * time, so read the stream as it comes or cancel it: a stalled one blocks the rest.
+     */
+    streamVoice: (
+      voiceId: string,
+      text: string,
+      options: SpeakVoiceOptions = {},
+    ): ResultAsync<ReadableStream<Uint8Array>, SpeechError> =>
+      tryAsync(async () => {
+        const res = await speakVoice(
+          voiceId,
+          "/stream",
+          { output_format: `pcm_${STREAM_SAMPLE_RATE}` },
+          { text, ...options },
+        );
+        return res.body ?? new Blob([]).stream();
+      }, toSpeechError),
+
+    /** When each word of `text` is spoken in `audio`. Needs a loaded STT engine. */
+    alignText: (
+      audio: Blob,
+      text: string,
+    ): ResultAsync<ForcedAlignment, SpeechError> =>
+      tryAsync(async () => {
+        const form = new FormData();
+        form.append("file", audio, filenameFor(audio));
+        form.append("text", text);
+        const res = await ok(
+          await send("/v1/forced-alignment", { method: "POST", body: form }),
+          "Align text",
+        );
+        return ForcedAlignmentResponseSchema.parse(await res.json());
       }, toSpeechError),
   };
 }
@@ -252,6 +311,7 @@ export type {
   DeleteVoiceResponse,
   ElevenLabsVoice,
   ElevenLabsVoicesResponse,
+  ForcedAlignment,
   HealthResponse,
   Transcript,
   Voiceprints,

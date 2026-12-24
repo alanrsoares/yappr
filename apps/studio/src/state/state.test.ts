@@ -47,6 +47,44 @@ describe("studio container", () => {
     expect(store.get("takes").map((t) => t.index)).toEqual([3, 1]);
   });
 
+  it("puts saved takes under the ones made since, which count on from them", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("new"));
+    const saved = [
+      { ...take("b"), index: 7 },
+      { ...take("a"), index: 3 },
+    ];
+    store.actions.takesRestored(saved);
+    store.actions.takesRestored(saved);
+    store.actions.takeAdded(take("newest"));
+    expect(store.get("takes").map((t) => [t.id, t.index])).toEqual([
+      ["newest", 9],
+      ["new", 8],
+      ["b", 7],
+      ["a", 3],
+    ]);
+  });
+
+  it("gives word timings to the take and to the player that holds it", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("a"));
+    store.actions.takeTimed({ id: "a", starts: [0, 1] });
+    expect(store.get("takes")[0]?.starts).toEqual([0, 1]);
+    expect(store.get("track")).toBeNull();
+    store.actions.trackLoaded({
+      id: "a",
+      label: "a",
+      voiceId: null,
+      peaks: [],
+      url: "blob:a",
+      filename: "a.wav",
+    });
+    store.actions.takeTimed({ id: "b", starts: [5] });
+    expect(store.get("track")?.starts).toBeUndefined();
+    store.actions.takeTimed({ id: "a", starts: [0, 2] });
+    expect(store.get("track")?.starts).toEqual([0, 2]);
+  });
+
   it("clears the player only when its own take is removed", () => {
     const store = createContainer(studioContainer);
     store.actions.takeAdded(take("a"));

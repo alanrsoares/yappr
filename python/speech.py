@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, NoReturn
 
+from alignment import Alignment, listen_or_estimate
 from codec import OutputFormat, StreamEncoder, encode
 from narration import Narration, join
 from result import Err, Ok, Result
@@ -26,7 +27,7 @@ from result import Err, Ok, Result
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterator, Sequence
 
-    from ports import Audio, TtsEngine, VoiceReference
+    from ports import Audio, SttEngine, TtsEngine, VoiceReference
     from voices import VoiceStore
 
 _log = logging.getLogger(__name__)
@@ -68,29 +69,6 @@ class _Speaker:
 
     voice: str
     reference: VoiceReference | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Alignment:
-    """Per-character timings, in seconds from the start of the clip."""
-
-    characters: list[str]
-    starts: list[float]
-    ends: list[float]
-
-
-def estimate_alignment(text: str, seconds: float) -> Alignment:
-    """Spread ``text``'s characters evenly over a clip of ``seconds``.
-
-    shortcut: no engine reports timings, so pauses and slow words drift; upgrade
-    to forced alignment (e.g. Whisper word timestamps) when captions need it.
-    """
-    step = seconds / len(text) if text else 0.0
-    return Alignment(
-        characters=list(text),
-        starts=[round(i * step, 3) for i in range(len(text))],
-        ends=[round((i + 1) * step, 3) for i in range(len(text))],
-    )
 
 
 class Speech:
@@ -152,20 +130,28 @@ class Speech:
         voice: str | None = None,
         speed: float | None = None,
         fmt: OutputFormat,
+        stt: SttEngine | None = None,
     ) -> Result[tuple[bytes, Alignment], Exception]:
-        """:meth:`synthesize`, plus an estimated :class:`Alignment` of ``text``
-        (the caller's spelling, not the respelled one) over the final clip."""
-
-        def finish(audio: Audio) -> Result[tuple[bytes, Alignment], Exception]:
-            leveled = self._narration.level(audio)
-            seconds = len(leveled.samples) / leveled.sample_rate
-            return encode(leveled, fmt).map(lambda data: (data, estimate_alignment(text, seconds)))
-
+        """:meth:`synthesize`, plus the :class:`Alignment` of ``text`` (the caller's
+        spelling, not the respelled one) with the final clip: heard by ``stt``, or
+        estimated without one."""
         speaker = self._speaker(voice)
         async with self._turn:
-            return speaker.and_then(lambda who: self._render(text, who, speed=speed)).and_then(
-                finish
+            rendered = speaker.and_then(lambda who: self._render(text, who, speed=speed)).map(
+                self._narration.level
             )
+        if isinstance(rendered, Err):
+            return Err(rendered.error)
+        audio = rendered.value
+        wav = encode(audio, OutputFormat("wav", audio.sample_rate))
+        encoded = encode(audio, fmt)
+        if isinstance(wav, Err):
+            return Err(wav.error)
+        if isinstance(encoded, Err):
+            return Err(encoded.error)
+        # The turn is over: the next caller can render while this clip is heard.
+        seconds = len(audio.samples) / audio.sample_rate
+        return Ok((encoded.value, await listen_or_estimate(stt, wav.value, text, seconds)))
 
     async def dialogue(
         self, turns: Sequence[tuple[str, str | None]], *, fmt: OutputFormat

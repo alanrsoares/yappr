@@ -30,6 +30,7 @@ import {
   serverSettings,
 } from "@yappr/sdk/server-settings";
 import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
+import { streamPlayerFor } from "./local-audio.js";
 import { bold, cyan, dim, green, red, yellow } from "./paint.js";
 import { LABEL, type ServicePaths, SYSTEMD_UNIT } from "./service.js";
 import { DEFAULT_OLLAMA_MODEL } from "./services/yappr/chat/provider.js";
@@ -492,12 +493,16 @@ export function checks(env: DoctorEnv): readonly Check[] {
       run: () => {
         const player = env.platform === "darwin" ? "afplay" : "aplay";
         const bin = env.which(player);
-        return bin
-          ? ok(bin)
-          : warn(
-              `${player} not found (needed for speak, voice)`,
-              `install ${player}`,
-            );
+        if (!bin) {
+          return warn(
+            `${player} not found (needed for speak, voice)`,
+            `install ${player}`,
+          );
+        }
+        const live = streamPlayerFor(env.platform);
+        return live && !env.which(live.bin)
+          ? warn(`${live.bin} not found (needed for voice)`, live.install)
+          : ok(bin);
       },
     },
     {

@@ -23,6 +23,8 @@ export interface ChatOptions {
   /** Prior turns; system context goes in systemPrompts. */
   messages?: readonly ChatMessage[];
   systemPrompts?: readonly string[];
+  /** Aborting it ends the turn, with the text so far. */
+  abortController?: AbortController;
   /** The `@tanstack/ai` chat function; tests pass a fake. */
   run?: typeof tanstackChat;
 }
@@ -36,6 +38,7 @@ export function chat(
     onUpdate,
     messages = [],
     systemPrompts = [],
+    abortController,
     run = tanstackChat,
   }: ChatOptions = {},
 ): ResultAsync<string | null, Error> {
@@ -44,8 +47,11 @@ export function chat(
       adapter: provider.adapter,
       messages: [...messages, { role: "user", content: prompt }],
       threadId: "cli",
+      // Failures come back as RUN_ERROR; the library would also print them, aborts included.
+      debug: false,
       ...(systemPrompts.length > 0 && { systemPrompts: [...systemPrompts] }),
       tools: [...tools],
+      ...(abortController && { abortController }),
       // Bounded agent loop only when tools are present; a tool-less turn stays single-shot.
       ...(tools.length > 0 && {
         agentLoopStrategy: maxIterations(MAX_TOOL_ITERATIONS),
@@ -53,6 +59,7 @@ export function chat(
     });
     let content = "";
     for await (const chunk of stream) {
+      if (abortController?.signal.aborted) break;
       if (chunk.type === "TEXT_MESSAGE_CONTENT" && chunk.delta) {
         content += chunk.delta;
         onUpdate?.(content);

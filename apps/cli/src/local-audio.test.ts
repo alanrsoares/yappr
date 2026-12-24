@@ -127,6 +127,103 @@ describe("createLocalAudio", () => {
     );
   });
 
+  /** Spawn whose player takes stdin and exits when its input ends, it is killed or it `dies`. */
+  function fakePlayer(code = 0) {
+    const written: number[] = [];
+    const calls: string[][] = [];
+    let killed = false;
+    let exit = Promise.withResolvers<number>();
+    const spawn: SpawnFn = (cmd) => {
+      calls.push(cmd);
+      exit = Promise.withResolvers<number>();
+      return {
+        stdin: {
+          write: (chunk) => written.push(...chunk),
+          flush: () => {},
+          end: () => exit.resolve(code),
+        },
+        stdout: undefined,
+        stderr: undefined,
+        exited: exit.promise,
+        kill: () => {
+          killed = true;
+          exit.resolve(143);
+        },
+      };
+    };
+    const dies = () => exit.resolve(code);
+    return { spawn, calls, written, killed: () => killed, dies };
+  }
+
+  async function* pieces() {
+    yield new Uint8Array([1, 2]);
+    yield new Uint8Array([3, 4]);
+  }
+
+  it.each([
+    ["darwin", "play"],
+    ["linux", "aplay"],
+  ] as const)("streams PCM into one %s player", async (platform, bin) => {
+    const fake = fakePlayer();
+    const audio = createLocalAudio({ platform, spawn: fake.spawn });
+    const { signal } = new AbortController();
+    unwrapOk(await audio.playStream(pieces(), 24_000, signal));
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0]?.[0]).toBe(bin);
+    expect(fake.calls[0]).toContain("24000");
+    expect(fake.written).toEqual([1, 2, 3, 4]);
+  });
+
+  it("reports a stream player that fails, and starts none without audio", async () => {
+    const fake = fakePlayer(2);
+    const audio = createLocalAudio({ platform: "darwin", spawn: fake.spawn });
+    const { signal } = new AbortController();
+    const r = await audio.playStream(pieces(), 24_000, signal);
+    expect(isErr(r) && r.error.message).toBe("play exited with code 2");
+    unwrapOk(await audio.playStream((async function* () {})(), 24_000, signal));
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it("kills the stream player at once when stopped", async () => {
+    const fake = fakePlayer();
+    const audio = createLocalAudio({ platform: "darwin", spawn: fake.spawn });
+    const stop = new AbortController();
+    const cut = Promise.withResolvers<never>();
+    const playing = audio.playStream(
+      (async function* () {
+        yield new Uint8Array([1, 2]);
+        await cut.promise;
+      })(),
+      24_000,
+      stop.signal,
+    );
+    await Bun.sleep(1);
+    stop.abort();
+    expect(fake.killed()).toBe(true);
+    // The audio still waits for its next piece.
+    unwrapOk(await playing);
+    // Its own request ends with an error, which is not a failure here.
+    cut.reject(new Error("aborted"));
+    await Bun.sleep(1);
+  });
+
+  it("reports a player that fails while it waits for more audio", async () => {
+    const fake = fakePlayer(2);
+    const audio = createLocalAudio({ platform: "darwin", spawn: fake.spawn });
+    const playing = audio.playStream(
+      (async function* () {
+        yield new Uint8Array([1, 2]);
+        await new Promise(() => {});
+      })(),
+      24_000,
+      new AbortController().signal,
+    );
+    await Bun.sleep(1);
+    fake.dies();
+    const r = await playing;
+    expect(isErr(r) && r.error.message).toBe("play exited with code 2");
+  });
+
   it("stops recording itself once silence follows speech", async () => {
     const calls: string[][] = [];
     let killed = false;

@@ -324,6 +324,15 @@ describe("doctor", () => {
     expect(ollama?.status).toBe(status);
   });
 
+  it("warns when only the player that voice streams to is missing", async () => {
+    const audio = await find(
+      makeEnv({ which: (bin) => (bin === "play" ? null : `/bin/${bin}`) }),
+      "audio",
+    );
+    expect(audio).toMatchObject({ status: "warn", fix: "brew install sox" });
+    expect(audio?.detail).toContain("needed for voice");
+  });
+
   it("suggests pulling a missing ollama model", async () => {
     const ollama = await find(
       makeEnv({ ollamaModels: async () => [] }),

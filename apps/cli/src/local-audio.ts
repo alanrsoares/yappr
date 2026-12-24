@@ -18,8 +18,18 @@ export interface AudioDevice {
 
 export type SpawnFn = (
   cmd: string[],
-  opts: { stdout: "ignore" | "pipe"; stderr: "ignore" | "pipe" },
+  opts: {
+    stdin?: "pipe";
+    stdout: "ignore" | "pipe";
+    stderr: "ignore" | "pipe";
+  },
 ) => {
+  /** Only with `stdin: "pipe"`. */
+  stdin?: {
+    write(chunk: Uint8Array): unknown;
+    flush(): unknown;
+    end(): unknown;
+  };
   stdout: ReadableStream<Uint8Array> | number | undefined;
   stderr: ReadableStream<Uint8Array> | number | undefined;
   exited: Promise<number>;
@@ -109,6 +119,12 @@ export const parsePactlSources = (output: string): AudioDevice[] =>
 
 interface PlatformAudio {
   player: string;
+  /** Plays raw 16-bit mono PCM from stdin, and waits when the input pauses. */
+  streamPlayer: {
+    bin: string;
+    install: string;
+    args: (rate: number) => string[];
+  };
   listDevices: (run: Run) => Promise<AudioDevice[]>;
   /** ffmpeg input args for `device` (the id from listDevices), or the default input. */
   input: (device: string | undefined, run: Run) => Promise<string[]>;
@@ -121,6 +137,12 @@ type Run = (
 const PLATFORMS: Partial<Record<NodeJS.Platform, PlatformAudio>> = {
   darwin: {
     player: "afplay",
+    // Not ffplay: it drops audio after a pause in the input.
+    streamPlayer: {
+      bin: "play",
+      install: "brew install sox",
+      args: (rate) => `-q -t raw -r ${rate} -e signed -b 16 -c 1 -`.split(" "),
+    },
     listDevices: async (run) =>
       parseAvFoundationDevices(
         (
@@ -145,6 +167,11 @@ const PLATFORMS: Partial<Record<NodeJS.Platform, PlatformAudio>> = {
   },
   linux: {
     player: "aplay",
+    streamPlayer: {
+      bin: "aplay",
+      install: "install alsa-utils",
+      args: (rate) => `-q -t raw -f S16_LE -r ${rate} -c 1 -`.split(" "),
+    },
     listDevices: async (run) => {
       const r = await run(["pactl", "list", "short", "sources"]);
       if (r.code !== 0) throw new Error(`pactl failed: ${r.stderr.trim()}`);
@@ -164,6 +191,10 @@ const PLATFORMS: Partial<Record<NodeJS.Platform, PlatformAudio>> = {
     },
   },
 };
+
+/** The program that `playStream` needs, and how to get it. */
+export const streamPlayerFor = (platform: NodeJS.Platform = process.platform) =>
+  PLATFORMS[platform]?.streamPlayer;
 
 export interface LocalAudioOptions {
   platform?: NodeJS.Platform;
@@ -314,6 +345,61 @@ export function createLocalAudio({
         await Bun.write(file, wav);
         await spawn([p.player, file], { stdout: "ignore", stderr: "ignore" })
           .exited;
+      }),
+
+    /**
+     * Play raw 16-bit mono PCM while it arrives. Resolves when all of it has
+     * played, or at once when `signal` aborts.
+     */
+    playStream: (
+      audio: AsyncIterable<Uint8Array>,
+      sampleRate: number,
+      signal: AbortSignal,
+    ) =>
+      withPlatform(async ({ streamPlayer: { bin, args } }) => {
+        let player: ReturnType<SpawnFn> | undefined;
+        const pieces = audio[Symbol.asyncIterator]();
+        const failure = (code: number) =>
+          new Error(`${bin} exited with code ${code}`);
+        // Ends a wait for audio: a stop resolves it, a player that fails rejects it.
+        const cut = Promise.withResolvers<undefined>();
+        cut.promise.catch(() => {});
+        const stop = () => {
+          player?.kill();
+          cut.resolve(undefined);
+        };
+        if (signal.aborted) stop();
+        else signal.addEventListener("abort", stop, { once: true });
+        try {
+          for (;;) {
+            const next = await Promise.race([pieces.next(), cut.promise]);
+            if (!next || signal.aborted) return;
+            if (next.done) break;
+            if (!player) {
+              player = spawn([bin, ...args(sampleRate)], {
+                stdin: "pipe",
+                stdout: "ignore",
+                stderr: "ignore",
+              });
+              void player.exited.then((code) => {
+                if (code) cut.reject(failure(code));
+              });
+            }
+            player.stdin?.write(next.value);
+            await Promise.race([player.stdin?.flush(), cut.promise]);
+          }
+          await player?.stdin?.end();
+          const code = await player?.exited;
+          if (code && !signal.aborted) throw failure(code);
+        } catch (e) {
+          // Stopping breaks the pipe and the audio's own request.
+          if (!signal.aborted) throw e;
+        } finally {
+          signal.removeEventListener("abort", stop);
+          player?.kill();
+          // Not awaited: the audio can be in a wait that never ends.
+          pieces.return?.().catch(() => {});
+        }
       }),
   };
 }

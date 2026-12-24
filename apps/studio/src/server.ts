@@ -67,6 +67,7 @@ const ALLOWED_UPSTREAM = [
   /^\/voices$/,
   /^\/v1\/voices(\/[^/]+)*$/,
   /^\/v1\/text-to-speech\/[^/]+$/,
+  /^\/v1\/forced-alignment$/,
 ];
 
 export const isAllowedUpstream = (path: string) =>
@@ -137,6 +138,9 @@ function classifyJob(
   if (method !== "POST") return null;
   if (upstreamPath === "/transcribe") {
     return { kind: "transcribe", label: "Transcribing" };
+  }
+  if (upstreamPath === "/v1/forced-alignment") {
+    return { kind: "transcribe", label: "Aligning words" };
   }
   if (upstreamPath === "/v1/voices/add") {
     return { kind: "save-voice", label: "Saving voice" };

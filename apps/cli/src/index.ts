@@ -12,7 +12,11 @@ import {
   loadServerSettings,
   requiredPythonExtras,
 } from "@yappr/sdk/server-settings";
-import { createSpeechClient, ServerUnreachableError } from "@yappr/sdk/speech";
+import {
+  createSpeechClient,
+  ServerUnreachableError,
+  STREAM_SAMPLE_RATE,
+} from "@yappr/sdk/speech";
 import cac from "cac";
 import pkg from "../package.json" with { type: "json" };
 import {
@@ -30,7 +34,7 @@ import {
   report,
 } from "./doctor.js";
 import { epubBook } from "./epub.js";
-import { createLocalAudio } from "./local-audio.js";
+import { createLocalAudio, streamPlayerFor } from "./local-audio.js";
 import { bold, dim, step } from "./paint.js";
 import { scribe } from "./scribe.js";
 import { serve, waitUntilHealthy } from "./serve.js";
@@ -479,12 +483,24 @@ async function runDevices() {
 async function runVoice(flags: SpeechFlags = {}) {
   const rt = await createRuntime(flags);
   const prov = rt.provider();
+  // Checked first: a missing player would only show after the first question.
+  const player = streamPlayerFor();
+  if (player && !Bun.which(player.bin))
+    throw new Error(`${player.bin} not found (${player.install}).`);
+  const voice =
+    rt.opts.voice ?? (await rt.exec(rt.speech.listVoices())).default;
+  const { speed } = rt.opts;
   await rt.withTools((tools) =>
     voiceSession({
       waitForEnter: rt.waitForEnter,
       listen: () => rt.listen(TURN_SILENCE_S),
-      synthesize: (t) => rt.exec(rt.speech.synthesize(t, rt.speakOptions)),
-      play: (wav) => rt.exec(rt.audio.play(wav)),
+      synthesize: async function* (text, signal) {
+        yield* await rt.exec(
+          rt.speech.streamVoice(voice, text, { speed, signal }),
+        );
+      },
+      play: (audio, signal) =>
+        rt.exec(rt.audio.playStream(audio, STREAM_SAMPLE_RATE, signal)),
       ask: (prompt, options) => rt.ask(prov, prompt, { ...options, tools }),
     }),
   );

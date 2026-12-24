@@ -106,7 +106,7 @@ ollama pull qwen2.5:14b
 
 ### 3. Voice loop
 
-Talk to a local LLM and hear the reply. Press Enter to start recording. A pause of 1.2 s after you speak ends your turn, or press Enter again. Ctrl+D quits. The conversation keeps its context until you quit.
+Talk to a local LLM and hear the reply. Press Enter to start recording. A pause of 1.2 s after you speak ends your turn, or press Enter again. Press Enter during a reply to cut in. Ctrl+D quits. The conversation keeps its context until you quit.
 
 ```bash
 yappr voice --model qwen2.5:14b --voice af_sky
@@ -134,7 +134,7 @@ yappr studio                     # --port <n>, --no-open
 
 Studio opens in your browser and works against the running server. It has three workspaces:
 
-- **Speak:** write a script, choose a voice and press ⌘⏎. Each render is kept as a take until you close the page.
+- **Speak:** write a script, choose a voice and press ⌘⏎. Each render is kept as a take in your browser. After an edit, only the changed paragraphs render again.
 - **Clone:** record or open 5 to 10 seconds of speech, trim it, correct the transcript and save it as a voice.
 - **Design:** describe a voice in words, render takes and save the one you like.
 

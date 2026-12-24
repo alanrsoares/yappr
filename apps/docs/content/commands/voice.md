@@ -18,7 +18,13 @@ usage = "yappr voice [--voice <id>] [--speed <n>] [--provider <p>] [--model <id>
    streams to the terminal.
 4. The reply is synthesized and played while it streams. The first chunk can
    be a clause (cut at `,` `;` `:` or a dash, after at least 18 characters),
-   so speech starts sooner. Later chunks are whole sentences.
+   so speech starts sooner. Later chunks are whole sentences. Each chunk plays
+   while the engine still renders it, once a second of audio is ready. An
+   engine slower than real time is played one whole chunk at a time.
+
+Press **Enter** during a reply to cut in: the reply stops at once and recording
+starts. The model remembers what it had written up to then. Talking does not cut
+in, because the mic would also hear the reply.
 
 The conversation keeps its context until you quit with **Ctrl+D**.
 
@@ -29,7 +35,11 @@ yappr voice --model qwen2.5:14b --voice af_sky
 ```
 
 It needs both the [server](@/server/running.md) and a chat provider (Ollama
-by default).
+by default). It plays through `play` (`sox`) on macOS and `aplay` (`alsa-utils`)
+on Linux.
+
+Replies are streamed, so of the server's [narration](@/server/running.md#narration)
+settings only the pronunciations apply.
 
 ## Flags
 
