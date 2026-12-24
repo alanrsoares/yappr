@@ -12,14 +12,19 @@ usage = "yappr studio [--port <n>] [--no-open]"
 `studio` opens a page in your browser that works against your yappr server.
 It needs the server to be running (`yappr serve` or `yappr service install`).
 
-Every voice has its own colour, taken from its id. The script lights up in that
-colour while the voice speaks it. Word timing is an estimate from the length of
-the words, so it can drift by a moment.
+<img class="shot shot-light" src="../../studio-light.png" alt="Yappr Studio: a voice speaks a script while its words light up" width="2560" height="1440" />
+<img class="shot shot-dark" src="../../studio-dark.png" alt="Yappr Studio: a voice speaks a script while its words light up" width="2560" height="1440" />
+
+Every voice has its own face and colour, taken from its id. Its mouth moves with
+the loudness of the audio, and the script lights up while the voice speaks it.
+Word timing is an estimate from the length of the words, so it can drift by a
+moment.
 
 ## Workspaces
 
 - **Speak:** write a script, choose a voice and press **⌘⏎**. Every render is
-  kept as a take, so you can hear several voices say the same words.
+  kept in the **Takes** tab, so you can hear several voices say the same words.
+  The **Settings** tab has the voice and its speed.
 - **Clone:** record or open 5 to 10 seconds of speech, trim it, correct the
   transcript and save it as a voice.
 - **Design:** describe a voice in words, render takes and save the one you like.
@@ -39,7 +44,7 @@ no cloning or design. Breeze has cloning and design but no speed. See
 | `⌘⏎`          | Speak, save the clone, or render a design    |
 | `Space`       | Play or pause                                |
 | `[` `]`       | Play the previous or next take               |
-| `/`           | Filter voices, then `↑` `↓` to choose        |
+| `/`           | Choose a voice: type, or use `↑` `↓`         |
 | `R`           | Start or stop recording in Clone             |
 | `Esc`         | Leave a field, or discard a recording        |
 | `?`           | Show the shortcuts                           |
