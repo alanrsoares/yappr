@@ -26,6 +26,8 @@ class _Word:
 class _Segment:
     text: str
     words: list[_Word] | None = field(default=None)
+    start: float = 0.5
+    end: float = 0.9
 
 
 @dataclass
@@ -50,7 +52,8 @@ class FakeWhisperModel:
         if self._error is not None:
             raise self._error
         if kwargs["word_timestamps"]:
-            return [_Segment(" hello", [_Word(" hello", 0.1, 0.4)])], _Info()
+            timed = _Segment(" hello", [_Word(" hello", 0.1, 0.4)])
+            return [timed, _Segment(" untimed words", []), _Segment(" ", [])], _Info()
         return [_Segment(" hello"), _Segment(" world ")], _Info()
 
 
@@ -89,4 +92,4 @@ async def test_model_failure_is_err() -> None:
 async def test_word_timings_on_request() -> None:
     result = await WhisperEngine(FakeWhisperModel()).transcribe(_wav(16_000), words=True)
     assert isinstance(result, Ok)
-    assert result.value.words == (Word(" hello", 0.1, 0.4),)
+    assert result.value.words == (Word(" hello", 0.1, 0.4), Word(" untimed words", 0.5, 0.9))

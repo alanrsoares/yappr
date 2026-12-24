@@ -969,9 +969,8 @@ async def transcribe(
     """
     engine = _stt(request)
     diarizer = _diarizer(request)
-    known = _parse_voiceprints(speakers) if speakers is not None else None
     content = await file.read()
-    if known is None or diarizer is None:
+    if speakers is None or diarizer is None:
         plain = await engine.transcribe(content, filename=file.filename)
         return plain.match(
             ok=lambda t: TranscribeResponse(
@@ -980,7 +979,7 @@ async def transcribe(
             err=_raise_internal_server_error,
         )
     labelled = await diarization.transcribe(
-        engine, diarizer, content, filename=file.filename, known=known
+        engine, diarizer, content, filename=file.filename, known=_parse_voiceprints(speakers)
     )
     return labelled.match(
         ok=lambda s: TranscribeResponse(

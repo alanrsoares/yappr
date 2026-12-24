@@ -179,8 +179,10 @@ confidence.
 speaks, with either STT engine. `yappr setup` installs what it needs; by hand:
 
 ```sh
-cd python && uv sync --extra diarize
+cd python && uv sync --inexact --extra diarize
 ```
+
+`--inexact` keeps the engine extras that are already installed.
 
 It runs on the CPU through sherpa-onnx: pyannote segmentation 3.0 finds the
 turns and NeMo TitaNet small tells the voices apart. On an M-series Mac, a 30 s

@@ -146,7 +146,7 @@ It decodes WAV, FLAC and OGG only (no webm or m4a) and reports no language or co
 
 ## Speaker labels
 
-`YAPPR_STT_DIARIZE=1` with the `diarize` extra (`uv sync --extra dev --extra diarize`) loads a `Diarizer` (sherpa-onnx on CPU: pyannote segmentation 3.0, MIT, plus NeMo TitaNet small, CC-BY-4.0). `POST /transcribe` then honours a `speakers` form field and returns `segments` and updated `speakers`. `diarization.py` gives each word a speaker and matches voices across chunks; the client carries the voiceprints, so the server stays stateless. A diarizer failure costs only the labels.
+`YAPPR_STT_DIARIZE=1` with the `diarize` extra (`uv sync --inexact --extra dev --extra diarize`; `--inexact` keeps the backend extras you already have) loads a `Diarizer` (sherpa-onnx on CPU: pyannote segmentation 3.0, MIT, plus NeMo TitaNet small, CC-BY-4.0). `POST /transcribe` then honours a `speakers` form field and returns `segments` and updated `speakers`. `diarization.py` gives each word a speaker and matches voices across chunks; the client carries the voiceprints, so the server stays stateless. A diarizer failure costs only the labels.
 
 ## Narration
 

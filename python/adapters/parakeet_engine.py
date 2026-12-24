@@ -113,8 +113,11 @@ def _load_onnx() -> Callable[[FloatArray], Transcription]:
     def recognize(samples: FloatArray) -> Transcription:
         result = model.recognize(samples, sample_rate=_SAMPLE_RATE)
         starts = result.timestamps or []
-        # Only starts are reported, so a token ends where the next one starts.
-        ends = [*starts[1:], len(samples) / _SAMPLE_RATE]
+        # onnx-asr before 0.13 reports no ends: a token then ends where the next one starts.
+        ends = getattr(result, "end_timestamps", None) or [
+            *starts[1:],
+            len(samples) / _SAMPLE_RATE,
+        ]
         return Transcription(
             text=str(result.text).strip(),
             words=join_tokens(zip(result.tokens or [], starts, ends, strict=False)),

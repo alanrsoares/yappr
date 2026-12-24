@@ -128,7 +128,9 @@ def test_route_labels_speakers_and_returns_voiceprints(client: TestClient) -> No
 
 
 @pytest.mark.parametrize(
-    ("speakers", "diarizer"), [(None, FakeDiarizer()), ("[]", None)], ids=["not asked", "off"]
+    ("speakers", "diarizer"),
+    [(None, FakeDiarizer()), ("[]", None), ("nope", None)],
+    ids=["not asked", "off", "off and malformed"],
 )
 def test_route_without_labels_is_unchanged(
     client: TestClient, speakers: str | None, diarizer: FakeDiarizer | None

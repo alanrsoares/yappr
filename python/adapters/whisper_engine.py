@@ -20,6 +20,14 @@ from result import Err, Ok, Result
 _WHISPER_SAMPLE_RATE = 16_000
 
 
+def _timed(segment: Any) -> list[Word]:
+    """The segment's words; the whole segment when Whisper timed none of them,
+    so that a transcript built from words never misses text."""
+    if segment.words:
+        return [Word(w.word, w.start, w.end) for w in segment.words]
+    return [Word(segment.text, segment.start, segment.end)] if segment.text.strip() else []
+
+
 class WhisperEngine(SttEngine):
     """Adapter for :mod:`faster_whisper`. CPU ``int8`` by default.
 
@@ -67,11 +75,7 @@ class WhisperEngine(SttEngine):
                     text=text,
                     language=info.language or "",
                     confidence=info.language_probability or 0.0,
-                    words=tuple(
-                        Word(w.word, w.start, w.end) for s in segments for w in s.words or ()
-                    )
-                    if words
-                    else (),
+                    words=tuple(w for s in segments for w in _timed(s)) if words else (),
                 )
             )
         except Exception as exc:  # noqa: BLE001 — boundary
