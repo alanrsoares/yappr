@@ -1,5 +1,11 @@
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
+import { basename, join } from "node:path";
 import { isErr } from "@onrails/result";
 import {
   type ConfigFile,
@@ -10,6 +16,7 @@ import {
   resolveApiKey,
   resolveServerUrl,
 } from "@yappr/sdk/config";
+import { type McpServerConfig, readMcpServers } from "@yappr/sdk/mcp";
 import { resolveMcpConfigPath } from "@yappr/sdk/paths";
 import { createSpeechClient, type HealthResponse } from "@yappr/sdk/speech";
 import { bold, cyan, dim, green, red, yellow } from "./paint.js";
@@ -63,7 +70,7 @@ export interface DoctorEnv {
   readonly arch?: string;
   readonly paths: ServicePaths;
   readonly env: Readonly<Record<string, string | undefined>>;
-  readonly which: (bin: string) => string | null;
+  readonly which: (bin: string, searchPath?: string) => string | null;
   readonly exists: (p: string) => boolean;
   readonly isExecutable: (p: string) => boolean;
   readonly readFile: (p: string) => string;
@@ -76,7 +83,8 @@ export interface DoctorEnv {
     url: string,
     apiKey?: string,
   ) => Promise<
-    { ok: true; value: HealthResponse } | { ok: false; message: string }
+    | { ok: true; value: HealthResponse }
+    | { ok: false; message: string; timedOut?: boolean }
   >;
   /** The agent's launchd state (`running`, `waiting`…), or null when it is not loaded. */
   readonly launchctlState: (target: string, label: string) => string | null;
@@ -87,6 +95,14 @@ export interface DoctorEnv {
   readonly hasPythonModule: (venv: string, module: string) => boolean;
   /** The commands listening on a TCP port, by name. */
   readonly portHolders: (port: number) => readonly string[];
+  /** When this checkout's server on a TCP port started (ms), or null when it is not ours. */
+  readonly serverStart: (port: number) => number | null;
+  /** The server's source and settings files changed after a time (ms), newest first. */
+  readonly changedSince: (ms: number) => readonly string[];
+  readonly mcpServers: () => Promise<
+    | { ok: true; value: Readonly<Record<string, McpServerConfig>> }
+    | { ok: false; message: string }
+  >;
 }
 
 const DOCTOR_HEALTH_TIMEOUT_MS = 3000;
@@ -116,13 +132,68 @@ function isExecutableFile(path: string): boolean {
   }
 }
 
+/** A command's output, or "" when it cannot run. */
+function outputOf(cmd: string[], env = process.env): string {
+  try {
+    return Bun.spawnSync(cmd, { env }).stdout.toString();
+  } catch {
+    return "";
+  }
+}
+
+/** The processes listening on a TCP port. */
+function listeners(port: number): { pid: string; name: string }[] {
+  const lsof = Bun.which("lsof") ?? "/usr/sbin/lsof";
+  const out = outputOf([lsof, "-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpc"]);
+  return [...out.matchAll(/^p(\d+)\nc(.*)$/gm)].map((m) => ({
+    pid: m[1] ?? "",
+    name: m[2] ?? "",
+  }));
+}
+
+/** When a process started (ms), if `venv` runs it; else null. */
+export function venvProcessStart(pid: string, venv: string): number | null {
+  // In the C locale, lstart is 24 characters that Date can parse.
+  const line = outputOf(
+    ["ps", "-ww", "-o", "lstart=", "-o", "command=", "-p", pid],
+    { ...process.env, LC_ALL: "C", TZ: "UTC" },
+  );
+  const start = Date.parse(`${line.slice(0, 24)} UTC`);
+  return line.includes(`${venv}/`) && !Number.isNaN(start) ? start : null;
+}
+
+/** Of the server's sources, `.env` and config, the names changed after `ms`, newest first. */
+export function changedSince(
+  ms: number,
+  repo: string,
+  configPath: string,
+): string[] {
+  const python = join(repo, "python");
+  return [
+    // Two patterns: Bun's scan finds nothing for a brace group with a slash in it.
+    ...["*.py", "adapters/*.py"].flatMap((pattern) =>
+      [...new Bun.Glob(pattern).scanSync(python)].map((f) => join(python, f)),
+    ),
+    join(repo, ".env"),
+    configPath,
+  ]
+    .map((path) => ({
+      name: basename(path),
+      at: statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0,
+    }))
+    .filter((f) => f.at > ms)
+    .sort((a, b) => b.at - a.at)
+    .map((f) => f.name);
+}
+
 export function doctorEnv(paths: ServicePaths): DoctorEnv {
   return {
     platform: process.platform,
     arch: process.arch,
     paths,
     env: Bun.env,
-    which: (bin) => Bun.which(bin),
+    which: (bin, searchPath) =>
+      Bun.which(bin, searchPath ? { PATH: searchPath } : undefined),
     exists: (p) => existsSync(p),
     isExecutable: isExecutableFile,
     readFile: readOr,
@@ -135,11 +206,10 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
         : { ok: true, value: r.value };
     },
     checkHealth: async (url, apiKey) => {
-      const r = await createSpeechClient(url, { apiKey }).health({
-        signal: AbortSignal.timeout(DOCTOR_HEALTH_TIMEOUT_MS),
-      });
+      const signal = AbortSignal.timeout(DOCTOR_HEALTH_TIMEOUT_MS);
+      const r = await createSpeechClient(url, { apiKey }).health({ signal });
       return isErr(r)
-        ? { ok: false, message: r.error.message }
+        ? { ok: false, message: r.error.message, timedOut: signal.aborted }
         : { ok: true, value: r.value };
     },
     launchctlState: (target, label) => {
@@ -170,26 +240,22 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
         "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)",
         module,
       ]).exitCode === 0,
-    portHolders: (port) => {
-      const lsof = Bun.which("lsof") ?? "/usr/sbin/lsof";
-      try {
-        const out = Bun.spawnSync([
-          lsof,
-          "-nP",
-          `-iTCP:${port}`,
-          "-sTCP:LISTEN",
-          "-Fc",
-        ]).stdout.toString();
-        return [
-          ...new Set(
-            out
-              .split("\n")
-              .flatMap((l) => (l.startsWith("c") ? [l.slice(1)] : [])),
-          ),
-        ];
-      } catch {
-        return [];
+    portHolders: (port) => [...new Set(listeners(port).map((l) => l.name))],
+    serverStart: (port) => {
+      const venv = join(paths.repo, "python/.venv");
+      for (const { pid } of listeners(port)) {
+        const start = venvProcessStart(pid, venv);
+        // ps drops the fraction of the second, so a file saved just before the start looks newer.
+        if (start !== null) return start + 1000;
       }
+      return null;
+    },
+    changedSince: (ms) => changedSince(ms, paths.repo, configFilePath()),
+    mcpServers: async () => {
+      const r = await readMcpServers(resolveMcpConfigPath());
+      return isErr(r)
+        ? { ok: false, message: r.error.message }
+        : { ok: true, value: r.value };
     },
   };
 }
@@ -232,6 +298,42 @@ function portNote(url: string, env: DoctorEnv): string {
     ? ` (nothing listens on ${port})`
     : ` (port ${port} held by ${holders.join(", ")})`;
 }
+
+/**
+ * A server that runs older code or settings than this checkout, and how to restart it.
+ * shortcut: compares file times, so a branch switch that rewrites a file also counts;
+ * have /health report a source hash if that gets noisy.
+ */
+function staleServer(
+  url: string,
+  env: DoctorEnv,
+): { note: string; fix: string } | null {
+  const port = localPort(url);
+  const start = port === null ? null : env.serverStart(port);
+  const [latest, ...rest] = start === null ? [] : env.changedSince(start);
+  if (latest === undefined) return null;
+  const { plist, systemd } = env.paths;
+  return {
+    note: `started before ${latest}${rest.length > 0 ? ` and ${rest.length} more` : ""} changed`,
+    fix: env.exists(env.platform === "linux" ? systemd : plist)
+      ? "yappr service install"
+      : "restart `yappr serve`",
+  };
+}
+
+/** Why an MCP server cannot start, or null. A server's own PATH decides where its command is. */
+const mcpProblem = (
+  name: string,
+  { command, url, env: own }: McpServerConfig,
+  env: DoctorEnv,
+) =>
+  command
+    ? env.which(command, own?.PATH)
+      ? null
+      : `${name}: ${command} not found`
+    : url
+      ? null
+      : `${name}: needs a command or a url`;
 
 /** Ollama lists a bare model name with its `:latest` tag. */
 const hasModel = (models: readonly string[], model: string) =>
@@ -402,14 +504,20 @@ export function checks(env: DoctorEnv): readonly Check[] {
         const apiKey = resolveApiKey(env.env.YAPPR_API_KEY, file);
         const health = await env.checkHealth(url, apiKey);
         if (!health.ok) {
-          return fail(
-            `${health.message}${portNote(url, env)}`,
-            serverFix(url, env.platform),
-          );
+          const detail = `${health.message}${portNote(url, env)}`;
+          const port = localPort(url);
+          // A render blocks /health. A restart here would kill it.
+          return health.timedOut &&
+            port !== null &&
+            env.portHolders(port).length > 0
+            ? warn(`busy with a render, or stuck: ${detail}`, "yappr logs")
+            : fail(detail, serverFix(url, env.platform));
         }
         const { tts, stt, tts_backend, stt_backend, tts_error, stt_error } =
           health.value;
-        const summary = `${url} (tts: ${tts_backend ?? tts}, stt: ${stt_backend ?? stt})`;
+        const stale = staleServer(url, env);
+        const fix = stale?.fix ?? "yappr logs";
+        const summary = `${url} (tts: ${tts_backend ?? tts}, stt: ${stt_backend ?? stt})${stale ? `, ${stale.note}` : ""}`;
         if (tts !== "ready" || stt !== "ready") {
           const errors = [
             tts !== "ready" && tts_error ? `tts: ${tts_error}` : undefined,
@@ -420,10 +528,10 @@ export function checks(env: DoctorEnv): readonly Check[] {
               ? `${summary} — ${errors.join("; ")}`
               : `${summary} — engine not ready`;
           return tts !== "ready" && stt !== "ready"
-            ? fail(detail, "yappr logs")
-            : warn(detail, "yappr logs");
+            ? fail(detail, fix)
+            : warn(detail, fix);
         }
-        return ok(summary);
+        return stale ? warn(summary, fix) : ok(summary);
       },
     },
     {
@@ -468,8 +576,20 @@ export function checks(env: DoctorEnv): readonly Check[] {
     },
     {
       id: "mcp",
-      run: () =>
-        env.exists(env.mcpPath) ? ok(env.mcpPath) : skip("no mcp.json"),
+      run: async () => {
+        if (!env.exists(env.mcpPath)) return skip("no mcp.json");
+        const fix = `fix ${env.mcpPath}`;
+        const servers = await env.mcpServers();
+        if (!servers.ok) {
+          return warn(`${servers.message} (stops chat, voice)`, fix);
+        }
+        const problems = Object.entries(servers.value).flatMap(
+          ([name, server]) => mcpProblem(name, server, env) ?? [],
+        );
+        return problems.length > 0
+          ? warn(problems.join("; "), fix)
+          : ok(env.mcpPath);
+      },
     },
   ];
 }
