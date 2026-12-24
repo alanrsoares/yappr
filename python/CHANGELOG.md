@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/alanrsoares/yappr/compare/server-v0.11.0...server-v0.12.0) (2026-12-24)
+
+
+### Features
+
+* real word timings, kept takes and voice cut-in ([#77](https://github.com/alanrsoares/yappr/issues/77)) ([9b728b0](https://github.com/alanrsoares/yappr/commit/9b728b0239c9bcc522b0ef035c929b6f9fbc9e01))
+
 ## [0.11.0](https://github.com/alanrsoares/yappr/compare/server-v0.10.0...server-v0.11.0) (2026-12-24)
 
 
