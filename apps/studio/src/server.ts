@@ -1,11 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { isErr } from "@onrails/result";
-import { ElevenLabsVoicesResponseSchema } from "@yappr/sdk/schemas";
 import { loadServerSettings } from "@yappr/sdk/server-settings";
+import { createSpeechClient, type SpeechError } from "@yappr/sdk/speech";
 import type {
+  StudioConnectedEvent,
   StudioHealthEvent,
   StudioJobEvent,
   StudioJobKind,
+  StudioJobPhase,
   StudioVoicesEvent,
 } from "./lib/event-types.js";
 import { buildPage } from "./page.js";
@@ -42,7 +44,6 @@ const HOP_BY_HOP_HEADERS = new Set([
   "transfer-encoding",
   "upgrade",
   "host",
-  "x-studio-job",
 ]);
 
 const encoder = new TextEncoder();
@@ -109,57 +110,126 @@ function isAddrInUse(err: unknown): boolean {
   return code === "EADDRINUSE" || err.message.includes("EADDRINUSE");
 }
 
+interface JobMeta {
+  kind: StudioJobKind;
+  label: string;
+}
+
+/** The voice description in a `/synthesize` body, when it has one. */
+function designIn(body: string): string | undefined {
+  try {
+    const { design } = JSON.parse(body) as { design?: unknown };
+    return typeof design === "string" ? design.trim() || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The work that a request gives the engine, or null when it is only a lookup. */
 function classifyJob(
   method: string,
   upstreamPath: string,
-  hint: string | null,
-): { kind: StudioJobKind; label: string } | null {
-  if (method === "POST" && upstreamPath === "/synthesize") {
-    if (hint === "design") {
-      return { kind: "design", label: "Rendering a design" };
-    }
-    return { kind: "synthesize", label: "Speaking" };
-  }
-  if (method === "POST" && upstreamPath.startsWith("/v1/text-to-speech/")) {
-    return { kind: "synthesize", label: "Speaking" };
-  }
-  if (method === "POST" && upstreamPath === "/transcribe") {
-    return { kind: "transcribe", label: "Transcribing" };
-  }
-  if (method === "POST" && upstreamPath === "/v1/voices/add") {
-    return { kind: "save-voice", label: "Saving voice" };
-  }
+  synthesizeBody?: string,
+): JobMeta | null {
   if (method === "DELETE" && upstreamPath.startsWith("/v1/voices/")) {
     return { kind: "delete-voice", label: "Deleting voice" };
   }
-  return null;
+  if (method !== "POST") return null;
+  if (upstreamPath === "/transcribe") {
+    return { kind: "transcribe", label: "Transcribing" };
+  }
+  if (upstreamPath === "/v1/voices/add") {
+    return { kind: "save-voice", label: "Saving voice" };
+  }
+  const design = synthesizeBody && designIn(synthesizeBody);
+  if (design) {
+    const snippet = design.length > 48 ? `${design.slice(0, 48)}…` : design;
+    return { kind: "design", label: `Designing voice: "${snippet}"` };
+  }
+  return upstreamPath === "/synthesize" ||
+    upstreamPath.startsWith("/v1/text-to-speech/")
+    ? { kind: "synthesize", label: "Speaking" }
+    : null;
 }
+
+/** One request that the engine works on. Its first `done` or `failed` ends it; later calls do nothing. */
+interface StudioJob {
+  received: (bytes: number) => void;
+  done: (status: number) => void;
+  failed: (detail: string, status?: number) => void;
+}
+
+/** Pass a response body through, and tell `job` what arrives and how it ends. */
+function followBody(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+  job: StudioJob,
+  status: number,
+) {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          job.done(status);
+          controller.close();
+          return;
+        }
+        job.received(value.byteLength);
+        controller.enqueue(value);
+      } catch (err) {
+        job.failed(err instanceof Error ? err.message : String(err), 502);
+        controller.error(err);
+      }
+    },
+    cancel() {
+      job.failed("Stream cancelled by client.");
+      void reader.cancel();
+    },
+  });
+}
+
+/** The server's own reason in an error body, else the start of the body. */
+function errorDetail(text: string, status: number): string {
+  try {
+    const { detail } = JSON.parse(text) as { detail?: unknown };
+    if (typeof detail === "string") return detail;
+  } catch {
+    // Not JSON.
+  }
+  return text.slice(0, 180) || `HTTP ${status}`;
+}
+
+const listError = ({ cause, message }: SpeechError) =>
+  cause instanceof Error && cause.name === "ZodError"
+    ? "Yappr server voice list is incompatible with Studio; update the server."
+    : message;
 
 function encodeSse(event: string, data: unknown): Uint8Array {
   return encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+/** Longest that one health or voices request may take (ms). */
+const POLL_DEADLINE_MS = 8_000;
+
+/** Watches the engine for every open page: its health, its voices and the jobs in flight. */
 function createSseHub(
   upstreamBase: string,
   apiKey: string | undefined,
   pollIntervalMs: number,
 ) {
+  const engine = createSpeechClient(upstreamBase, { apiKey });
   const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  let polling = false;
-  let pollAbort: AbortController | null = null;
-  let activeJobs = 0;
+  let polling: Promise<void> | null = null;
+  let pollAbort = new AbortController();
+  let jobCounter = 0;
   let consecutiveFailures = 0;
-  let lastHealthJson: string | null = null;
-  let lastVoicesJson: string | null = null;
-  let lastHealthPayload: StudioHealthEvent | null = null;
-  let lastVoicesPayload: StudioVoicesEvent | null = null;
+  let lastHealth: StudioHealthEvent | null = null;
+  let lastVoices: StudioVoicesEvent | null = null;
   // Latest event per in-flight job, replayed to (re)connecting clients.
   const liveJobs = new Map<string, StudioJobEvent>();
-
-  const authHeaders = (): Record<string, string> =>
-    apiKey ? { "xi-api-key": apiKey } : {};
 
   const broadcast = (event: string, data: unknown) => {
     if (clients.size === 0) return;
@@ -173,108 +243,71 @@ function createSseHub(
     }
   };
 
-  const pollNow = async (forceBroadcast = false) => {
-    // FastAPI runs GPU synthesis synchronously on its event loop thread, so
-    // probing /health while a job is in flight would queue and falsely time out.
-    if (polling || activeJobs > 0) return;
-    polling = true;
-    const ac = new AbortController();
-    pollAbort = ac;
-    try {
-      const healthRes = await fetch(`${upstreamBase}/health`, {
-        headers: authHeaders(),
-        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
-      });
-      if (ac.signal.aborted || activeJobs > 0) return;
-      if (!healthRes.ok) {
-        consecutiveFailures += 1;
-        if (consecutiveFailures < 2 && lastHealthJson) {
-          return;
-        }
-        const next: StudioHealthEvent = {
-          online: false,
-          health: null,
-          ts: Date.now(),
-        };
-        const digest = "offline";
-        lastHealthPayload = next;
-        if (forceBroadcast || lastHealthJson !== digest) {
-          lastHealthJson = digest;
-          broadcast("health", next);
-        }
-        return;
-      }
-      consecutiveFailures = 0;
-      const healthData = await healthRes.json();
-      const healthDigest = JSON.stringify(healthData);
-      const healthPayload: StudioHealthEvent = {
-        online: true,
-        health: healthData,
-        ts: Date.now(),
-      };
-      lastHealthPayload = healthPayload;
-      if (forceBroadcast || lastHealthJson !== healthDigest) {
-        lastHealthJson = healthDigest;
-        broadcast("health", healthPayload);
-      }
+  // Sent on every poll, changed or not: a page that got it wrong corrects itself.
+  const tellHealth = (next: StudioHealthEvent) => {
+    lastHealth = next;
+    broadcast("health", next);
+  };
 
-      const voicesRes = await fetch(
-        `${upstreamBase}/v1/voices?all=1&metadata=1`,
-        {
-          headers: authHeaders(),
-          signal: AbortSignal.any([ac.signal, AbortSignal.timeout(8_000)]),
-        },
-      );
-      if (ac.signal.aborted || activeJobs > 0) return;
-      if (voicesRes.ok) {
-        // Same contract as the SDK list path, so both agree on an incompatible server.
-        const parsed = ElevenLabsVoicesResponseSchema.safeParse(
-          await voicesRes.json(),
-        );
-        const voicesPayload: StudioVoicesEvent = parsed.success
-          ? { voices: parsed.data.voices, ts: Date.now() }
-          : {
-              voices: [],
-              error:
-                "Yappr server voice list is incompatible with Studio; update the server.",
-              ts: Date.now(),
-            };
-        const voicesDigest = JSON.stringify(
-          voicesPayload.error ?? voicesPayload.voices,
-        );
-        lastVoicesPayload = voicesPayload;
-        if (forceBroadcast || lastVoicesJson !== voicesDigest) {
-          lastVoicesJson = voicesDigest;
-          broadcast("voices", voicesPayload);
-        }
-      }
-    } catch {
-      if (ac.signal.aborted || activeJobs > 0) return;
+  const tellVoices = (next: StudioVoicesEvent) => {
+    if (JSON.stringify(next) === JSON.stringify(lastVoices)) return;
+    lastVoices = next;
+    broadcast("voices", next);
+  };
+
+  const lookAtEngine = async () => {
+    // The engine renders on the server's event loop: during a job /health would
+    // wait, time out and look like an outage.
+    if (clients.size === 0 || liveJobs.size > 0) return;
+    pollAbort = new AbortController();
+    const { signal: stopped } = pollAbort;
+    const options = () => ({
+      signal: AbortSignal.any([stopped, AbortSignal.timeout(POLL_DEADLINE_MS)]),
+    });
+
+    const health = await engine.health(options());
+    if (stopped.aborted) return;
+    if (isErr(health)) {
       consecutiveFailures += 1;
-      if (consecutiveFailures < 2 && lastHealthJson) {
-        return;
-      }
-      const next: StudioHealthEvent = {
-        online: false,
-        health: null,
-        ts: Date.now(),
-      };
-      lastHealthPayload = next;
-      if (forceBroadcast || lastHealthJson !== "offline") {
-        lastHealthJson = "offline";
-        broadcast("health", next);
-      }
-    } finally {
-      if (pollAbort === ac) pollAbort = null;
-      polling = false;
+      // One miss after an answer is not an outage.
+      if (consecutiveFailures < 2 && lastHealth) return;
+      return tellHealth({ online: false, health: null });
     }
+    consecutiveFailures = 0;
+    tellHealth({ online: true, health: health.value });
+
+    const [list, accepted] = await Promise.all([
+      engine.listStudioVoices({ all: true, metadata: true, ...options() }),
+      engine.listVoices(options()),
+    ]);
+    if (stopped.aborted) return;
+    tellVoices(
+      isErr(list)
+        ? { voices: [], error: listError(list.error) }
+        : {
+            voices: list.value.voices,
+            defaultId: isErr(accepted) ? undefined : accepted.value.default,
+          },
+    );
+  };
+
+  /** Look at the engine now, or join the look in progress. */
+  const poll = () => {
+    polling ??= lookAtEngine().finally(() => {
+      polling = null;
+    });
+    return polling;
+  };
+
+  /** Look at the engine again: a look in progress may have started too early to count. */
+  const refresh = async () => {
+    await polling;
+    await poll();
   };
 
   const ensureLoops = () => {
     if (!pollTimer) {
-      pollTimer = setInterval(() => {
-        void pollNow(false);
-      }, pollIntervalMs);
+      pollTimer = setInterval(() => void poll(), pollIntervalMs);
     }
     if (!heartbeatTimer) {
       heartbeatTimer = setInterval(() => {
@@ -315,19 +348,14 @@ function createSseHub(
           encodeSse("connected", {
             serverUrl: upstreamBase,
             activeJobIds: [...liveJobs.keys()],
-            ts: Date.now(),
-          }),
+          } satisfies StudioConnectedEvent),
         );
         for (const job of liveJobs.values()) {
           controller.enqueue(encodeSse("job", job));
         }
-        if (lastHealthPayload) {
-          controller.enqueue(encodeSse("health", lastHealthPayload));
-        }
-        if (lastVoicesPayload) {
-          controller.enqueue(encodeSse("voices", lastVoicesPayload));
-        }
-        void pollNow(true);
+        if (lastHealth) controller.enqueue(encodeSse("health", lastHealth));
+        if (lastVoices) controller.enqueue(encodeSse("voices", lastVoices));
+        void refresh();
 
         req.signal.addEventListener("abort", () => {
           if (controllerRef) {
@@ -354,29 +382,52 @@ function createSseHub(
     });
   };
 
-  const emitJob = (event: StudioJobEvent) => {
-    if (event.phase === "done" || event.phase === "error") {
-      liveJobs.delete(event.id);
-    } else {
-      liveJobs.set(event.id, event);
-    }
-    broadcast("job", event);
-  };
+  /** Follow a request until it ends. The engine is not polled meanwhile, and once right after. */
+  const startJob = ({ kind, label }: JobMeta): StudioJob => {
+    const id = `job-${Date.now()}-${++jobCounter}`;
+    const startedAt = Date.now();
+    let bytes = 0;
 
-  const beginJob = () => {
-    activeJobs += 1;
+    const eventIn = (
+      phase: StudioJobPhase,
+      end?: Pick<StudioJobEvent, "status" | "detail">,
+    ): StudioJobEvent => {
+      const ts = Date.now();
+      const elapsedMs = ts - startedAt;
+      return { id, kind, label, phase, elapsedMs, bytes, ts, ...end };
+    };
+    const progress = (phase: StudioJobPhase) => {
+      const event = eventIn(phase);
+      liveJobs.set(id, event);
+      broadcast("job", event);
+    };
+    const end = (
+      phase: "done" | "error",
+      how: Pick<StudioJobEvent, "status" | "detail">,
+    ) => {
+      if (!liveJobs.delete(id)) return;
+      clearInterval(ticker);
+      broadcast("job", eventIn(phase, how));
+      void refresh();
+    };
+
     consecutiveFailures = 0;
-    if (pollAbort) {
-      pollAbort.abort();
-      pollAbort = null;
-    }
+    pollAbort.abort();
+    progress("started");
+    const ticker = setInterval(
+      () => progress(bytes > 0 ? "streaming" : "running"),
+      500,
+    );
+    return {
+      received: (count) => {
+        bytes += count;
+      },
+      done: (status) => end("done", { status }),
+      failed: (detail, status) => end("error", { detail, status }),
+    };
   };
 
-  const endJob = () => {
-    activeJobs = Math.max(0, activeJobs - 1);
-  };
-
-  return { subscribe, emitJob, beginJob, endJob, pollNow };
+  return { subscribe, refresh, startJob };
 }
 
 type ServerConfig = {
@@ -400,7 +451,6 @@ function createServer(
   }: ServerConfig,
 ) {
   const hub = createSseHub(upstreamBase, apiKey, pollIntervalMs);
-  let jobCounter = 0;
   const page = buildPage();
 
   return Bun.serve({
@@ -441,8 +491,9 @@ function createServer(
           });
         }
       }
-      if (url.pathname === "/api/_studio") {
-        return Response.json({ serverUrl: upstreamBase });
+      if (url.pathname === "/api/_refresh") {
+        await hub.refresh();
+        return new Response(null, { status: 204 });
       }
       if (url.pathname === "/api/_events") {
         return hub.subscribe(req);
@@ -461,254 +512,44 @@ function createServer(
         return new Response("Not Found", { status: 404 });
       }
       const target = `${upstreamBase}${upstreamPath}${url.search}`;
-      const hasBody = req.method !== "GET" && req.method !== "HEAD";
-      let forwardBody: Request["body"] | string | undefined = hasBody
-        ? req.body
-        : undefined;
-      let jobMeta = classifyJob(
-        req.method,
-        upstreamPath,
-        req.headers.get("x-studio-job"),
-      );
-
-      // Peek at JSON /synthesize payload so Voice Design jobs get a live descriptive label.
-      if (
-        req.method === "POST" &&
-        upstreamPath === "/synthesize" &&
-        req.headers.get("content-type")?.includes("application/json")
-      ) {
-        const rawText = await req.text();
-        forwardBody = rawText;
-        try {
-          const parsed = JSON.parse(rawText) as { design?: unknown };
-          if (typeof parsed.design === "string" && parsed.design.trim()) {
-            const snippet = parsed.design.trim().slice(0, 48);
-            jobMeta = {
-              kind: "design",
-              label: `Designing voice: "${snippet}${parsed.design.trim().length > 48 ? "…" : ""}"`,
-            };
-          }
-        } catch {
-          // keep default classifyJob label
-        }
-      }
-
-      const jobId = jobMeta ? `job-${Date.now()}-${++jobCounter}` : null;
-      const startedAt = Date.now();
-      let jobTickTimer: ReturnType<typeof setInterval> | null = null;
-      let jobReleased = false;
-
-      const releaseJob = () => {
-        if (jobTickTimer) {
-          clearInterval(jobTickTimer);
-          jobTickTimer = null;
-        }
-        if (jobMeta && !jobReleased) {
-          jobReleased = true;
-          hub.endJob();
-        }
-      };
-
-      if (jobMeta && jobId) {
-        hub.beginJob();
-        hub.emitJob({
-          id: jobId,
-          kind: jobMeta.kind,
-          label: jobMeta.label,
-          phase: "started",
-          elapsedMs: 0,
-          ts: startedAt,
-        });
-        jobTickTimer = setInterval(() => {
-          const now = Date.now();
-          hub.emitJob({
-            id: jobId,
-            kind: jobMeta.kind,
-            label: jobMeta.label,
-            phase: "running",
-            elapsedMs: now - startedAt,
-            ts: now,
-          });
-        }, 500);
-      }
+      const isSynthesize =
+        req.method === "POST" && upstreamPath === "/synthesize";
+      // Read here, not streamed: a design's description is in the job's label.
+      const synthesizeBody = isSynthesize ? await req.text() : undefined;
+      const jobMeta = classifyJob(req.method, upstreamPath, synthesizeBody);
+      const job = jobMeta && hub.startJob(jobMeta);
 
       try {
         const res = await fetch(target, {
           method: req.method,
           headers: copyProxyHeaders(req.headers, apiKey),
-          body: forwardBody,
+          body: synthesizeBody ?? req.body ?? undefined,
           // Bun's fetch gives up after five silent minutes; long renders need more.
           timeout: false,
           // A lost server would otherwise hold the job, and health polls, forever.
           // Not tied to req.signal: a reload must not end a render that goes on upstream.
           signal: AbortSignal.timeout(requestDeadlineMs),
         });
-        const responseHeaders = copyProxyHeaders(res.headers);
-
-        if (!jobMeta || !jobId) {
-          return new Response(res.body, {
+        const answer = (body: ConstructorParameters<typeof Response>[0]) =>
+          new Response(body, {
             status: res.status,
             statusText: res.statusText,
-            headers: responseHeaders,
+            headers: copyProxyHeaders(res.headers),
           });
-        }
 
-        if (jobTickTimer) {
-          clearInterval(jobTickTimer);
-          jobTickTimer = null;
-        }
-
+        if (!job) return answer(res.body);
         if (!res.ok) {
           const text = await res.text();
-          let detail = text.slice(0, 180) || `HTTP ${res.status}`;
-          try {
-            const parsed = JSON.parse(text) as { detail?: unknown };
-            if (typeof parsed.detail === "string") detail = parsed.detail;
-          } catch {
-            // keep raw detail snippet
-          }
-          hub.emitJob({
-            id: jobId,
-            kind: jobMeta.kind,
-            label: jobMeta.label,
-            phase: "error",
-            elapsedMs: Date.now() - startedAt,
-            status: res.status,
-            detail,
-            ts: Date.now(),
-          });
-          releaseJob();
-          return new Response(text, {
-            status: res.status,
-            statusText: res.statusText,
-            headers: responseHeaders,
-          });
+          job.failed(errorDetail(text, res.status), res.status);
+          return answer(text);
         }
-
-        if (!res.body) {
-          hub.emitJob({
-            id: jobId,
-            kind: jobMeta.kind,
-            label: jobMeta.label,
-            phase: "done",
-            elapsedMs: Date.now() - startedAt,
-            bytes: 0,
-            status: res.status,
-            ts: Date.now(),
-          });
-          releaseJob();
-          if (
-            jobMeta.kind === "save-voice" ||
-            jobMeta.kind === "delete-voice"
-          ) {
-            void hub.pollNow(true);
-          }
-          return new Response(null, {
-            status: res.status,
-            statusText: res.statusText,
-            headers: responseHeaders,
-          });
-        }
-
-        let totalBytes = 0;
-        let lastEmitAt = 0;
-        const upstreamReader = res.body.getReader();
-        const monitored = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            try {
-              const { done, value } = await upstreamReader.read();
-              if (done) {
-                hub.emitJob({
-                  id: jobId,
-                  kind: jobMeta.kind,
-                  label: jobMeta.label,
-                  phase: "done",
-                  elapsedMs: Date.now() - startedAt,
-                  bytes: totalBytes,
-                  status: res.status,
-                  ts: Date.now(),
-                });
-                releaseJob();
-                if (
-                  jobMeta.kind === "save-voice" ||
-                  jobMeta.kind === "delete-voice"
-                ) {
-                  void hub.pollNow(true);
-                }
-                controller.close();
-                return;
-              }
-              totalBytes += value.byteLength;
-              const now = Date.now();
-              if (now - lastEmitAt >= 120) {
-                lastEmitAt = now;
-                hub.emitJob({
-                  id: jobId,
-                  kind: jobMeta.kind,
-                  label: jobMeta.label,
-                  phase: "streaming",
-                  elapsedMs: now - startedAt,
-                  bytes: totalBytes,
-                  ts: now,
-                });
-              }
-              controller.enqueue(value);
-            } catch (err) {
-              hub.emitJob({
-                id: jobId,
-                kind: jobMeta.kind,
-                label: jobMeta.label,
-                phase: "error",
-                elapsedMs: Date.now() - startedAt,
-                status: 502,
-                detail: err instanceof Error ? err.message : String(err),
-                ts: Date.now(),
-              });
-              releaseJob();
-              controller.error(err);
-            }
-          },
-          cancel() {
-            if (!jobReleased) {
-              hub.emitJob({
-                id: jobId,
-                kind: jobMeta.kind,
-                label: jobMeta.label,
-                phase: "error",
-                elapsedMs: Date.now() - startedAt,
-                bytes: totalBytes,
-                detail: "Stream cancelled by client.",
-                ts: Date.now(),
-              });
-            }
-            releaseJob();
-            void upstreamReader.cancel();
-          },
-        });
-
-        return new Response(monitored, {
-          status: res.status,
-          statusText: res.statusText,
-          headers: responseHeaders,
-        });
+        if (res.body) return answer(followBody(res.body, job, res.status));
+        job.done(res.status);
+        return answer(null);
       } catch (err) {
-        const detail =
-          err instanceof Error
-            ? `Yappr server unreachable at ${upstreamBase}: ${err.message}`
-            : `Yappr server unreachable at ${upstreamBase}.`;
-        if (jobMeta && jobId) {
-          hub.emitJob({
-            id: jobId,
-            kind: jobMeta.kind,
-            label: jobMeta.label,
-            phase: "error",
-            elapsedMs: Date.now() - startedAt,
-            status: 502,
-            detail,
-            ts: Date.now(),
-          });
-        }
-        releaseJob();
+        const why = err instanceof Error ? `: ${err.message}` : ".";
+        const detail = `Yappr server unreachable at ${upstreamBase}${why}`;
+        job?.failed(detail, 502);
         return Response.json({ detail }, { status: 502 });
       }
     },

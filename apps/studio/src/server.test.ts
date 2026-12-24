@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 describe("startStudioServer", () => {
-  it("serves the Studio HTML, exposes /api/_studio, and proxies /api/* with apiKey", async () => {
+  it("serves the Studio HTML, guards /api/*, and proxies /api/* with apiKey", async () => {
     const seen: { key: string | null; path: string } = {
       key: null,
       path: "",
@@ -70,13 +70,14 @@ describe("startStudioServer", () => {
     const html = await htmlRes.text();
     expect(html).toContain("<title>Yappr Studio</title>");
 
-    const metaRes = await fetch(`${studio.url}api/_studio`, {
+    expect(
+      (await fetch(`${studio.url}api/_refresh`, { method: "POST" })).status,
+    ).toBe(401);
+    const refreshed = await fetch(`${studio.url}api/_refresh`, {
+      method: "POST",
       headers: cookie,
     });
-    expect(metaRes.status).toBe(200);
-    expect(await metaRes.json()).toEqual({
-      serverUrl: upstream.url.toString().replace(/\/+$/, ""),
-    });
+    expect(refreshed.status).toBe(204);
 
     const healthRes = await fetch(`${studio.url}api/health?probe=1`, {
       headers: cookie,
@@ -280,6 +281,149 @@ describe("startStudioServer", () => {
     await Bun.sleep(50);
     abort.abort();
     expect(healthHits).toBeGreaterThan(0);
+  });
+
+  /** Studio in front of `answer`, with every event it sends. */
+  async function watchedStudio(
+    answer: (path: string, req: Request) => Response | Promise<Response>,
+    pollIntervalMs = 60_000,
+  ) {
+    const upstream = Bun.serve({
+      port: 0,
+      idleTimeout: 0,
+      fetch: (req) => answer(new URL(req.url).pathname, req),
+    });
+    const studio = startStudioServer({
+      port: 0,
+      serverUrl: upstream.url.toString(),
+      pollIntervalMs,
+    });
+    servers.push(upstream, studio);
+    const events: { type: string; data: Record<string, unknown> }[] = [];
+    const stream = await fetch(`${studio.url}api/_events`);
+    void (async () => {
+      let buffer = "";
+      const decoder = new TextDecoder();
+      for await (const piece of stream.body ?? []) {
+        buffer += decoder.decode(piece, { stream: true });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          const [, type, data] = /^event: (.+)\ndata: (.+)$/.exec(frame) ?? [];
+          if (type && data) events.push({ type, data: JSON.parse(data) });
+        }
+      }
+    })().catch(() => {});
+    const of = (type: string) =>
+      events.filter((e) => e.type === type).map((e) => e.data);
+    const until = async (ready: () => boolean) => {
+      const deadline = Date.now() + 3_000;
+      while (!ready() && Date.now() < deadline) await Bun.sleep(5);
+      expect(ready()).toBe(true);
+    };
+    const synthesize = () =>
+      fetch(`${studio.url}api/synthesize`, { method: "POST", body: "{}" });
+    return { studio, of, until, synthesize };
+  }
+
+  const engineUp = { tts: "ready", stt: "ready" };
+  const lookup = (path: string, voices: unknown[] = []) =>
+    path === "/health"
+      ? Response.json(engineUp)
+      : path === "/voices"
+        ? Response.json({
+            voices: ["af_alloy", "af_aoede"],
+            default: "af_aoede",
+          })
+        : Response.json({ voices });
+
+  it("ends a cancelled stream once, as an error", async () => {
+    const { of, until, synthesize } = await watchedStudio((path) =>
+      path === "/synthesize"
+        ? new Response(
+            new ReadableStream({
+              start: (c) => c.enqueue(new Uint8Array(4096)),
+            }),
+          )
+        : lookup(path),
+    );
+    const reader = (await synthesize()).body?.getReader();
+    await reader?.read();
+    await reader?.cancel();
+    const phases = () => of("job").map((j) => j.phase);
+    await until(() => phases().includes("error"));
+    await Bun.sleep(50);
+    expect(phases().filter((p) => p === "done" || p === "error")).toEqual([
+      "error",
+    ]);
+    expect(of("job").at(-1)).toMatchObject({ bytes: 4096 });
+  });
+
+  it("ends a refused request with the server's reason", async () => {
+    const { of, until, synthesize } = await watchedStudio((path) =>
+      path === "/synthesize"
+        ? Response.json({ detail: "TTS not loaded" }, { status: 503 })
+        : lookup(path),
+    );
+    const res = await synthesize();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ detail: "TTS not loaded" });
+    await until(() => of("job").length === 2);
+    expect(of("job")[1]).toMatchObject({
+      phase: "error",
+      status: 503,
+      detail: "TTS not loaded",
+    });
+  });
+
+  it("sends the engine's default voice, and the new list after a save", async () => {
+    const voices: unknown[] = [];
+    const { studio, of, until } = await watchedStudio((path) => {
+      if (path !== "/v1/voices/add") return lookup(path, voices);
+      voices.push({ voice_id: "v1", name: "Nora", source: "cloned" });
+      return Response.json({ voice_id: "v1", requires_verification: false });
+    });
+    await until(() => of("voices").length === 1);
+    expect(of("voices")[0]).toEqual({ voices: [], defaultId: "af_aoede" });
+    await fetch(`${studio.url}api/v1/voices/add`, { method: "POST" }).then(
+      (res) => res.json(),
+    );
+    await until(() => of("voices").length === 2);
+    expect(of("voices")[1]?.voices).toMatchObject([{ voice_id: "v1" }]);
+  });
+
+  it("says when the voice list is one that Studio cannot read", async () => {
+    const { of, until } = await watchedStudio((path) =>
+      lookup(path, [{ id: "from an older server" }]),
+    );
+    await until(() => of("voices").length === 1);
+    expect(of("voices")[0]?.error).toContain("update the server");
+  });
+
+  it("repeats the health on every poll, so a wrong page corrects itself", async () => {
+    const { of, until } = await watchedStudio((path) => lookup(path), 20);
+    await until(() => of("health").length >= 3);
+    expect(of("voices")).toHaveLength(1);
+  });
+
+  it("does not ask the engine for its health during a job", async () => {
+    const gate = Promise.withResolvers<void>();
+    let asked = 0;
+    const { of, until, synthesize } = await watchedStudio(async (path) => {
+      if (path === "/health") asked++;
+      if (path !== "/synthesize") return lookup(path);
+      await gate.promise;
+      return new Response(new Uint8Array(8));
+    }, 20);
+    await until(() => of("voices").length === 1);
+    const render = synthesize();
+    await until(() => of("job").length > 0);
+    const before = asked;
+    await Bun.sleep(100);
+    expect(asked).toBe(before);
+    gate.resolve();
+    await (await render).arrayBuffer();
+    await until(() => asked > before);
   });
 
   it("refuses cross-origin callers and non-Studio upstream routes", async () => {

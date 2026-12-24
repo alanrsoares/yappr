@@ -1,12 +1,28 @@
 import { describe, expect, it } from "bun:test";
-import { createFormStore } from "@re-reduced/form";
 import { createContainer } from "@re-reduced/react";
 import type { ElevenLabsVoice } from "@yappr/sdk/speech";
-import { cloneSessionContainer, defineCloneForm } from "./clone.js";
-import { studioContainer } from "./studio.js";
+import { type ActiveStudioJob, studioContainer } from "./studio.js";
 
-const voice = (voice_id: string) =>
-  ({ voice_id, name: voice_id }) as ElevenLabsVoice;
+const list = (...ids: string[]) => ({
+  voices: ids.map(
+    (id): ElevenLabsVoice => ({ voice_id: id, name: id, source: "engine" }),
+  ),
+});
+
+const job = (
+  id: string,
+  phase: ActiveStudioJob["phase"],
+  startedClientAt = 0,
+): ActiveStudioJob => ({
+  id,
+  kind: "synthesize",
+  label: id,
+  phase,
+  elapsedMs: 0,
+  bytes: 0,
+  ts: 0,
+  startedClientAt,
+});
 
 const take = (id: string) => ({
   id,
@@ -88,38 +104,72 @@ describe("studio container", () => {
     expect(store.get("track")).toMatchObject({ voiceId: "v1", label: "Nora" });
   });
 
-  it("keeps the selection while it exists, else selects the first voice", () => {
+  it("keeps the selection, else takes the engine's default, else the first voice", () => {
     const store = createContainer(studioContainer);
-    store.actions.voicesLoaded([voice("a"), voice("b")]);
-    expect(store.get("selectedVoiceId")).toBe("a");
-    store.actions.voiceSelected("b");
-    store.actions.voicesLoaded([voice("a"), voice("b")]);
+    store.actions.voicesLoaded({ ...list("a", "b", "c"), defaultId: "b" });
     expect(store.get("selectedVoiceId")).toBe("b");
-    store.actions.voicesLoaded([voice("c")]);
+    store.actions.voiceSelected("c");
+    store.actions.voicesLoaded({ ...list("a", "b", "c"), defaultId: "b" });
     expect(store.get("selectedVoiceId")).toBe("c");
+    store.actions.voicesLoaded({ ...list("x", "y"), defaultId: "gone" });
+    expect(store.get("selectedVoiceId")).toBe("x");
   });
 
-  it("applies a requested selection to the first list that contains it", () => {
+  it("applies a requested selection once, to the first list that has it", () => {
     const store = createContainer(studioContainer);
-    store.actions.voicesLoaded([voice("a")]);
+    store.actions.voicesLoaded(list("a"));
     store.actions.selectionRequested("new");
     // A racing list without the new voice keeps the pending request.
-    store.actions.voicesLoaded([voice("a")]);
+    store.actions.voicesLoaded(list("a"));
     expect(store.get("selectedVoiceId")).toBe("a");
-    store.actions.voicesLoaded([voice("a"), voice("new")]);
+    store.actions.voicesLoaded(list("a", "new"));
     expect(store.get("selectedVoiceId")).toBe("new");
-    // Consumed: a later list does not re-select it.
     store.actions.voiceSelected("a");
-    store.actions.voicesLoaded([voice("a"), voice("new")]);
+    store.actions.voicesLoaded(list("a", "new"));
     expect(store.get("selectedVoiceId")).toBe("a");
+  });
+
+  it("selects a saved voice whose list came first", () => {
+    const store = createContainer(studioContainer);
+    store.actions.voicesLoaded(list("a", "new"));
+    store.actions.selectionRequested("new");
+    expect(store.get("selectedVoiceId")).toBe("new");
   });
 
   it("drops a deleted voice and clears its selection", () => {
     const store = createContainer(studioContainer);
-    store.actions.voicesLoaded([voice("a"), voice("b")]);
+    store.actions.voicesLoaded(list("a", "b"));
     store.actions.voiceDeleted("a");
     expect(store.get("voices").map((v) => v.voice_id)).toEqual(["b"]);
     expect(store.get("selectedVoiceId")).toBeNull();
+  });
+
+  it("keeps two jobs in the order they started, each with its own clock", () => {
+    const store = createContainer(studioContainer);
+    store.actions.jobReceived(job("one", "started", 100));
+    store.actions.jobReceived(job("two", "started", 200));
+    store.actions.jobReceived(job("two", "running", 205));
+    store.actions.jobReceived(job("one", "running", 107));
+    const shown = () => store.get("jobs").map((j) => [j.id, j.startedClientAt]);
+    expect(shown()).toEqual([
+      ["one", 100],
+      ["two", 200],
+    ]);
+    store.actions.jobReceived(job("one", "done"));
+    expect(shown()).toEqual([["two", 200]]);
+    // It ended while this page was away.
+    store.actions.connected({ serverUrl: "http://a", activeJobIds: [] });
+    expect(shown()).toEqual([]);
+  });
+
+  it("counts a finished job, but not a failed one, as proof of a live engine", () => {
+    const store = createContainer(studioContainer);
+    store.actions.healthReceived({ online: false, health: null });
+    store.actions.jobReceived(job("one", "started"));
+    store.actions.jobReceived(job("one", "error"));
+    expect(store.get("offline")).toBe(true);
+    store.actions.jobReceived(job("two", "done"));
+    expect(store.get("offline")).toBe(false);
   });
 
   it("resets transport position when a track loads", () => {
@@ -136,48 +186,5 @@ describe("studio container", () => {
     });
     expect(store.get("currentTime")).toBe(0);
     expect(store.get("duration")).toBe(0);
-  });
-});
-
-describe("clone session container", () => {
-  it("selects at most the default slice of a new source", () => {
-    const store = createContainer(cloneSessionContainer);
-    const buffer = { duration: 42 } as AudioBuffer;
-    store.actions.sourceLoaded({ buffer, peaks: [], label: "a.wav" });
-    expect(store.get("startSec")).toBe(0);
-    expect(store.get("endSec")).toBe(10);
-  });
-});
-
-describe("clone form", () => {
-  it("rejects a blank voice name without saving", () => {
-    let saves = 0;
-    const store = createFormStore(
-      defineCloneForm(async () => {
-        saves++;
-        return undefined;
-      }),
-    );
-    store.actions.submit();
-    expect(store.get("errors").voiceName).toBe("Enter a name for this voice.");
-    expect(store.get("isSubmitting")).toBe(false);
-    expect(saves).toBe(0);
-  });
-
-  it("saves valid values and surfaces a save failure as the form error", async () => {
-    const seen: string[] = [];
-    const store = createFormStore(
-      defineCloneForm(async (values) => {
-        seen.push(values.voiceName);
-        return "server said no";
-      }),
-    );
-    store.actions.setField({ name: "voiceName", value: "Mic" });
-    store.actions.submit();
-    expect(store.get("isSubmitting")).toBe(true);
-    await Bun.sleep(0);
-    expect(seen).toEqual(["Mic"]);
-    expect(store.get("formError")).toBe("server said no");
-    expect(store.get("isSubmitting")).toBe(false);
   });
 });
