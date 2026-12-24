@@ -33,8 +33,17 @@ Checks `uv`, the Python env and extras, `ffmpeg`, the audio player,
 `config.toml`, the LaunchAgent (its `uv` and whether launchd runs it), the
 server's `/health` (with engine load errors, and what holds the port when
 the server is down), Ollama and its chat model, the OpenRouter key when
-that is the provider, and `mcp.json`. Each problem prints the command that
-fixes it. The exit code is 1 when any check fails.
+that is the provider, and `mcp.json` with the commands it names. Each
+problem prints the command that fixes it. The exit code is 1 when any check
+fails.
+
+Two server warnings do not change the exit code:
+
+- **Started before a file changed:** the server still runs older code or
+  settings. Restart it.
+- **Busy with a render, or stuck:** `/health` cannot answer during a render.
+  Wait and try again, or look at `yappr logs`. A restart would end the
+  render.
 
 ```sh
 yappr doctor

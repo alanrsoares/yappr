@@ -1,11 +1,16 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
+  changedSince,
   checks,
   type DoctorEnv,
   exitCode,
   plistValue,
   report,
   runChecks,
+  venvProcessStart,
 } from "./doctor.js";
 import { launchAgent, SYSTEMD_UNIT, systemdUnit } from "./service.js";
 
@@ -62,6 +67,9 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     ollamaModels: async () => ["qwen2.5:14b"],
     hasPythonModule: () => true,
     portHolders: () => [],
+    serverStart: () => null,
+    changedSince: () => [],
+    mcpServers: async () => ({ ok: true, value: {} }),
     ...overrides,
   };
 }
@@ -326,5 +334,144 @@ describe("doctor", () => {
     );
     expect(server?.status).toBe("fail");
     expect(server?.detail).toContain(note);
+  });
+
+  it.each([
+    [["python3.13"], "warn", "yappr logs"],
+    [[], "fail", "yappr setup"],
+  ] as const)(
+    "never advises a restart while a render blocks /health: port held by %p",
+    async (holders, status, fix) => {
+      const server = await find(
+        makeEnv({
+          checkHealth: async () => ({
+            ok: false,
+            message: "The operation timed out.",
+            timedOut: true,
+          }),
+          portHolders: () => holders,
+        }),
+        "server",
+      );
+      expect(server).toMatchObject({ status, fix });
+    },
+  );
+
+  describe("a server older than the checkout", () => {
+    const stale: Partial<DoctorEnv> = {
+      serverStart: () => 1,
+      changedSince: () => ["server.py", "config.toml"],
+    };
+
+    it("warns and restarts the service", async () => {
+      const server = await find(makeEnv(stale), "server");
+      expect(server).toMatchObject({
+        status: "warn",
+        fix: "yappr service install",
+      });
+      expect(server?.detail).toContain(
+        "started before server.py and 1 more changed",
+      );
+    });
+
+    it("does not install a service over a foreground server", async () => {
+      const server = await find(
+        makeEnv({ ...stale, exists: (p) => p.endsWith(".venv") }),
+        "server",
+      );
+      expect(server?.fix).toBe("restart `yappr serve`");
+    });
+
+    it("advises the restart before the logs when an engine failed", async () => {
+      const server = await find(
+        makeEnv({
+          ...stale,
+          checkHealth: async () => ({
+            ok: true,
+            value: { tts: "unavailable", stt: "ready", tts_error: "boom" },
+          }),
+        }),
+        "server",
+      );
+      expect(server).toMatchObject({
+        status: "warn",
+        fix: "yappr service install",
+      });
+      expect(server?.detail).toContain("boom");
+    });
+
+    it("says nothing about a server that this checkout does not run", async () => {
+      const server = await find(
+        makeEnv({ ...stale, serverStart: () => null }),
+        "server",
+      );
+      expect(server?.status).toBe("ok");
+    });
+  });
+
+  it("lists changed server sources and settings, newest first", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "yappr-doctor-"));
+    const config = join(repo, "config.toml");
+    const touch = async (path: string, sec: number) => {
+      mkdirSync(dirname(path), { recursive: true });
+      await Bun.write(path, "");
+      utimesSync(path, sec, sec);
+    };
+    await touch(join(repo, "python/server.py"), 300);
+    await touch(join(repo, "python/adapters/kokoro_engine.py"), 400);
+    await touch(join(repo, "python/config.py"), 100);
+    await touch(join(repo, "python/tests/test_server.py"), 500);
+    await touch(config, 350);
+    expect(changedSince(200_000, repo, config)).toEqual([
+      "kokoro_engine.py",
+      "config.toml",
+      "server.py",
+    ]);
+  });
+
+  it("reads the start of a process only when the venv runs it", () => {
+    const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(9e3)"]);
+    const pid = String(child.pid);
+    const start = venvProcessStart(pid, dirname(process.execPath));
+    const other = venvProcessStart(pid, "/no/such/venv");
+    child.kill();
+    expect(start).toBeGreaterThan(Date.now() - 60_000);
+    expect(start).toBeLessThanOrEqual(Date.now());
+    expect(other).toBeNull();
+  });
+
+  describe("mcp", () => {
+    const withMcp = (overrides: Partial<DoctorEnv>) =>
+      find(makeEnv({ exists: () => true, ...overrides }), "mcp");
+
+    it("warns about a file that chat cannot read", async () => {
+      const mcp = await withMcp({
+        mcpServers: async () => ({ ok: false, message: "JSON Parse error" }),
+      });
+      expect(mcp?.status).toBe("warn");
+      expect(mcp?.detail).toContain("JSON Parse error");
+    });
+
+    it("names each server that cannot start", async () => {
+      const mcp = await withMcp({
+        which: (bin, searchPath) =>
+          bin === "gone" || (bin === "own" && searchPath !== "/own/bin")
+            ? null
+            : `/bin/${bin}`,
+        mcpServers: async () => ({
+          ok: true,
+          value: {
+            a: { command: "gone" },
+            b: {},
+            c: { url: "http://localhost:1/mcp" },
+            d: { command: "own", env: { PATH: "/own/bin" } },
+          },
+        }),
+      });
+      expect(mcp?.status).toBe("warn");
+      expect(mcp?.detail).toBe(
+        "a: gone not found; b: needs a command or a url",
+      );
+    });
   });
 });

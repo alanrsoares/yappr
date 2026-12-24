@@ -106,7 +106,7 @@ export function openMcpTools(
     defaultTimeoutMs = DEFAULT_TOOL_CALL_TIMEOUT_MS,
   }: OpenMcpToolsOptions = {},
 ): ResultAsync<McpTools, McpError> {
-  return readServers(configPath).flatMap((servers) =>
+  return readMcpServers(configPath).flatMap((servers) =>
     tryAsync(
       () => connectAll(servers, transports, defaultTimeoutMs),
       toMcpError,
@@ -114,7 +114,8 @@ export function openMcpTools(
   );
 }
 
-function readServers(
+/** The servers an MCP config names. A missing config names none. */
+export function readMcpServers(
   configPath: string,
 ): ResultAsync<Record<string, McpServerConfig>, McpError> {
   return tryAsync(async () => {

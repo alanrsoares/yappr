@@ -71,9 +71,10 @@ yappr doctor --json    # machine-readable; exits 1 when a check fails
 `doctor` checks `uv`, the Python env and its extras, `ffmpeg`, the audio
 player, `config.toml`, the LaunchAgent (its `uv` and whether launchd runs
 it), the server's `/health` (including engine load errors, and what holds
-the port when the server is down), Ollama and its chat model, the
-OpenRouter key when that is the provider, and `mcp.json`. Each problem
-comes with the command that fixes it.
+the port when the server is down), whether the server is older than its code
+or settings, Ollama and its chat model, the OpenRouter key when that is the
+provider, and `mcp.json` with the commands it names. Each problem comes with
+the command that fixes it.
 
 ## Start Ollama
 
