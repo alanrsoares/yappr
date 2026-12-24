@@ -6,7 +6,9 @@ real route → speech → adapter → codec path.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import gc
 import io
 import json
 from typing import TYPE_CHECKING, Any
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
     from result import Result
+    from speech import Speech
     from tests.conftest import FloatArray
 
 _FAKE_SAMPLES_24K = 2 * 1_200  # two 50 ms chunks at 24 kHz (see conftest)
@@ -191,6 +194,56 @@ def test_stream_failure_part_way_ends_stream_early(client: TestClient) -> None:
     response = _tts(client, f"{_STREAM}?output_format=pcm_24000")
     assert response.status_code == 200
     assert len(response.content) == 1_200 * 2
+
+
+@pytest.mark.usefixtures("client")
+@pytest.mark.parametrize("pieces_heard", [0, 1])
+def test_a_client_that_leaves_a_stream_gives_up_its_turn(pieces_heard: int) -> None:
+    """Straight ASGI: TestClient always reads a response to its end."""
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "path": _STREAM,
+        "raw_path": _STREAM.encode(),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "state": {},
+    }
+
+    async def leave() -> None:
+        gone = asyncio.Event()
+        heard = 0
+        asked = False
+        if not pieces_heard:
+            gone.set()
+
+        async def receive() -> dict[str, Any]:
+            nonlocal asked
+            if not asked:
+                asked = True
+                return {"type": "http.request", "body": b'{"text": "hi"}'}
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Any) -> None:
+            nonlocal heard
+            heard += bool(message.get("body"))
+            if heard == pieces_heard:
+                gone.set()
+            await asyncio.sleep(0)  # as a socket does: the disconnect gets noticed
+
+        await app(scope, receive, send)
+        speech: Speech = app.state.speech
+        rendered = await asyncio.wait_for(speech.synthesize("next"), timeout=2)
+        assert isinstance(rendered, Ok)
+
+    gc.disable()  # the collector would close the dropped stream, some day
+    try:
+        asyncio.run(leave())
+    finally:
+        gc.enable()
 
 
 def test_stream_503_when_engine_unloaded(client: TestClient) -> None:

@@ -19,7 +19,7 @@ import os
 import threading
 import time
 import warnings
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 
@@ -39,7 +39,9 @@ from speech import Speech, UnknownVoiceError
 from voices import InvalidSampleError, VoiceStore, decode_sample
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+
+    from starlette.types import Receive, Scope, Send
 
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -546,6 +548,19 @@ async def elevenlabs_text_to_speech_with_timestamps(
     )
 
 
+class _SpeechStream(StreamingResponse):
+    """Closes the stream when the response ends. Starlette drops it unclosed when the
+    client leaves, and an open stream keeps its turn, so no one could speak after it."""
+
+    def __init__(self, chunks: AsyncGenerator[bytes], media_type: str) -> None:
+        super().__init__(chunks, media_type=media_type)
+        self._chunks = chunks
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async with aclosing(self._chunks):
+            await super().__call__(scope, receive, send)
+
+
 @app.post(
     "/v1/text-to-speech/{voice_id}/stream",
     response_class=StreamingResponse,
@@ -569,7 +584,7 @@ async def elevenlabs_text_to_speech_stream(
     speed = body.voice_settings.speed if body.voice_settings else None
     result = await _speech(request).stream(body.text, voice=voice_id, speed=speed, fmt=fmt)
     return result.match(
-        ok=lambda chunks: StreamingResponse(chunks, media_type=fmt.media_type),
+        ok=lambda chunks: _SpeechStream(chunks, fmt.media_type),
         err=_raise_internal_server_error,
     )
 
