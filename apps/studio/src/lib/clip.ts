@@ -5,7 +5,8 @@ import {
   sliceAudioBufferToMono,
 } from "./audio.js";
 
-export const CLIP_BUCKETS = 160;
+/** Finer than the widest waveform: `Bars` averages it down to the bars that fit. */
+export const CLIP_BUCKETS = 2000;
 
 /** Duration and waveform of rendered audio; empty when the browser cannot decode it. */
 export async function measureClip(blob: Blob) {

@@ -46,6 +46,10 @@ tts_backend = "qwen3"
 
 ## 4. Clone a voice
 
+The quickest way is **Clone** in [Studio](@/commands/studio.md): record, trim,
+correct the transcript and save. To use the HTTP API instead, follow the steps
+below.
+
 Record 5–10 seconds of clean speech and write down exactly what was said.
 Then pass both as `reference`:
 

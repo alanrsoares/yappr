@@ -1,11 +1,21 @@
+<p align="center">
+  <img src="apps/docs/static/yappr-hero.svg" alt="Seven Yapprs in a row, each with a waveform for a mouth" width="720">
+</p>
+
 # Yappr
 
-Yappr is a local voice server and a headless CLI. The server runs Kokoro TTS and Whisper STT and exposes an ElevenLabs-compatible TTS API. The CLI chats with Ollama or OpenRouter and can call MCP tools.
+Yappr is a local voice server, a headless CLI and a web Studio. The server runs Kokoro TTS and Whisper STT and exposes an ElevenLabs-compatible TTS API. The CLI chats with Ollama or OpenRouter and can call MCP tools.
 
 It targets Apple Silicon. Audio and transcripts stay on your machine; chat leaves it only when you pick `--provider openrouter`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/static/studio-dark.png">
+  <img src="apps/docs/static/studio-light.png" alt="Yappr Studio: a voice speaks a script while its words light up">
+</picture>
+
 ## Features
 
+- **Yappr Studio:** a local web page to speak, clone and design voices. Every voice has its own face, and its mouth moves with the audio.
 - **Kokoro TTS:** the 82M-parameter Kokoro model. On Apple Silicon, Qwen3-TTS can replace it and clone a voice from a short reference clip. Kyutai Pocket TTS is a CPU option with 27 preset voices, and Ming-3.0-tts is a second Apple Silicon option with cloning (see `python/README.md`).
 - **Whisper STT:** local speech-to-text via `faster-whisper`, or Parakeet TDT v3 for 25 European languages.
 - **Chat:** Ollama models such as `qwen2.5`, or OpenRouter.
@@ -115,7 +125,21 @@ Piped stdin works too: `speak` reads it when no text is given, and `chat` adds i
 
 Flags: `--voice`, `--speed`, `--model`, `--provider ollama|openrouter`, `--device <mic id>`, `--out <file>` (scribe). Env: `YAPPR_SERVER_URL` (speech server, default `http://localhost:8000`), `YAPPR_API_KEY` (the server's key, else top-level `api_key` in `config.toml`), `OLLAMA_HOST`, `OPENROUTER_API_KEY`, `YAPPR_MCP_CONFIG`.
 
-### 5. Meeting notes (scribe)
+### 5. Yappr Studio
+
+```bash
+yappr studio                     # --port <n>, --no-open
+```
+
+Studio opens in your browser and works against the running server. It has three workspaces:
+
+- **Speak:** write a script, choose a voice and press ⌘⏎. Each render is kept as a take until you close the page.
+- **Clone:** record or open 5 to 10 seconds of speech, trim it, correct the transcript and save it as a voice.
+- **Design:** describe a voice in words, render takes and save the one you like.
+
+Cloning, design and speed depend on the engine. Studio disables what the loaded engine cannot do. Press `?` for the shortcuts.
+
+### 6. Meeting notes (scribe)
 
 `scribe` records in 30 s chunks, appends each transcript line to a markdown file as it goes, and adds a summary (key points, decisions, action items) when you press Enter. The summary runs without MCP tools. Set `stt_diarize = true` in `config.toml` and run `yappr setup` to label speakers (`Speaker 1`, `Speaker 2`, …).
 
@@ -125,12 +149,11 @@ yappr scribe --device 0 --out notes.md --model qwen2.5:14b
 
 To capture a call's audio as well as your mic on macOS, install [BlackHole](https://github.com/ExistentialAudio/BlackHole). In Audio MIDI Setup, create a Multi-Output Device (speakers + BlackHole) for the call output and an Aggregate Device (mic + BlackHole) for input. Pass the Aggregate Device's index from `yappr devices` to `--device`.
 
-### 6. Audiobooks (book)
+### 7. Audiobooks (book)
 
 `book` narrates a Markdown, text or EPUB file into an M4B with chapter markers (`.m4a` and `.mp3` work too). In Markdown, the shallowest heading level splits chapters; a single top heading above deeper ones is the book title. EPUB chapters follow the spine. Project Gutenberg license headers and footers are skipped. Each chunk of a few sentences is rendered once and kept in `~/.yappr/books/`, so a rerun resumes after a failure or Ctrl+C. It also re-renders only the chunks whose text changed, for example after you fix a typo in the book.
 
 ```bash
-yappr studio                                # Web page: speak, clone and design voices
 yappr book novel.epub                       # → novel.m4b, engine default voice
 yappr book story.md --voice narrator        # a Breeze design voice from [breeze_voices]
 yappr book alice.epub --design "A warm, unhurried older woman with a soft British accent."
@@ -139,7 +162,7 @@ yappr book story.md --ref ~/me.wav --ref-text "Exact words in the clip." -o stor
 
 For one narrator across the book, use Qwen3 Base or Breeze: both clone a seeded anchor clip, so the voice stays the same between runs. With Breeze, `--design` describes the narrator in words, with no config change. The server designs that voice once and then clones it for every chunk (Breeze weights are non-commercial only). Set `loudness_lufs` (about -19) in `config.toml` so every chunk has the same loudness. Rendering takes about as long as the audio on Qwen3 1.7B on an Apple silicon Mac. If you change a voice's design, a `[pronunciations]` entry or the server's narration settings, delete the book's cache directory to render it again.
 
-### 7. ElevenLabs-compatible API
+### 8. ElevenLabs-compatible API
 
 ElevenLabs clients can use the server as a drop-in replacement. Set their base URL to `http://127.0.0.1:8000`. If the server sets `api_key`, set the client's API key to the same value. See `python/README.md`.
 

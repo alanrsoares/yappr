@@ -39,6 +39,49 @@ export function computeWaveformPeaks(
   return Array.from(raw, (v) => Math.min(1, v * scale));
 }
 
+/** Average peaks into `count` bars, and scale the loudest bar to 1. */
+export function fitPeaks(peaks: readonly number[], count: number): number[] {
+  if (peaks.length === 0 || count <= 0) return [];
+  const step = peaks.length / count;
+  const bars = Array.from({ length: count }, (_, i) => {
+    const start = Math.floor(i * step);
+    const part = peaks.slice(
+      start,
+      Math.max(start + 1, Math.floor((i + 1) * step)),
+    );
+    return part.reduce((sum, peak) => sum + peak, 0) / part.length;
+  });
+  const loudest = Math.max(...bars);
+  return loudest > 0 ? bars.map((bar) => bar / loudest) : bars;
+}
+
+/** How loud the audio is around `progress` (0 to 1), averaged over about 80 ms. */
+export function levelAt(
+  peaks: readonly number[],
+  progress: number,
+  duration: number,
+) {
+  if (peaks.length === 0 || duration <= 0) return 0;
+  const reach = (peaks.length * 0.04) / duration;
+  const at = progress * peaks.length;
+  const start = Math.min(peaks.length - 1, Math.max(0, Math.floor(at - reach)));
+  const near = peaks.slice(start, Math.max(start + 1, Math.ceil(at + reach)));
+  return near.reduce((sum, peak) => sum + peak, 0) / near.length;
+}
+
+/**
+ * How open a mouth is, from the middle outwards: the sides follow a moment
+ * later. The square root lets quiet speech open it too.
+ */
+export const mouthAt = (
+  peaks: readonly number[],
+  progress: number,
+  duration: number,
+) =>
+  [0, 0.045, 0.09].map((delay) =>
+    Math.sqrt(levelAt(peaks, progress - delay / duration, duration)),
+  );
+
 /** Mix an `AudioBuffer` to mono float32 and slice `[startSec, endSec]`. */
 export function sliceAudioBufferToMono(
   buffer: AudioBuffer,

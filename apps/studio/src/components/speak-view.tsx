@@ -1,19 +1,36 @@
-import type { ElevenLabsVoice, HealthResponse } from "@yappr/sdk/speech";
+import type { ElevenLabsVoice } from "@yappr/sdk/speech";
 import type { FC } from "react";
 import { useId, useMemo } from "react";
 import { captionWords, spokenCount } from "../lib/caption.js";
-import { voiceColour } from "../lib/voice-colour.js";
 import type { Track } from "../state/studio.js";
 import { Caption } from "./caption.js";
-import { Button, Hint, Kbd, Label, Mono } from "./ui.js";
+import { Button, Kbd } from "./ui.js";
+import { YapprFace } from "./yappr-face.js";
+
+const STARTERS = [
+  [
+    "Spill some gossip",
+    "So, you didn't hear this from me, but the printer on the third floor has been lying about the paper jam. For months.",
+  ],
+  [
+    "Rant about meetings",
+    "This could have been an email. It could have been half an email. Honestly, it could have been a shrug.",
+  ],
+  [
+    "Read the weather",
+    "Good evening. Tomorrow will be sunny, then smug about it, with rain at the exact moment you hang the washing out.",
+  ],
+  [
+    "Tell a bedtime story",
+    "Once upon a time there was a very small dragon who was afraid of matches. Her name was Brenda, and this was a problem.",
+  ],
+] as const;
 
 interface SpeakViewProps {
   voice: ElevenLabsVoice | null;
   text: string;
   onText: (text: string) => void;
-  speed: number;
-  onSpeed: (speed: number) => void;
-  health: HealthResponse | null;
+  onPickVoice: () => void;
   ready: boolean;
   speaking: boolean;
   error: string | null;
@@ -21,118 +38,108 @@ interface SpeakViewProps {
   track: Track | null;
   /** Position in the track, 0 to 1. */
   progress: number;
-  playing: boolean;
+  /** How open the mouth of the voice is; `null` when the track does not play. */
+  mouth: readonly number[] | null;
 }
 
 export const SpeakView: FC<SpeakViewProps> = ({
   voice,
   text,
   onText,
-  speed,
-  onSpeed,
-  health,
+  onPickVoice,
   ready,
   speaking,
   error,
   onSpeak,
   track,
   progress,
-  playing,
+  mouth,
 }) => {
   const scriptId = useId();
-  const speedId = useId();
   const words = useMemo(() => captionWords(text), [text]);
-  // The script lights up only while the player holds a take of exactly this text.
-  // Once it stops, a newly chosen voice takes the script over.
-  const live =
-    track !== null &&
-    track.text === text.trim() &&
-    (playing || track.voiceId === voice?.voice_id);
-  const canSpeed = Boolean(health?.tts_features?.speed);
+  const length = text.trim().length;
+  // The script follows along only while a take of exactly this text plays.
+  const live = mouth !== null && track?.text === text.trim();
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col gap-6">
-      <div
-        className="flex-1"
-        data-voice={voiceColour(live ? track.voiceId : voice?.voice_id)}
+    <div className="mx-auto flex min-h-full w-full max-w-[52rem] flex-col gap-4 pt-6 md:pt-12">
+      <button
+        className="-ml-2 flex max-w-full items-center gap-3 self-start rounded-xl p-2 pr-4 text-left transition-colors duration-150 hover:bg-raised"
+        onClick={onPickVoice}
+        title="Choose a voice (/)"
+        type="button"
       >
-        <label
-          className="mb-2 block text-lg font-semibold text-voice"
-          htmlFor={scriptId}
-        >
-          {(live ? track.label : voice?.name) ?? "Choose a voice"}
-          <span className="sr-only">, script</span>
-        </label>
-        <div className="script">
-          <div aria-hidden="true">
-            <Caption
-              spoken={live ? spokenCount(words, progress) : 0}
-              words={words}
-            />
-            {/* Keeps the box one line tall when empty and after a final line break. */}
-            {"\u200b"}
-          </div>
-          <textarea
-            id={scriptId}
-            onChange={(e) => onText(e.target.value)}
-            placeholder="Write what the voice should say"
-            spellCheck
-            value={text}
+        <YapprFace
+          className="size-12"
+          greets
+          key={voice?.voice_id}
+          mouth={live && track?.voiceId === voice?.voice_id ? mouth : null}
+          thinking={speaking}
+          voiceId={voice?.voice_id}
+          watches
+        />
+        <span className="min-w-0">
+          <span className="block truncate text-base font-semibold">
+            {voice?.name ?? "Nobody yet"}
+          </span>
+          <span className="flex items-center gap-1.5 text-sm text-muted">
+            {voice ? "Change voice" : "Choose a voice"}
+            <Kbd>/</Kbd>
+          </span>
+        </span>
+      </button>
+      <label className="sr-only" htmlFor={scriptId}>
+        Script
+      </label>
+      <div className="script flex-1">
+        <div aria-hidden="true">
+          <Caption
+            spoken={live ? spokenCount(words, progress) : words.length}
+            words={words}
           />
+          {/* Keeps the box one line tall when empty and after a final line break. */}
+          {"\u200b"}
         </div>
+        <textarea
+          id={scriptId}
+          onChange={(e) => onText(e.target.value)}
+          placeholder="What should I say?"
+          spellCheck
+          value={text}
+        />
       </div>
+      {text === "" && (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted">Or let me yap about something</p>
+          <div className="flex flex-wrap gap-2">
+            {STARTERS.map(([name, script]) => (
+              <Button key={name} onClick={() => onText(script)} type="button">
+                {name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
       {error && (
         <p className="break-words text-alert" role="alert">
           {error}
         </p>
       )}
-      <div
-        className="sticky bottom-0 flex flex-wrap items-center gap-x-6 gap-y-3 bg-ground py-4"
-        data-voice={voiceColour(voice?.voice_id)}
-      >
+      <div className="sticky bottom-0 flex items-center justify-between gap-4 bg-ground py-4">
+        <span className="text-sm text-muted tabular-nums">
+          {length.toLocaleString("en")}{" "}
+          {length === 1 ? "character" : "characters"}
+        </span>
         <Button
-          $look="voice"
+          $look="primary"
           $size="md"
-          disabled={!ready || !voice || !text.trim() || speaking}
+          disabled={!ready || !voice || length === 0 || speaking}
           onClick={onSpeak}
           type="button"
         >
-          <span className="max-w-56 truncate">
-            {speaking
-              ? "Speaking…"
-              : voice
-                ? `Speak as ${voice.name}`
-                : "Speak"}
-          </span>
+          {speaking ? "Clearing throat…" : "Yap it"}
           <Kbd>⌘⏎</Kbd>
         </Button>
-        <div className="flex items-center gap-3">
-          <Label htmlFor={speedId}>Speed</Label>
-          <input
-            className="w-32"
-            disabled={!canSpeed}
-            id={speedId}
-            max={2}
-            min={0.5}
-            onChange={(e) => onSpeed(Number(e.target.value))}
-            step={0.05}
-            type="range"
-            value={canSpeed ? speed : 1}
-          />
-          {canSpeed ? (
-            <Mono className="w-11 text-muted">{speed.toFixed(2)}×</Mono>
-          ) : (
-            health && (
-              <Hint>
-                {health.tts_backend ?? "This engine"} has no speed control
-              </Hint>
-            )
-          )}
-        </div>
-        <Mono className="ml-auto text-muted">
-          {text.trim().length}{" "}
-          {text.trim().length === 1 ? "character" : "characters"}
-        </Mono>
       </div>
     </div>
   );

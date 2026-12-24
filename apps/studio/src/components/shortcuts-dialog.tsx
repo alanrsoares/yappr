@@ -4,10 +4,10 @@ import { Button, Kbd } from "./ui.js";
 
 const ROWS: [string[], string][] = [
   [["1", "2", "3"], "Go to Speak, Clone or Design"],
-  [["⌘⏎"], "Speak, save the clone, or render a design"],
+  [["⌘⏎"], "Yap it, save the clone, or render a design"],
   [["Space"], "Play or pause"],
   [["[", "]"], "Play the previous or next take"],
-  [["/"], "Filter voices, then ↑ ↓ to choose"],
+  [["/"], "Choose a voice: type, or use ↑ ↓"],
   [["R"], "Start or stop recording in Clone"],
   [["Esc"], "Leave a field, or discard a recording"],
   [["?"], "Show this list"],
@@ -19,7 +19,7 @@ export const ShortcutsDialog: FC<{ onClose: () => void }> = ({ onClose }) => {
   return (
     <dialog
       aria-labelledby="shortcuts-title"
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-line bg-panel p-6 text-ink backdrop:bg-black/60"
+      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-2xl bg-dialog p-6 shadow-dialog text-ink backdrop:bg-black/50"
       onClose={onClose}
       ref={ref}
     >

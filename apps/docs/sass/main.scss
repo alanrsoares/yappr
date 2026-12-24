@@ -537,6 +537,21 @@ kbd {
 }
 
 /* Prose */
+/* Screenshots follow the theme */
+.shot {
+  display: block;
+  margin: 1.5rem 0;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+:root[data-theme="light"] .shot-dark,
+:root:not([data-theme="light"]) .shot-light {
+  display: none;
+}
+
 .prose h2 {
   margin: 2.2rem 0 0.75rem;
   padding-top: 0.5rem;

@@ -2,7 +2,10 @@ import { describe, expect, it } from "bun:test";
 import {
   computeWaveformPeaks,
   encodeMonoWav,
+  fitPeaks,
   formatTimecode,
+  levelAt,
+  mouthAt,
 } from "./audio.js";
 
 describe("studio audio utilities", () => {
@@ -22,6 +25,29 @@ describe("studio audio utilities", () => {
     expect(peaks[1]).toBeCloseTo(1.0, 3);
     expect(peaks[2]).toBeCloseTo(0.2, 3);
     expect(peaks[3]).toBe(0);
+  });
+
+  it("fits peaks to any number of bars", () => {
+    expect(fitPeaks([0.2, 0.4, 0.1, 0.1], 2)).toEqual(
+      [1, 0.1 / 0.3].map((v) => expect.closeTo(v, 5)),
+    );
+    expect(fitPeaks([0.5, 1], 4)).toEqual([0.5, 0.5, 1, 1]);
+    expect(fitPeaks([0, 0], 2)).toEqual([0, 0]);
+    expect(fitPeaks([], 3)).toEqual([]);
+  });
+
+  it("reads the level around a position", () => {
+    // Ten peaks a second, so the window is one or two peaks wide.
+    const peaks = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1];
+    expect(levelAt(peaks, 0, 1)).toBe(0);
+    expect(levelAt(peaks, 0.5, 1)).toBeCloseTo(0.5);
+    expect(levelAt(peaks, 1, 1)).toBe(1);
+    expect(levelAt([], 0.5, 1)).toBe(0);
+    // The sound has just begun: the middle of the mouth opens before the sides.
+    const [middle = 0, , side = 0] = mouthAt(peaks, 0.55, 1);
+    expect(middle).toBeGreaterThan(side);
+    expect(mouthAt(peaks, 0, 1)).toEqual([0, 0, 0]);
+    expect(levelAt(peaks, 0.5, 0)).toBe(0);
   });
 
   it("encodes valid 16-bit mono PCM WAV bytes", async () => {

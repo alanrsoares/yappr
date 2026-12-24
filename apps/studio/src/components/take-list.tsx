@@ -12,10 +12,13 @@ import { voiceColour } from "../lib/voice-colour.js";
 import type { Take } from "../state/studio.js";
 import { Bars } from "./bars.js";
 import { Button, Hint, Input, Mono } from "./ui.js";
+import { YapprFace } from "./yappr-face.js";
 
 interface TakeListProps {
   takes: readonly Take[];
   playingId: string | null;
+  /** Position in the playing take, 0 to 1. */
+  progress: number;
   canSave: boolean;
   onPlay: (take: Take) => void;
   onReuse: (take: Take) => void;
@@ -27,6 +30,7 @@ interface TakeListProps {
 export const TakeList: FC<TakeListProps> = ({
   takes,
   playingId,
+  progress,
   canSave,
   onPlay,
   onReuse,
@@ -51,37 +55,30 @@ export const TakeList: FC<TakeListProps> = ({
 
   return (
     <section aria-label="Takes" className="flex min-h-0 flex-col">
-      <h2 className="px-4 pt-4 pb-2 text-base font-semibold">
-        Takes{" "}
-        {takes.length > 0 && (
-          <span className="font-normal text-muted tabular-nums">
-            {takes.length}
-          </span>
-        )}
-      </h2>
       {takes.length === 0 ? (
-        <Hint className="px-4 pb-6">
-          Every render lands here, so you can compare voices on the same words.
-          Takes stay until you close this page.
+        <Hint className="p-4">
+          Nobody has said a word yet. Every render lands here, so you can
+          compare voices on the same words. Takes stay until you close this
+          page.
         </Hint>
       ) : (
-        <ol className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <ol className="min-h-0 flex-1 overflow-y-auto p-2">
           {takes.map((take) => (
             <li
               aria-current={playingId === take.id || undefined}
-              className="rounded-lg transition-colors duration-150 not-aria-current:hover:bg-raised/60 aria-[current]:bg-raised"
+              className="rounded-xl transition-colors duration-150 not-aria-current:hover:bg-raised/60 aria-[current]:bg-raised"
               data-voice={voiceColour(take.voiceId)}
               key={take.id}
             >
               <button
                 aria-label={`Play take ${take.index}, ${take.voiceName}`}
-                className="block w-full rounded-lg px-2 pt-2 text-left"
+                className="block w-full rounded-xl px-2 pt-2 text-left"
                 onClick={() => onPlay(take)}
                 type="button"
               >
-                <span className="flex items-baseline gap-2">
-                  <Mono className="text-muted">{take.index}</Mono>
-                  <span className="min-w-0 flex-1 truncate text-base font-semibold text-voice">
+                <span className="flex items-center gap-2">
+                  <YapprFace voiceId={take.voiceId} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {take.voiceName}
                   </span>
                   {take.speed !== 1 && (
@@ -91,7 +88,11 @@ export const TakeList: FC<TakeListProps> = ({
                     {formatTimecode(take.duration)}
                   </Mono>
                 </span>
-                <Bars className="my-1.5 h-7 w-full" peaks={take.peaks} />
+                <Bars
+                  className="my-1.5 h-8 w-full"
+                  peaks={take.peaks}
+                  progress={playingId === take.id ? progress : 1}
+                />
                 <span className="line-clamp-2 text-muted">{take.text}</span>
               </button>
               <div className="flex items-center px-1 pb-1">
@@ -107,7 +108,7 @@ export const TakeList: FC<TakeListProps> = ({
                 </Button>
                 <a
                   aria-label={`Download take ${take.index}`}
-                  className="inline-flex size-8 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink"
+                  className="inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors duration-150 hover:bg-raised hover:text-ink"
                   download={wavName(take.voiceName, "take", take.index)}
                   href={take.url}
                   title="Download WAV"

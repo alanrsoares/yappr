@@ -3,10 +3,11 @@ import type { HealthResponse } from "@yappr/sdk/speech";
 import { captionWords, currentLine, spokenCount } from "./caption.js";
 import { wavName } from "./clip.js";
 import { engineProblem } from "./engine-status.js";
+import { gaze } from "./gaze.js";
 import { shortcutFor } from "./shortcuts.js";
 import { hasTrait, toggleTrait } from "./traits.js";
 import { moveEdge } from "./trim.js";
-import { voiceColour } from "./voice-colour.js";
+import { voiceColour, voiceEyes } from "./voice-colour.js";
 
 describe("live caption", () => {
   const text = "  Hello there.\nHow are you?  ";
@@ -43,6 +44,21 @@ it("gives a voice one stable colour, and no colour to a clip that is not a voice
   const ids = Array.from({ length: 200 }, (_, i) => `voice_${i}`);
   expect([...new Set(ids.map(voiceColour))].sort()).toEqual([..."01234567"]);
   expect(voiceColour(null)).toBe("none");
+  const eyes = ids.map((id) => voiceEyes(id, 4));
+  expect(eyes).toEqual(ids.map((id) => voiceEyes(id, 4)));
+  expect([...new Set(eyes)].sort()).toEqual([0, 1, 2, 3]);
+  expect(voiceEyes(null, 4)).toBe(0);
+});
+
+it("turns eyes towards a point, but never out of the face", () => {
+  const eyes = { x: 100, y: 100 };
+  expect(gaze(eyes, eyes)).toEqual({ x: 0, y: 0 });
+  const near = gaze(eyes, { x: 130, y: 100 });
+  const far = gaze(eyes, { x: 9000, y: 100 });
+  expect(near.x).toBeGreaterThan(0);
+  expect(far.x).toBeGreaterThan(near.x);
+  expect(far.x).toBeLessThan(2.2);
+  expect(gaze(eyes, { x: 100, y: 0 }).y).toBeLessThan(0);
 });
 
 describe("shortcuts", () => {

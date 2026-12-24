@@ -1,37 +1,11 @@
 /* Scan only Studio: by default Tailwind scans the folder that `yappr studio` started in. */
 @import "tailwindcss" source("./");
 
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("./fonts/atkinson-hyperlegible-next-latin-ext.woff2") format("woff2");
-  unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
-    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4,
-    U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  font-weight: 200 800;
-  font-display: swap;
-  src: url("./fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Atkinson Hyperlegible Mono";
-  font-weight: 400;
-  font-display: swap;
-  src: url("./fonts/atkinson-hyperlegible-mono-400-latin.woff2") format("woff2");
-}
-
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-  --font-sans:
-    "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, Menlo, monospace;
+  --font-sans: system-ui, sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
   --text-*: initial;
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;
@@ -44,71 +18,231 @@
   --color-*: initial;
   --color-ground: var(--ground);
   --color-panel: var(--panel);
+  --color-dialog: var(--dialog);
   --color-raised: var(--raised);
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-alert: var(--alert);
-  /* The voice in scope: set by data-voice on any ancestor. White means "not a voice yet". */
+  --color-good: var(--good);
   --color-voice: var(--voice);
-  --color-on-voice: var(--on-voice);
+  --shadow-dialog: 0 24px 64px -12px rgb(0 0 0 / 0.35);
 }
 
 :root {
   color-scheme: dark;
-  --ground: oklch(0.2 0.045 268);
-  --panel: oklch(0.235 0.05 268);
-  --raised: oklch(0.29 0.055 268);
-  --line: oklch(0.38 0.055 268);
-  --ink: oklch(0.97 0.01 268);
-  --muted: oklch(0.77 0.035 268);
+  --ground: oklch(0.17 0 0);
+  --panel: oklch(0.195 0 0);
+  --dialog: oklch(0.225 0 0);
+  --raised: oklch(0.275 0 0);
+  --line: oklch(0.3 0 0);
+  --ink: oklch(0.97 0 0);
+  --muted: oklch(0.71 0 0);
   --alert: oklch(0.72 0.18 25);
-  --voice-l: 0.85;
-  --voice-c: 0.13;
-  --on-voice: oklch(0.2 0.045 268);
+  --good: oklch(0.75 0.16 150);
+  /* Outside a voice, a waveform is ink. */
+  --voice: var(--ink);
+  --voice-l: 0.8;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: linear(0, 0.52 12%, 1.12 28%, 1.05 42%, 0.98 58%, 1.01 76%, 1);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --ground: oklch(0.985 0.006 268);
-  --panel: oklch(0.955 0.014 268);
-  --raised: oklch(0.915 0.022 268);
-  --line: oklch(0.82 0.03 268);
-  --ink: oklch(0.25 0.05 268);
-  --muted: oklch(0.46 0.045 268);
+  --ground: oklch(1 0 0);
+  --panel: oklch(0.985 0 0);
+  --dialog: oklch(1 0 0);
+  --raised: oklch(0.955 0 0);
+  --line: oklch(0.915 0 0);
+  --ink: oklch(0.17 0 0);
+  --muted: oklch(0.52 0 0);
   --alert: oklch(0.52 0.2 25);
-  --voice-l: 0.47;
-  --voice-c: 0.13;
-  --on-voice: oklch(0.99 0.005 268);
+  --good: oklch(0.6 0.15 150);
+  --voice-l: 0.58;
 }
 
-:root,
+/* A voice: a two-tone face, and one hue for its waveform. */
+[data-voice] {
+  --voice: oklch(var(--voice-l) 0.155 var(--hue));
+}
 [data-voice="none"] {
+  --body: var(--line);
+  --feature: var(--ink);
   --voice: var(--ink);
 }
+[data-voice="brand"] {
+  --body: oklch(0.88 0.172 90);
+  --feature: oklch(0.22 0.03 90);
+}
+/* lime */
 [data-voice="0"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 98);
+  --hue: 118;
+  --body: oklch(0.87 0.19 118);
+  --feature: oklch(0.29 0.07 130);
 }
+/* teal */
 [data-voice="1"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 205);
+  --hue: 195;
+  --body: oklch(0.43 0.08 195);
+  --feature: oklch(0.91 0.1 180);
 }
+/* green */
 [data-voice="2"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 148);
+  --hue: 152;
+  --body: oklch(0.47 0.12 152);
+  --feature: oklch(0.93 0.14 130);
 }
+/* raspberry */
 [data-voice="3"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 335);
+  --hue: 5;
+  --body: oklch(0.56 0.21 5);
+  --feature: oklch(0.93 0.055 350);
 }
+/* tangerine */
 [data-voice="4"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 62);
+  --hue: 45;
+  --body: oklch(0.71 0.19 45);
+  --feature: oklch(0.25 0.07 35);
 }
+/* violet */
 [data-voice="5"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 295);
+  --hue: 290;
+  --body: oklch(0.47 0.2 290);
+  --feature: oklch(0.9 0.075 300);
 }
+/* oxblood */
 [data-voice="6"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 122);
+  --hue: 25;
+  --body: oklch(0.41 0.13 22);
+  --feature: oklch(0.86 0.1 45);
 }
+/* cobalt */
 [data-voice="7"] {
-  --voice: oklch(var(--voice-l) var(--voice-c) 245);
+  --hue: 262;
+  --body: oklch(0.5 0.2 262);
+  --feature: oklch(0.93 0.05 240);
+}
+
+.yappr-eyes,
+.yappr-bar {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* The whole face turns a little and the eyes turn more, so it seems to have depth. */
+.yappr-features,
+.yappr-gaze {
+  transform: translate(
+    calc(var(--gaze-x, 0px) * 0.5),
+    calc(var(--gaze-y, 0px) * 0.5)
+  );
+  transition: transform 180ms ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .yappr-face {
+    transform-origin: 50% 90%;
+    transition: transform 420ms var(--spring);
+  }
+  .yappr-bar {
+    transition: transform 420ms var(--spring);
+  }
+  /* Attention: it perks up and says "ooh". */
+  button:is(:hover, :focus-visible) > .yappr-face {
+    transform: rotate(-5deg) scale(1.07);
+  }
+  button:active > .yappr-face {
+    transform: scale(1.1, 0.86);
+    transition-duration: 90ms;
+  }
+  .yappr-face[data-greets] {
+    animation: hop 620ms var(--ease-out-soft);
+  }
+  /* Shorter than the hop, whose end ends the greeting. */
+  .yappr-face[data-greets] .yappr-bar {
+    animation: chatter 230ms ease-in-out 120ms 2;
+  }
+  button:is(:hover, :focus-visible)
+    > .yappr-face:not([data-speaking])
+    .yappr-bar {
+    transform: scaleY(1.5);
+  }
+}
+@keyframes hop {
+  0% {
+    transform: scale(0.7, 0.6);
+  }
+  35% {
+    transform: translateY(-14%) scale(0.96, 1.08);
+  }
+  62% {
+    transform: scale(1.08, 0.92);
+  }
+  82% {
+    transform: scale(0.98, 1.03);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes chatter {
+  50% {
+    transform: scaleY(2.1);
+  }
+}
+
+/* While it waits for its words it looks around, and the dots of its mouth take turns. */
+.yappr-face[data-thinking] .yappr-eyes {
+  animation: glance 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+.yappr-face[data-thinking] .yappr-bar {
+  animation: murmur 1.2s ease-in-out infinite;
+}
+.yappr-face[data-thinking] .yappr-bar:nth-of-type(2) {
+  animation-delay: 90ms;
+}
+.yappr-face[data-thinking] .yappr-bar:nth-of-type(3) {
+  animation-delay: 180ms;
+}
+.yappr-face[data-thinking] .yappr-bar:nth-of-type(4) {
+  animation-delay: 270ms;
+}
+.yappr-face[data-thinking] .yappr-bar:nth-of-type(5) {
+  animation-delay: 360ms;
+}
+.yappr-face[data-speaking] .yappr-eyes {
+  animation: blink 3.6s linear infinite;
+}
+@keyframes glance {
+  0%,
+  35% {
+    transform: translate(-1.2px, -0.8px);
+  }
+  50%,
+  85% {
+    transform: translate(1.2px, -0.8px);
+  }
+  100% {
+    transform: translate(-1.2px, -0.8px);
+  }
+}
+@keyframes murmur {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-1.6px);
+  }
+}
+@keyframes blink {
+  0%,
+  94%,
+  100% {
+    transform: none;
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
 }
 
 @layer base {
@@ -125,7 +259,7 @@
     -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: color-mix(in oklch, var(--voice) 35%, transparent);
+    background: color-mix(in oklch, var(--ink) 18%, transparent);
   }
   :focus-visible {
     outline: 2px solid var(--ink);
@@ -142,7 +276,7 @@
   }
   input,
   textarea {
-    caret-color: var(--voice);
+    caret-color: var(--ink);
   }
   ::placeholder {
     color: var(--muted);
@@ -151,24 +285,30 @@
   input[type="checkbox"] {
     accent-color: var(--ink);
   }
+  /* A thin track, filled up to `--fill`. */
   input[type="range"] {
     appearance: none;
-    height: 1.5rem;
+    height: 1rem;
     background:
-      linear-gradient(var(--line), var(--line)) center / 100% 4px no-repeat;
+      linear-gradient(
+        to right,
+        var(--ink) var(--fill, 0%),
+        var(--line) var(--fill, 0%)
+      )
+      center / 100% 3px no-repeat;
   }
   input[type="range"]::-webkit-slider-thumb {
     appearance: none;
-    width: 1rem;
-    height: 1rem;
-    border-radius: 50%;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 999px;
     background: var(--ink);
   }
   input[type="range"]::-moz-range-thumb {
-    width: 1rem;
-    height: 1rem;
+    width: 0.75rem;
+    height: 0.75rem;
     border: 0;
-    border-radius: 50%;
+    border-radius: 999px;
     background: var(--ink);
   }
   input[type="range"]:disabled {
@@ -182,23 +322,15 @@
 
 /* The script and its lit copy share one cell and one set of metrics. */
 .script {
-  --script-size: 1.75rem;
   display: grid;
-}
-@media (min-width: 80rem) {
-  .script {
-    --script-size: 2.25rem;
-  }
 }
 .script > * {
   grid-area: 1 / 1;
   min-width: 0;
   margin: 0;
   padding: 0;
-  font-size: var(--script-size);
-  line-height: calc(var(--script-size) * 1.4);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 1.125rem;
+  line-height: 1.875rem;
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }

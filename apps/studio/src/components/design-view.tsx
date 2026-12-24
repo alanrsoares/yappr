@@ -54,7 +54,7 @@ export const DesignView: FC<DesignViewProps> = ({
   actionRef.current = render;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-[52rem] flex-col gap-6">
       {ready && !canDesign && (
         <Notice
           detail="Set `tts_backend = &quot;breeze&quot;` in config.toml, then run `yappr setup`."
@@ -104,7 +104,7 @@ export const DesignView: FC<DesignViewProps> = ({
       )}
       <div className="flex flex-wrap items-center gap-4">
         <Button
-          $look="voice"
+          $look="primary"
           $size="md"
           disabled={blocked}
           onClick={render}
@@ -113,7 +113,7 @@ export const DesignView: FC<DesignViewProps> = ({
           {rendering ? "Rendering…" : "Render a take"}
           <Kbd>⌘⏎</Kbd>
         </Button>
-        <Hint>Save the take you like as a voice, and it gets a colour.</Hint>
+        <Hint>Save the take you like as a voice.</Hint>
       </div>
     </div>
   );
