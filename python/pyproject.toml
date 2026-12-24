@@ -56,6 +56,11 @@ parakeet = [
     "parakeet-mlx>=0.8.0 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
 ]
 
+# Speaker labels in transcripts (YAPPR_STT_DIARIZE=1), CPU.
+diarize = [
+  "sherpa-onnx>=2.0.4",
+]
+
 [tool.uv]
 conflicts = [
   [
@@ -67,7 +72,7 @@ conflicts = [
 [tool.setuptools]
 # Only ship these modules; exclude one-off scripts (inspect_*, export_*, etc.).
 # `checks` is included so the `check` console-script entry point resolves.
-py-modules = ["server", "ports", "composition", "result", "config", "checks", "codec", "speech", "narration"]
+py-modules = ["server", "ports", "composition", "result", "config", "checks", "codec", "speech", "narration", "diarization"]
 packages = ["adapters"]
 
 [tool.ruff]
@@ -119,7 +124,7 @@ no_implicit_optional = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*", "parakeet_mlx", "parakeet_mlx.*", "onnx_asr", "qwen_tts", "qwen_tts.*"]
+module = ["kokoro.*", "faster_whisper.*", "mlx_audio.*", "mlx", "mlx.*", "pocket_tts", "pocket_tts.*", "parakeet_mlx", "parakeet_mlx.*", "onnx_asr", "qwen_tts", "qwen_tts.*", "sherpa_onnx"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -6,6 +6,8 @@
 
 **Scribe chunks**: The audio chunks of one scribe run. They live in their own directory under the OS temp dir, outside the Local audio per-run directory, so exit and Ctrl+C never delete them. Scribe removes the directory only when every chunk was transcribed.
 
+**Speaker labels**: The numbers that say who speaks in a transcript. The server module `python/diarization.py` gives each word to the Diarizer turn that covers it, and matches voices across the chunks of one recording by voiceprint. The server keeps no state: `POST /transcribe` returns the voiceprints and the client sends them back with the next chunk. Scribe always asks for labels, and a server with `stt_diarize` off ignores the request. A Diarizer failure costs the labels, never the transcript.
+
 **Speech client**: The SDK module that talks to the Yappr server over HTTP: synthesize, transcribe and list voices. There is one backend (the Yappr server). A second backend comes back only together with a CLI selector.
 
 **Chat provider**: The CLI module that turns `--provider`, `--model` and env into a ready chat adapter. Each provider owns its default model and its required credential. Ollama defaults to `qwen2.5:14b`. OpenRouter has no default model and needs `OPENROUTER_API_KEY`. The CLI resolves the Chat provider once when a command starts, before mic capture, transcription or MCP startup, so a bad flag or missing key fails first. A blank `OLLAMA_HOST` counts as unset.

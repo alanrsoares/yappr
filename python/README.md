@@ -6,7 +6,7 @@ TTS (**Kokoro** [`hexgrad/Kokoro-82M`](https://huggingface.co/hexgrad/Kokoro-82M
 
 - **Typing**: Full type hints; `mypy --strict` (see `pyproject.toml`). No untyped defs.
 - **Errors**: Use the `Result[T, E]` type (`result.py`), neverthrow-style. Core logic returns `Ok(value)` or `Err(exception)`; HTTP layer maps to status codes.
-- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Breeze/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
+- **Layering**: hexagonal. `ports.py` = engine protocols, `adapters/` = Kokoro/Qwen3/Pocket/Ming/Breeze/Whisper/Parakeet, `composition.py` = settings-driven wiring, `speech.py` = TTS policy, `diarization.py` = speaker labels, `narration.py` = respelling, trim, pace and loudness, `server.py` = FastAPI routes only (call a port, translate the Result to HTTP). Settings reach adapters only through `composition.py`: adapters take plain options and never import `config`, and the core and routes never import adapters. `tests/test_architecture.py` enforces this. A new TTS engine is one adapter file plus one loader in `_TTS_LOADERS`.
 - **Lint/format**: Ruff (lint + format). Run `ruff check .` and `ruff format .`.
 - **Tests**: pytest in `tests/`. Use `YAPPR_TEST=1` so the server does not load Kokoro/Whisper in process.
 
@@ -143,6 +143,10 @@ YAPPR_STT_BACKEND=parakeet uv run python server.py
 ```
 
 It decodes WAV, FLAC and OGG only (no webm or m4a) and reports no language or confidence.
+
+## Speaker labels
+
+`YAPPR_STT_DIARIZE=1` with the `diarize` extra (`uv sync --extra dev --extra diarize`) loads a `Diarizer` (sherpa-onnx on CPU: pyannote segmentation 3.0, MIT, plus NeMo TitaNet small, CC-BY-4.0). `POST /transcribe` then honours a `speakers` form field and returns `segments` and updated `speakers`. `diarization.py` gives each word a speaker and matches voices across chunks; the client carries the voiceprints, so the server stays stateless. A diarizer failure costs only the labels.
 
 ## Narration
 

@@ -31,6 +31,22 @@ yappr scribe --device 0 --out notes.md --model qwen2.5:14b
 | `-p, --provider` | Chat provider for the summary.                                          |
 | `-m, --model`    | Chat model for the summary.                                             |
 
+## Speaker labels
+
+With `stt_diarize = true` in `config.toml`, Scribe writes one line per speaker
+turn, and the numbers stay the same for the whole recording:
+
+```text
+[00:14] Speaker 1: And that was the pocket model.
+[00:17] Speaker 2: That's right.
+```
+
+Run `yappr setup` after you turn it on: it installs the `diarize` extra and
+restarts the service. The first start downloads two models (about 46 MB).
+Everything runs on your machine. See
+[speaker labels](@/server/running.md#speaker-labels) for how it works and its
+limits.
+
 The summary runs without MCP tools, and the model is told to treat the
 transcript as data, not instructions.
 

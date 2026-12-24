@@ -236,7 +236,10 @@ export const CloneView: FC<CloneViewProps> = ({
         return;
       }
       sa.transcribeSettled(null);
-      form.actions.setField({ name: "transcript", value: res.value.trim() });
+      form.actions.setField({
+        name: "transcript",
+        value: res.value.text.trim(),
+      });
     },
     [form, sa, sttReady, offline],
   );

@@ -39,12 +39,35 @@ class Audio:
 
 
 @dataclass(frozen=True, slots=True)
+class Word:
+    """One transcribed word, in seconds from the start of the audio.
+
+    ``text`` keeps its leading space, so joining words gives the transcript."""
+
+    text: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True, slots=True)
 class Transcription:
     """Result of an :class:`SttEngine` call."""
 
     text: str
     language: str = ""
     confidence: float = 0.0
+    words: tuple[Word, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Speaker:
+    """One voice a :class:`Diarizer` found in a clip."""
+
+    voiceprint: tuple[float, ...]
+    """Unit-length embedding; the same person scores a high dot product across clips."""
+
+    turns: tuple[tuple[float, float], ...]
+    """``(start, end)`` of each stretch of speech, in seconds."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,9 +191,26 @@ class SttEngine(Protocol):
         audio: bytes,
         *,
         filename: str | None = None,
+        words: bool = False,
     ) -> Result[Transcription, Exception]:
         """Return a :class:`Transcription`.
 
         ``language`` / ``confidence`` may be empty/zero for engines that don't
         expose them — callers should treat both as best-effort metadata.
+        ``words`` asks for word timings, which cost Whisper extra time; an
+        engine that has them for free may fill them in anyway.
         """
+
+
+@runtime_checkable
+class Diarizer(Protocol):
+    """Finds who speaks when in one clip. It knows nothing about other clips:
+    :mod:`diarization` matches speakers across them."""
+
+    name: str
+    sample_rate: int
+
+    def diarize(
+        self, samples: np.ndarray[Any, np.dtype[np.float32]]
+    ) -> Result[list[Speaker], Exception]:
+        """Speakers in mono ``samples`` at :attr:`sample_rate`, in order of first speech."""

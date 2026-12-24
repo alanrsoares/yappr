@@ -73,6 +73,20 @@ curl -s http://127.0.0.1:8000/transcribe -F file=@hello.wav
 { "text": "Hello there.", "language": "en", "probability": 0.99 }
 ```
 
+To label speakers, turn on [`stt_diarize`](@/server/running.md#speaker-labels)
+and send a `speakers` field: `[]` for a new recording.
+
+```sh
+curl -s http://127.0.0.1:8000/transcribe -F file=@chunk-0.wav -F 'speakers=[]'
+```
+
+The response also has `segments` (`speaker` from 1, `start` and `end` in
+seconds, `text`) and `speakers`, one voiceprint per speaker so far. Send that
+array back as `speakers` with the next chunk and the numbers stay the same. The
+server keeps nothing between requests. A voiceprint identifies a person's voice,
+so treat it as personal data. With `stt_diarize` off, the field is ignored. `422`
+when it is malformed.
+
 Returns `503` when STT is unavailable.
 
 ## POST /shutdown

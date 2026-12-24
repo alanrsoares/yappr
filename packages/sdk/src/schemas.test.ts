@@ -9,6 +9,7 @@ import {
   ElevenLabsVoicesResponseSchema,
   HealthResponseSchema,
   SynthesizeRequestSchema,
+  TranscribeResponseSchema,
   VoicesResponseSchema,
 } from "./schemas.js";
 
@@ -53,6 +54,7 @@ describe("wire contract vs openapi.json", () => {
   it.each([
     ["VoicesResponse", VoicesResponseSchema],
     ["HealthResponse", HealthResponseSchema],
+    ["TranscribeResponse", TranscribeResponseSchema],
     ["ElevenLabsVoice", ElevenLabsVoiceSchema],
     ["ElevenLabsVoicesResponse", ElevenLabsVoicesResponseSchema],
     ["AddVoiceResponse", AddVoiceResponseSchema],

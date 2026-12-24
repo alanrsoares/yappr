@@ -132,6 +132,9 @@ class Settings(BaseSettings):
     stt_compute_type: str = "int8"
     stt_beam_size: int = 1
     stt_vad: bool = True
+    # Label speakers in transcripts (``yappr scribe``). Needs the ``diarize`` extra;
+    # the first start downloads two models (~46 MB).
+    stt_diarize: bool = False
 
     @field_validator("api_key", "breeze_url")
     @classmethod

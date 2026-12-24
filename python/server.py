@@ -29,14 +29,15 @@ import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat, TypeAdapter, ValidationError
 
 import composition
+import diarization
 import speech
 from codec import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, OutputFormat
 from config import load_settings
 from narration import Narration
-from ports import SttEngine, TtsEngine, VoiceReference
+from ports import Diarizer, SttEngine, TtsEngine, VoiceReference
 from result import Err, Ok
 from voices import InvalidSampleError, VoiceStore, decode_sample
 
@@ -65,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.test:
         app.state.tts = None
         app.state.stt = None
+        app.state.diarizer = None
         app.state.tts_error = None
         app.state.stt_error = None
         yield
@@ -75,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     stt_res = composition.build_stt(settings)
     app.state.stt = stt_res.value if isinstance(stt_res, Ok) else None
     app.state.stt_error = None if isinstance(stt_res, Ok) else _format_load_error(stt_res.error)
+    app.state.diarizer = composition.build_diarizer(settings)
     if app.state.tts is not None:
         # Warm-up on the loop thread (see /synthesize): the first real request skips
         # one-time compile/shader setup. A failure only logs; the routes report it.
@@ -172,6 +175,11 @@ def _stt(request: Request) -> SttEngine:
     return engine
 
 
+def _diarizer(request: Request) -> Diarizer | None:
+    diarizer: Diarizer | None = getattr(request.app.state, "diarizer", None)
+    return diarizer
+
+
 class VoiceReferenceBody(BaseModel):
     """Reference-audio voice conditioning. Only engines whose
     ``tts_features.cloning`` is true consume this; others ignore it silently."""
@@ -258,6 +266,15 @@ class TtsFeaturesResponse(BaseModel):
     )
 
 
+class SttFeaturesResponse(BaseModel):
+    """Capability flags of speech-to-text on this server."""
+
+    diarization: bool = Field(
+        ...,
+        description="``POST /transcribe`` honours the ``speakers`` field (speaker labels).",
+    )
+
+
 class HealthResponse(BaseModel):
     """JSON body for ``GET /health``."""
 
@@ -281,6 +298,10 @@ class HealthResponse(BaseModel):
             "Capability metaconfig of the active TTS adapter; ``null`` when "
             "TTS is unavailable. Apps render controls conditionally off these."
         ),
+    )
+    stt_features: SttFeaturesResponse | None = Field(
+        default=None,
+        description="Speech-to-text capability flags; ``null`` when STT is unavailable.",
     )
     tts_error: str | None = Field(
         default=None,
@@ -314,6 +335,11 @@ def get_health(request: Request) -> HealthResponse:
                 design=tts.features.design,
             )
             if tts is not None
+            else None
+        ),
+        stt_features=(
+            SttFeaturesResponse(diarization=_diarizer(request) is not None)
+            if stt is not None
             else None
         ),
         tts_error=None if (tts is not None or not include_errors) else tts_error,
@@ -869,7 +895,50 @@ def _raise_add_voice_error(exc: Exception) -> NoReturn:
     _raise_internal_server_error(exc)
 
 
-@app.post("/transcribe")
+class TranscriptSegment(BaseModel):
+    """Consecutive words of one speaker."""
+
+    speaker: int = Field(..., description="Speaker number, from 1.")
+    start: float = Field(..., description="Seconds from the start of the upload.")
+    end: float = Field(..., description="Seconds from the start of the upload.")
+    text: str
+
+
+class TranscribeResponse(BaseModel):
+    """JSON body for ``POST /transcribe``."""
+
+    text: str = Field(..., description="The whole transcript.")
+    language: str = Field(..., description="Detected language; empty when not reported.")
+    probability: float = Field(..., description="Language confidence; 0 when not reported.")
+    segments: list[TranscriptSegment] | None = Field(
+        default=None,
+        description=(
+            "The transcript by speaker. Absent unless ``speakers`` was sent and "
+            "``stt_features.diarization`` is true. Empty when labelling failed."
+        ),
+    )
+    speakers: list[list[float]] | None = Field(
+        default=None,
+        description=(
+            "Voiceprints of every speaker so far, in number order. Send them back as "
+            "``speakers`` with the next chunk of the recording."
+        ),
+    )
+
+
+_VOICEPRINTS = TypeAdapter(list[list[FiniteFloat]])
+
+
+def _parse_voiceprints(raw: str) -> list[diarization.Voiceprint]:
+    try:
+        return [tuple(v) for v in _VOICEPRINTS.validate_json(raw)]
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422, detail="``speakers`` must be a JSON array of number arrays."
+        ) from exc
+
+
+@app.post("/transcribe", response_model=TranscribeResponse, response_model_exclude_none=True)
 async def transcribe(
     request: Request,
     file: Annotated[
@@ -881,20 +950,57 @@ async def transcribe(
             ),
         ),
     ],
-) -> Response:
+    speakers: Annotated[
+        str | None,
+        Form(
+            description=(
+                "Send to label speakers: ``[]`` for a new recording, or the ``speakers`` of "
+                "the previous response so the numbers stay the same across chunks. Ignored "
+                "when ``stt_features.diarization`` is false."
+            ),
+        ),
+    ] = None,
+) -> TranscribeResponse:
     """Transcribe uploaded audio to text and language metadata.
 
-    **Response:** JSON ``{text, language, probability}``. Returns 503 if STT is unavailable.
+    **Response:** JSON ``{text, language, probability}``, plus ``segments`` and
+    ``speakers`` when speaker labels were asked for. 503 when STT is unavailable,
+    422 when ``speakers`` is malformed, 500 when transcription fails.
     """
     engine = _stt(request)
+    diarizer = _diarizer(request)
+    known = _parse_voiceprints(speakers) if speakers is not None else None
     content = await file.read()
-    result = await engine.transcribe(content, filename=file.filename)
-    return result.match(
-        ok=lambda t: JSONResponse(
-            content={"text": t.text, "language": t.language, "probability": t.confidence},
-        ),
-        err=_raise_internal_server_error,
+    if known is None or diarizer is None:
+        plain = await engine.transcribe(content, filename=file.filename)
+        return plain.match(
+            ok=lambda t: TranscribeResponse(
+                text=t.text, language=t.language, probability=t.confidence
+            ),
+            err=_raise_internal_server_error,
+        )
+    labelled = await diarization.transcribe(
+        engine, diarizer, content, filename=file.filename, known=known
     )
+    return labelled.match(
+        ok=lambda s: TranscribeResponse(
+            text=s.transcription.text,
+            language=s.transcription.language,
+            probability=s.transcription.confidence,
+            segments=[
+                TranscriptSegment(speaker=g.speaker, start=g.start, end=g.end, text=g.text)
+                for g in s.segments
+            ],
+            speakers=[list(v) for v in s.voiceprints],
+        ),
+        err=_raise_transcribe_error,
+    )
+
+
+def _raise_transcribe_error(exc: Exception) -> NoReturn:
+    if isinstance(exc, diarization.VoiceprintError):
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _raise_internal_server_error(exc)
 
 
 @app.post("/v1/speech-to-text")
@@ -909,7 +1015,7 @@ async def elevenlabs_speech_to_text(
     """ElevenLabs-compatible speech-to-text. Other form fields are ignored.
 
     **Response:** JSON ``{text, language_code, language_probability, words}``.
-    ``words`` is always empty: the STT port has no word timings. 503 when STT
+    ``words`` is always empty: this route does not ask for word timings. 503 when STT
     isn't loaded, 500 when transcription fails.
     """
     engine = _stt(request)

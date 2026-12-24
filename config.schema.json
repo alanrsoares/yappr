@@ -183,6 +183,11 @@
       "title": "Stt Vad",
       "type": "boolean"
     },
+    "stt_diarize": {
+      "default": false,
+      "title": "Stt Diarize",
+      "type": "boolean"
+    },
     "cli": {
       "type": "object",
       "properties": {

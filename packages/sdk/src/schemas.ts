@@ -59,13 +59,30 @@ export const HealthResponseSchema = z.object({
     })
     .nullish(),
   tts_error: z.string().nullish(),
+  stt_features: z.object({ diarization: z.boolean() }).nullish(),
   stt_error: z.string().nullish(),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
+const VoiceprintsSchema = z.array(z.array(z.number()));
+/** Opaque speaker state of one recording: send back what the server returned. */
+export type Voiceprints = z.infer<typeof VoiceprintsSchema>;
+
 export const TranscribeResponseSchema = z.object({
   text: z.string(),
+  segments: z
+    .array(
+      z.object({
+        speaker: z.number().int().positive().describe("Speaker number."),
+        start: z.number().describe("Seconds from the start of the upload."),
+        text: z.string(),
+      }),
+    )
+    .nullish()
+    .describe("The transcript by speaker, when the server labels speakers."),
+  speakers: VoiceprintsSchema.nullish(),
 });
+export type Transcript = z.infer<typeof TranscribeResponseSchema>;
 
 export const ElevenLabsVoiceSchema = z.object({
   voice_id: z.string().min(1),

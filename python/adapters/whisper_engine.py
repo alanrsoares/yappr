@@ -14,7 +14,7 @@ import tempfile
 from typing import Any
 
 from codec import decode
-from ports import SttEngine, Transcription
+from ports import SttEngine, Transcription, Word
 from result import Err, Ok, Result
 
 _WHISPER_SAMPLE_RATE = 16_000
@@ -52,26 +52,33 @@ class WhisperEngine(SttEngine):
         model = WhisperModel(model_id, device=device, compute_type=compute_type)
         return cls(model, beam_size=beam_size, vad_filter=vad_filter)
 
-    def _transcribe_source(self, source: Any) -> Result[Transcription, Exception]:
+    def _transcribe_source(self, source: Any, words: bool) -> Result[Transcription, Exception]:
         try:
-            segments, info = self._model.transcribe(
+            found, info = self._model.transcribe(
                 source,
                 beam_size=self._beam_size,
                 vad_filter=self._vad_filter,
+                word_timestamps=words,
             )
+            segments = list(found)  # a generator: decoding happens here
             text = " ".join(segment.text for segment in segments).strip()
             return Ok(
                 Transcription(
                     text=text,
                     language=info.language or "",
                     confidence=info.language_probability or 0.0,
+                    words=tuple(
+                        Word(w.word, w.start, w.end) for s in segments for w in s.words or ()
+                    )
+                    if words
+                    else (),
                 )
             )
         except Exception as exc:  # noqa: BLE001 — boundary
             return Err(exc)
 
     def _transcribe_file(
-        self, audio: bytes, filename: str | None
+        self, audio: bytes, filename: str | None, words: bool
     ) -> Result[Transcription, Exception]:
         """Fallback for formats soundfile can't read (e.g. webm, m4a): let
         faster-whisper decode a temp file with PyAV."""
@@ -81,7 +88,7 @@ class WhisperEngine(SttEngine):
                 tmp.write(audio)
                 tmp_path = tmp.name
             try:
-                return self._transcribe_source(tmp_path)
+                return self._transcribe_source(tmp_path, words)
             finally:
                 os.unlink(tmp_path)
         except Exception as exc:  # noqa: BLE001 — boundary
@@ -92,14 +99,15 @@ class WhisperEngine(SttEngine):
         audio: bytes,
         *,
         filename: str | None = None,
+        words: bool = False,
     ) -> Result[Transcription, Exception]:
         # CTranslate2 is thread-safe; a worker thread keeps the event loop free meanwhile.
-        return await asyncio.to_thread(self._transcribe_sync, audio, filename)
+        return await asyncio.to_thread(self._transcribe_sync, audio, filename, words)
 
     def _transcribe_sync(
-        self, audio: bytes, filename: str | None
+        self, audio: bytes, filename: str | None, words: bool
     ) -> Result[Transcription, Exception]:
         return decode(audio, _WHISPER_SAMPLE_RATE).match(
-            ok=self._transcribe_source,
-            err=lambda _: self._transcribe_file(audio, filename),
+            ok=lambda samples: self._transcribe_source(samples, words),
+            err=lambda _: self._transcribe_file(audio, filename, words),
         )
