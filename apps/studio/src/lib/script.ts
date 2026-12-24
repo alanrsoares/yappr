@@ -22,24 +22,33 @@ export const paragraphsOf = (script: string) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
+/** What a script that failed halfway had spoken. */
+export interface Unfinished {
+  script: string;
+  spoken: Spoken;
+}
+
 /**
- * Paragraphs that `takes` (newest first) already speak, so that an edit renders only
- * what changed. None when the newest take has this same script: then the user wants
- * another reading of it.
+ * Paragraphs that `takes` (newest first) and `unfinished` already speak, so that an edit
+ * renders only what changed. When the newest take has this same script the user wants
+ * another reading of it: then only a failed attempt at that reading counts.
  */
 export function spokenIn(
   script: string,
   takes: readonly { text: string; blob: Blob; parts?: readonly Part[] }[],
+  unfinished?: Unfinished | null,
 ): Spoken {
-  if (takes[0]?.text === script) return new Map();
+  if (takes[0]?.text === script)
+    return unfinished?.script === script ? unfinished.spoken : new Map();
   // Oldest first, so that the newest reading of a paragraph wins.
-  return new Map(
-    [...takes]
+  return new Map([
+    ...[...takes]
       .reverse()
       .flatMap(({ blob, parts = [] }) =>
         parts.map((p) => [p.text, blob.slice(p.start, p.end)] as const),
       ),
-  );
+    ...(unfinished?.spoken ?? []),
+  ]);
 }
 
 /** One WAV of the paragraphs in order, with a pause between them. */

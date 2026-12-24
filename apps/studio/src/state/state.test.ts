@@ -47,7 +47,7 @@ describe("studio container", () => {
     expect(store.get("takes").map((t) => t.index)).toEqual([3, 1]);
   });
 
-  it("puts saved takes under the ones made since, and counts on from them", () => {
+  it("puts saved takes under the ones made since, which count on from them", () => {
     const store = createContainer(studioContainer);
     store.actions.takeAdded(take("new"));
     const saved = [
@@ -58,8 +58,8 @@ describe("studio container", () => {
     store.actions.takesRestored(saved);
     store.actions.takeAdded(take("newest"));
     expect(store.get("takes").map((t) => [t.id, t.index])).toEqual([
-      ["newest", 8],
-      ["new", 1],
+      ["newest", 9],
+      ["new", 8],
       ["b", 7],
       ["a", 3],
     ]);

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "bun:test";
+import { errAsync, okAsync, tryAsync } from "@onrails/result";
+import { tagError } from "@yappr/lib/result";
 import type { HealthResponse } from "@yappr/sdk/speech";
 import type { Take } from "../state/studio.js";
-import { captionWords, currentLine, spokenCount } from "./caption.js";
+import { captionWords, currentLine, spokenCount, startsOf } from "./caption.js";
 import { wavName } from "./clip.js";
 import { engineProblem } from "./engine-status.js";
 import { gaze } from "./gaze.js";
+import { remember } from "./remember.js";
 import { shortcutFor } from "./shortcuts.js";
-import { takeChanges } from "./take-store.js";
+import { takeChanges, takeKeeper } from "./take-store.js";
 import { hasTrait, toggleTrait } from "./traits.js";
 import { moveEdge } from "./trim.js";
 import { voiceColour, voiceEyes } from "./voice-colour.js";
@@ -44,6 +47,16 @@ describe("live caption", () => {
     ]);
     // Timings of another text do not fit; the estimate stays.
     expect(at(1.9, [0])).toBeGreaterThan(2);
+  });
+
+  it("takes timings only for the same words", () => {
+    const heard = (...of: string[]) =>
+      of.map((text, start) => ({ text, start }));
+    expect(startsOf(" One.\nTwo. ", heard("One.", "Two."))).toEqual([0, 1]);
+    // As many words, divided at other places.
+    expect(
+      startsOf("One.\x1eTwo.\ufeffThree.", heard("One.", "Two.\ufeffThree.")),
+    ).toBeUndefined();
   });
 
   it("shows only the sentence being spoken", () => {
@@ -135,6 +148,70 @@ it("writes only the takes that changed", () => {
     remove: ["a"],
   });
   expect(takeChanges([a, b], [a, b])).toEqual({ put: [], remove: [] });
+});
+
+describe("takeKeeper", () => {
+  const take = (id: string) => ({ id }) as Take;
+  const [a, b] = [take("a"), take("b")];
+  type Changes = ReturnType<typeof takeChanges>;
+
+  it("deletes a take that was removed while it was being saved", async () => {
+    const writes: Changes[] = [];
+    const gate = Promise.withResolvers<void>();
+    const keeper = takeKeeper(
+      () => {},
+      (changes) => {
+        writes.push(changes);
+        return tryAsync(() => gate.promise, tagError("TakeStoreError"));
+      },
+    );
+    keeper.loaded([]);
+    const saving = keeper.changed([a]);
+    await keeper.changed([]);
+    expect(writes).toEqual([{ put: [a], remove: [] }]);
+    gate.resolve();
+    await saving;
+    expect(writes.slice(1)).toEqual([{ put: [], remove: ["a"] }]);
+  });
+
+  it("writes nothing before the saved takes are known, and retries a failure", async () => {
+    const writes: Changes[] = [];
+    const reports: (string | null)[] = [];
+    const keeper = takeKeeper(
+      (error) => reports.push(error),
+      (changes) => {
+        writes.push(changes);
+        return writes.length === 1
+          ? errAsync(tagError("TakeStoreError")("disk full"))
+          : okAsync(undefined);
+      },
+    );
+    await keeper.changed([a]);
+    expect(writes).toEqual([]);
+    keeper.loaded([]);
+    await keeper.changed([a]);
+    await keeper.changed([b, a]);
+    expect(writes).toEqual([
+      { put: [a], remove: [] },
+      { put: [b, a], remove: [] },
+    ]);
+    expect(reports).toEqual(["disk full", null]);
+  });
+});
+
+it("says why the browser refused to remember a value", () => {
+  const { localStorage } = globalThis;
+  const refuse = () => {
+    throw new Error("quota exceeded");
+  };
+  try {
+    Object.assign(globalThis, { localStorage: { setItem: refuse } });
+    expect(remember("key", "value")).toBe("quota exceeded");
+    Object.assign(globalThis, { localStorage: { setItem: () => {} } });
+    expect(remember("key", "value")).toBeNull();
+  } finally {
+    Object.assign(globalThis, { localStorage });
+  }
 });
 
 it("toggles a trait without touching the rest of the description", () => {

@@ -175,14 +175,18 @@ export const studioContainer = defineContainer("studio", {
       takes: [{ ...take, index: s.takeCount + 1 }, ...s.takes],
       takeCount: s.takeCount + 1,
     })),
-    // A take can be made before the saved ones arrive.
-    takesRestored: on<Take[]>((s, saved) => ({
-      takes: [
-        ...s.takes,
-        ...saved.filter(({ id }) => !s.takes.some((t) => t.id === id)),
-      ],
-      takeCount: Math.max(s.takeCount, ...saved.map(({ index }) => index)),
-    })),
+    // A take can be made before the saved ones arrive. It then counts on from them.
+    takesRestored: on<Take[]>((s, saved) => {
+      const older = saved.filter(({ id }) => !s.takes.some((t) => t.id === id));
+      const highest = Math.max(0, ...older.map(({ index }) => index));
+      const early = highest
+        ? s.takes.map((t) => ({ ...t, index: t.index + highest }))
+        : s.takes;
+      return {
+        takes: [...early, ...older],
+        takeCount: s.takeCount + highest,
+      };
+    }),
     takeTimed: on<{ id: string; starts: number[] }>((s, { id, starts }) => ({
       takes: s.takes.map((t) => (t.id === id ? { ...t, starts } : t)),
       track: s.track?.id === id ? { ...s.track, starts } : s.track,

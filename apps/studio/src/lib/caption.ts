@@ -9,6 +9,21 @@ const pauseAfter = (word: string) =>
 export const captionWords = (text: string) =>
   text.match(/^\s*\S+\s*|\S+\s*/g) ?? [];
 
+/**
+ * When each word of `text` starts, or nothing when the server divided the text into
+ * other words: Python and JavaScript disagree on a few rare whitespace characters.
+ */
+export function startsOf(
+  text: string,
+  heard: readonly { text: string; start: number }[],
+) {
+  const words = captionWords(text);
+  const same =
+    words.length === heard.length &&
+    heard.every((w, i) => w.text === words[i]?.trim());
+  return same ? heard.map((w) => w.start) : undefined;
+}
+
 /** How many words have started at `time`, from the moments when they were heard. */
 export function spokenCount(
   words: readonly string[],

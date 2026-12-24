@@ -139,6 +139,9 @@ function classifyJob(
   if (upstreamPath === "/transcribe") {
     return { kind: "transcribe", label: "Transcribing" };
   }
+  if (upstreamPath === "/v1/forced-alignment") {
+    return { kind: "transcribe", label: "Aligning words" };
+  }
   if (upstreamPath === "/v1/voices/add") {
     return { kind: "save-voice", label: "Saving voice" };
   }

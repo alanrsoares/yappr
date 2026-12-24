@@ -1,4 +1,4 @@
-import { type ResultAsync, tryAsync } from "@onrails/result";
+import { isErr, type ResultAsync, tryAsync } from "@onrails/result";
 import { type TaggedError, tagError } from "@yappr/lib/result";
 import type { Take } from "../state/studio.js";
 
@@ -53,7 +53,7 @@ export const loadTakes = (): ResultAsync<Take[], TakeStoreError> =>
       .map((take) => ({ ...take, url: URL.createObjectURL(take.blob) }));
   }, toStoreError);
 
-export const saveTakes = ({
+const saveTakes = ({
   put,
   remove,
 }: ReturnType<typeof takeChanges>): ResultAsync<void, TakeStoreError> =>
@@ -63,3 +63,39 @@ export const saveTakes = ({
     for (const id of remove) store.delete(id);
     await done;
   }, toStoreError);
+
+/**
+ * Keeps the store equal to the newest list of takes, one write at a time: a take that is
+ * removed while it is being saved must be deleted after that save. `report` hears why a
+ * write failed, or null.
+ */
+export function takeKeeper(
+  report: (error: string | null) => void,
+  save = saveTakes,
+) {
+  let kept: readonly Take[] | null = null;
+  let latest: readonly Take[] = [];
+  let writing = false;
+  return {
+    /** The takes that the store holds. Nothing is written before they are known. */
+    loaded(saved: readonly Take[]) {
+      kept ??= saved;
+    },
+    async changed(takes: readonly Take[]) {
+      latest = takes;
+      if (writing) return;
+      writing = true;
+      while (kept) {
+        const target = latest;
+        const changes = takeChanges(kept, target);
+        if (changes.put.length + changes.remove.length === 0) break;
+        const saved = await save(changes);
+        report(isErr(saved) ? saved.error.message : null);
+        if (!isErr(saved)) kept = target;
+        // The next change tries a failed write again.
+        else if (latest === target) break;
+      }
+      writing = false;
+    },
+  };
+}

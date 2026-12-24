@@ -67,6 +67,26 @@ describe("spokenIn", () => {
   it("finds nothing when the newest take has the same script", () => {
     expect(spokenIn("ab\n\ncd", [take("ab\n\ncd"), take("ab")]).size).toBe(0);
   });
+
+  it("goes on with a script that failed, but reads a finished one afresh", () => {
+    const failed = (script: string) => ({ script, spoken: spoken("ab", "cd") });
+    const found = (script: string, last: string, unfinished: string) => [
+      ...spokenIn(script, [take(last)], failed(unfinished)).keys(),
+    ];
+    expect(found("ab\n\ncd\n\nef", "ab", "ab\n\ncd\n\nef")).toEqual([
+      "ab",
+      "cd",
+    ]);
+    // Edited after the failure.
+    expect(found("ab\n\ncd\n\ngh", "ab", "ab\n\ncd\n\nef")).toEqual([
+      "ab",
+      "cd",
+    ]);
+    // Back to the script of the newest take.
+    expect(found("ab", "ab", "ab\n\ncd\n\nef")).toEqual([]);
+    // The second reading of a script is the one that failed.
+    expect(found("ab\n\ncd", "ab\n\ncd", "ab\n\ncd")).toEqual(["ab", "cd"]);
+  });
 });
 
 describe("speakScript", () => {

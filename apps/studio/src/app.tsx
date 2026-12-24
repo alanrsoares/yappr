@@ -21,18 +21,20 @@ import { Button, Notice } from "./components/ui.js";
 import { VoicePicker } from "./components/voice-picker.js";
 import { saveVoice, studioClient } from "./lib/api.js";
 import { mouthAt } from "./lib/audio.js";
+import { startsOf } from "./lib/caption.js";
 import { measureClip, wavName } from "./lib/clip.js";
 import { type EngineLink, openEngineLink } from "./lib/engine-link.js";
 import { engineProblem } from "./lib/engine-status.js";
+import { remember } from "./lib/remember.js";
 import {
   type Part,
   paragraphsOf,
-  type Spoken,
   speakScript,
   spokenIn,
+  type Unfinished,
 } from "./lib/script.js";
 import { shortcutFor } from "./lib/shortcuts.js";
-import { loadTakes, saveTakes, takeChanges } from "./lib/take-store.js";
+import { loadTakes, takeKeeper } from "./lib/take-store.js";
 import { studioContainer, type Take, type Track } from "./state/studio.js";
 
 const isTyping = (target: EventTarget | null) =>
@@ -101,11 +103,11 @@ export const App: FC = () => {
   );
   const [rendering, setRendering] = useState(false);
   const [step, setStep] = useState<string | null>(null);
-  /** Paragraphs from a script that failed halfway, for the voice in `by`. */
-  const [unfinished, setUnfinished] = useState<{
-    by: string;
-    spoken: Spoken;
-  } | null>(null);
+  /** A script that failed halfway, for the voice in `by`. */
+  const [unfinished, setUnfinished] = useState<
+    (Unfinished & { by: string }) | null
+  >(null);
+  const [scriptError, setScriptError] = useState<string | null>(null);
   const [storeError, setStoreError] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<{
     in: Workspace;
@@ -133,27 +135,17 @@ export const App: FC = () => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  useEffect(() => localStorage.setItem(SCRIPT_KEY, text), [text]);
+  useEffect(() => setScriptError(remember(SCRIPT_KEY, text)), [text]);
 
-  // The takes that the browser holds; null until they are loaded.
-  const keptRef = useRef<readonly Take[] | null>(null);
+  const [keeper] = useState(() => takeKeeper(setStoreError));
   useEffect(() => {
     void loadTakes().then((saved) => {
       if (isErr(saved)) return setStoreError(saved.error.message);
-      keptRef.current ??= saved.value;
+      keeper.loaded(saved.value);
       actions.takesRestored(saved.value);
     });
-  }, [actions]);
-  useEffect(() => {
-    if (!keptRef.current) return;
-    const changes = takeChanges(keptRef.current, takes);
-    if (changes.put.length + changes.remove.length === 0) return;
-    void saveTakes(changes).then((saved) => {
-      // After a failure the next change tries these again.
-      if (!isErr(saved)) keptRef.current = takes;
-      setStoreError(isErr(saved) ? saved.error.message : null);
-    });
-  }, [takes]);
+  }, [actions, keeper]);
+  useEffect(() => void keeper.changed(takes), [keeper, takes]);
 
   const job = jobs[0] ?? null;
   // A busy engine can miss a health check; that is not an outage.
@@ -252,7 +244,8 @@ export const App: FC = () => {
   const timeWords = async ({ id, blob, text }: Take) => {
     const heard = await studioClient.alignText(blob, text);
     if (isErr(heard)) return;
-    actions.takeTimed({ id, starts: heard.value.words.map((w) => w.start) });
+    const starts = startsOf(text, heard.value.words);
+    if (starts) actions.takeTimed({ id, starts });
   };
 
   const usedSpeed = health?.tts_features?.speed ? speed : 1;
@@ -266,17 +259,15 @@ export const App: FC = () => {
     const paragraphs = paragraphsOf(words);
     // shortcut: a voice saved again under its old id, or a changed engine setting, still
     // counts as the same voice; compare a fingerprint of them if the server reports one.
-    const spoken = new Map([
-      ...spokenIn(
-        words,
-        takes.filter(
-          (t) =>
-            t.parts &&
-            JSON.stringify([t.engine, t.voiceId, t.speed]) === spokenBy,
-        ),
+    const spoken = spokenIn(
+      words,
+      takes.filter(
+        (t) =>
+          t.parts &&
+          JSON.stringify([t.engine, t.voiceId, t.speed]) === spokenBy,
       ),
-      ...(unfinished?.by === spokenBy ? unfinished.spoken : []),
-    ]);
+      unfinished?.by === spokenBy ? unfinished : null,
+    );
     const reused = paragraphs.filter((p) => spoken.has(p)).length;
     return { words, paragraphs, spoken, reused };
   }, [spokenBy, takes, text, unfinished]);
@@ -302,7 +293,7 @@ export const App: FC = () => {
               outputFormat: `pcm_${STREAM_SAMPLE_RATE}`,
             });
           },
-          (all) => setUnfinished({ by: spokenBy, spoken: all }),
+          (all) => setUnfinished({ by: spokenBy, script: words, spoken: all }),
         ).map((take) => {
           setUnfinished(null);
           return take;
@@ -442,7 +433,7 @@ export const App: FC = () => {
           onShowShortcuts={() => setShowShortcuts(true)}
           onToggleTheme={() => {
             const next = theme === "dark" ? "light" : "dark";
-            localStorage.setItem(THEME_KEY, next);
+            remember(THEME_KEY, next);
             setTheme(next);
           }}
           ready={ready}
@@ -450,7 +441,13 @@ export const App: FC = () => {
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
           <main className="flex min-w-0 flex-1 flex-col px-4 md:px-8 xl:overflow-y-auto">
-            <div className="mx-auto w-full max-w-[52rem] pt-6 empty:hidden">
+            <div className="mx-auto w-full max-w-[52rem] space-y-3 pt-6 empty:hidden">
+              {scriptError && (
+                <Notice
+                  detail={`Copy it before you close this page. ${scriptError}`}
+                  title="Your script is not saved"
+                />
+              )}
               {problem ? (
                 <Notice detail={problem.detail} title={problem.title}>
                   <Button onClick={refresh} type="button">

@@ -40,7 +40,7 @@
 
 **Dialogue**: One clip from several turns, each with its own voice (`POST /v1/text-to-dialogue`). Each turn is rendered and shaped like a single request; the turns are joined with a 0.3 s pause, and loudness is set once over the whole clip. The first failing turn fails the request.
 
-**Studio job**: One request through Studio that makes the engine work: a synthesis, a transcription or a voice design. Studio's server (`apps/studio/src/server.ts`) reports it to every open page: started, running with the bytes so far, then exactly one end, `done` or `error`. A page that closes the stream early ends the job as an error. Studio does not ask the engine for its health while a job runs, because a render blocks the answer.
+**Studio job**: One request through Studio that makes the engine work: a synthesis, a transcription, an alignment or a voice design. Studio's server (`apps/studio/src/server.ts`) reports it to every open page: started, running with the bytes so far, then exactly one end, `done` or `error`. A page that closes the stream early ends the job as an error. Studio does not ask the engine for its health while a job runs, because a render blocks the answer.
 
 **Take**: One render in Studio: its audio, its text, the voice, and the time of each word once STT has heard it. Takes stay in the browser's IndexedDB (`apps/studio/src/lib/take-store.ts`) until the user removes them. A take of a script also knows which bytes speak which paragraph (`script.ts`), so the next take of the same voice, speed and engine renders only the paragraphs that changed. Rendering an unchanged script again renders all of it.
 
