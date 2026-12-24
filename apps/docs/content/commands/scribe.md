@@ -43,7 +43,9 @@ turn, and the numbers stay the same for the whole recording:
 
 Run `yappr setup` after you turn it on: it installs the `diarize` extra and
 restarts the service. The first start downloads two models (about 46 MB).
-Everything runs on your machine. See
+The labelling runs on your server, and voiceprints go only there. The summary
+step sends the labelled notes to your chat provider, so with OpenRouter they
+leave your machine. See
 [speaker labels](@/server/running.md#speaker-labels) for how it works and its
 limits.
 
