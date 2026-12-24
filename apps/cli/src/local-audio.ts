@@ -358,29 +358,47 @@ export function createLocalAudio({
     ) =>
       withPlatform(async ({ streamPlayer: { bin, args } }) => {
         let player: ReturnType<SpawnFn> | undefined;
-        const stop = () => player?.kill();
-        signal.addEventListener("abort", stop, { once: true });
+        const pieces = audio[Symbol.asyncIterator]();
+        const failure = (code: number) =>
+          new Error(`${bin} exited with code ${code}`);
+        // Ends a wait for audio: a stop resolves it, a player that fails rejects it.
+        const cut = Promise.withResolvers<undefined>();
+        cut.promise.catch(() => {});
+        const stop = () => {
+          player?.kill();
+          cut.resolve(undefined);
+        };
+        if (signal.aborted) stop();
+        else signal.addEventListener("abort", stop, { once: true });
         try {
-          for await (const piece of audio) {
-            if (signal.aborted) return;
-            player ??= spawn([bin, ...args(sampleRate)], {
-              stdin: "pipe",
-              stdout: "ignore",
-              stderr: "ignore",
-            });
-            player.stdin?.write(piece);
-            await player.stdin?.flush();
+          for (;;) {
+            const next = await Promise.race([pieces.next(), cut.promise]);
+            if (!next || signal.aborted) return;
+            if (next.done) break;
+            if (!player) {
+              player = spawn([bin, ...args(sampleRate)], {
+                stdin: "pipe",
+                stdout: "ignore",
+                stderr: "ignore",
+              });
+              void player.exited.then((code) => {
+                if (code) cut.reject(failure(code));
+              });
+            }
+            player.stdin?.write(next.value);
+            await Promise.race([player.stdin?.flush(), cut.promise]);
           }
           await player?.stdin?.end();
           const code = await player?.exited;
-          if (code && !signal.aborted)
-            throw new Error(`${bin} exited with code ${code}`);
+          if (code && !signal.aborted) throw failure(code);
         } catch (e) {
           // Stopping breaks the pipe and the audio's own request.
           if (!signal.aborted) throw e;
         } finally {
           signal.removeEventListener("abort", stop);
           player?.kill();
+          // Not awaited: the audio can be in a wait that never ends.
+          pieces.return?.().catch(() => {});
         }
       }),
   };

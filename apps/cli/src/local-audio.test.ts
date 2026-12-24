@@ -127,14 +127,15 @@ describe("createLocalAudio", () => {
     );
   });
 
-  /** Spawn whose player takes stdin and exits when its input ends or it is killed. */
+  /** Spawn whose player takes stdin and exits when its input ends, it is killed or it `dies`. */
   function fakePlayer(code = 0) {
     const written: number[] = [];
     const calls: string[][] = [];
     let killed = false;
+    let exit = Promise.withResolvers<number>();
     const spawn: SpawnFn = (cmd) => {
       calls.push(cmd);
-      const exit = Promise.withResolvers<number>();
+      exit = Promise.withResolvers<number>();
       return {
         stdin: {
           write: (chunk) => written.push(...chunk),
@@ -150,7 +151,8 @@ describe("createLocalAudio", () => {
         },
       };
     };
-    return { spawn, calls, written, killed: () => killed };
+    const dies = () => exit.resolve(code);
+    return { spawn, calls, written, killed: () => killed, dies };
   }
 
   async function* pieces() {
@@ -198,9 +200,28 @@ describe("createLocalAudio", () => {
     await Bun.sleep(1);
     stop.abort();
     expect(fake.killed()).toBe(true);
-    // The audio's own request ends with an error, which is not a failure here.
-    cut.reject(new Error("aborted"));
+    // The audio still waits for its next piece.
     unwrapOk(await playing);
+    // Its own request ends with an error, which is not a failure here.
+    cut.reject(new Error("aborted"));
+    await Bun.sleep(1);
+  });
+
+  it("reports a player that fails while it waits for more audio", async () => {
+    const fake = fakePlayer(2);
+    const audio = createLocalAudio({ platform: "darwin", spawn: fake.spawn });
+    const playing = audio.playStream(
+      (async function* () {
+        yield new Uint8Array([1, 2]);
+        await new Promise(() => {});
+      })(),
+      24_000,
+      new AbortController().signal,
+    );
+    await Bun.sleep(1);
+    fake.dies();
+    const r = await playing;
+    expect(isErr(r) && r.error.message).toBe("play exited with code 2");
   });
 
   it("stops recording itself once silence follows speech", async () => {
