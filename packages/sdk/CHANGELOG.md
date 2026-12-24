@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.5.0...sdk-v0.6.0) (2026-12-24)
+
+
+### Features
+
+* **scribe:** label speakers in transcripts ([#68](https://github.com/alanrsoares/yappr/issues/68)) ([d79db45](https://github.com/alanrsoares/yappr/commit/d79db45a5d7468e06f6901f699e2b10e60603071)), closes [#54](https://github.com/alanrsoares/yappr/issues/54)
+
 ## [0.5.0](https://github.com/alanrsoares/yappr/compare/sdk-v0.4.0...sdk-v0.5.0) (2026-12-20)
 
 
