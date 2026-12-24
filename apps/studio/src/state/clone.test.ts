@@ -195,6 +195,29 @@ describe("clone session: a recording", () => {
     expect(session.state.get("sourceName")).toBe("Mic Recording");
   });
 
+  it("keeps a file opened during the recording when the microphone goes away", async () => {
+    const mic = fakeMic();
+    const { session } = setup({ startMic: () => okAsync(mic.recorder) });
+    session.toggleRecord();
+    await settle();
+    await session.open(new Blob(), "newer.wav");
+    mic.unplug();
+    await settle();
+    expect(session.state.get("recording")).toBe(false);
+    expect(session.state.get("sourceName")).toBe("newer.wav");
+  });
+
+  it("opens the recording over that file when the user stops it", async () => {
+    const mic = fakeMic();
+    const { session } = setup({ startMic: () => okAsync(mic.recorder) });
+    session.toggleRecord();
+    await settle();
+    await session.open(new Blob(), "newer.wav");
+    session.toggleRecord();
+    await settle();
+    expect(session.state.get("sourceName")).toBe("Mic Recording");
+  });
+
   it("ends, with the reason, when the recorder breaks", async () => {
     const mic = fakeMic();
     const { session } = setup({ startMic: () => okAsync(mic.recorder) });

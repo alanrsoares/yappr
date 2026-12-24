@@ -165,6 +165,8 @@ export function createCloneSession({
   let mic: ActiveMicRecorder | "starting" | null = null;
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
   let lastLevelAt = 0;
+  // `loadRev` when the user last chose the recording. A file opened since then is newer.
+  let micChosenAt = 0;
 
   /** The trimmed reference, or null without one. */
   const clip = (): Blob | null => {
@@ -256,6 +258,7 @@ export function createCloneSession({
 
   const record = async () => {
     const rev = ++micRev;
+    micChosenAt = loadRev;
     mic = "starting";
     actions.feedbackCleared();
     const started = await startMic(onLevel);
@@ -275,12 +278,14 @@ export function createCloneSession({
       () => actions.recordingTicked((Date.now() - startedAt) / 1000),
       100,
     );
-    // It can end without `toggleRecord`: the microphone goes away. What it heard still counts.
+    // It can end without `toggleRecord`: the microphone goes away. What it heard still
+    // counts, unless the user opened a file meanwhile.
     const recorded = await started.value.recording;
     if (rev !== micRev) return;
     endRecording();
     if (isErr(recorded)) actions.failed(recorded.error.message);
-    else await open(recorded.value, "Mic Recording");
+    else if (micChosenAt === loadRev)
+      await open(recorded.value, "Mic Recording");
   };
 
   const endRecording = () => {
@@ -307,7 +312,10 @@ export function createCloneSession({
     /** Start to record, or stop and open what was recorded. */
     toggleRecord: () => {
       if (mic === null) void record();
-      else if (mic !== "starting") mic.stop();
+      else if (mic !== "starting") {
+        micChosenAt = loadRev;
+        mic.stop();
+      }
     },
     trim: (startSec: number, endSec: number) => {
       if (startSec === state.get("startSec") && endSec === state.get("endSec"))
