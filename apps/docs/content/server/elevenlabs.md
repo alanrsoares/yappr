@@ -8,7 +8,8 @@ icon = "elevenlabs"
 usage = "base URL: http://127.0.0.1:8000"
 +++
 
-Yappr has no UI of its own: any ElevenLabs client can be the front end. Set
+Any ElevenLabs client can be a front end for yappr, next to its own
+[Studio](../../commands/studio/). Set
 the client's base URL to `http://127.0.0.1:8000` and keep everything else.
 ElevenLabs voice IDs the server doesn't know fall back to the engine's default
 voice, so pick an ID from `GET /v1/voices` when you want a specific one.

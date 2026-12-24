@@ -7,9 +7,10 @@
 
 **Yappr** is a local-first voice server plus a headless CLI. A **Python FastAPI** server runs **Kokoro TTS** (or Qwen3-TTS / Kyutai Pocket TTS / Ming-3.0-tts / Breeze TTS 2) and **Whisper STT** (or Parakeet) and also exposes an **ElevenLabs-compatible** TTS API. A small **TypeScript SDK** and CLI talk to it. Chat uses **Ollama** and/or **OpenRouter** with optional **MCP** tools (config cascade: `$YAPPR_MCP_CONFIG` → `~/.config/yappr/mcp.json` → `~/.cursor/mcp.json`; resolved in `packages/sdk/src/paths.ts`).
 
-There is no UI: any ElevenLabs client is a front end. The repo is a **Bun workspace monorepo**:
+`yappr studio` serves a local web page; any other ElevenLabs client is also a front end. The repo is a **Bun workspace monorepo**:
 
 - **`apps/cli/`** — headless CLI (`setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`, `book`), configured by flags and env.
+- **`apps/studio/`** — Yappr Studio: Bun server (page bundle, `/api/*` proxy, job events) and React page to speak, clone and design voices. Read `PRODUCT.md` and `DESIGN.md` there before you change its look.
 - **`packages/sdk/`** — Speech client (HTTP to the server, zod wire contract), MCP tools, MCP path cascade. Private workspace package `@yappr/sdk`.
 - **`packages/lib/`** — shared utilities (`Result` helpers, narration text). Private workspace package `@yappr/lib`.
 - **`python/`** — FastAPI inference server (see `python/README.md`).
@@ -59,6 +60,7 @@ yappr transcribe         # Record until Enter, print the transcript
 yappr chat "query"        # One-shot chat
 yappr voices             # List TTS voices
 yappr devices            # List mic indexes for --device
+yappr studio             # Web page: speak, clone and design voices (--port, --no-open)
 yappr scribe             # Meeting notes: chunked transcript + summary (--out)
 yappr book <file>        # Audiobook: Markdown/text/EPUB → .m4b with chapters (--out, --voice, --ref)
 bun run openapi:export   # Regenerate TS types from Python OpenAPI

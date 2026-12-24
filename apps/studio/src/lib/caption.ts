@@ -1,0 +1,38 @@
+/** Extra weight for the pause a reader makes after punctuation, in characters. */
+const pauseAfter = (word: string) =>
+  /[.!?…]["')\]]*$/.test(word) ? 6 : /[,;:—–]$/.test(word) ? 3 : 0;
+
+/** Words with the whitespace that follows them, so that joining restores the text. */
+export const captionWords = (text: string) => text.match(/\s*\S+\s*/g) ?? [];
+
+/**
+ * How many words have started at `progress` (0 to 1).
+ * shortcut: estimated from word length, because the server reports no word timings;
+ * replace it when a TTS engine does.
+ */
+export function spokenCount(words: readonly string[], progress: number) {
+  if (progress <= 0) return 0;
+  const weights = words.map(
+    (w) => w.trim().length + 1 + pauseAfter(w.trimEnd()),
+  );
+  const target = Math.min(1, progress) * weights.reduce((sum, w) => sum + w, 0);
+  let sum = 0;
+  let count = 0;
+  for (const weight of weights) {
+    if (sum >= target) break;
+    sum += weight;
+    count++;
+  }
+  return count;
+}
+
+/** The sentence being spoken: its words, and how many of them have started. */
+export function currentLine(words: readonly string[], spoken: number) {
+  const at = Math.max(0, spoken - 1);
+  const ends = (w: string) => /[.!?…]["')\]]*\s*$|\n/.test(w);
+  let from = at;
+  while (from > 0 && !ends(words[from - 1] ?? "")) from--;
+  let to = at;
+  while (to < words.length - 1 && !ends(words[to] ?? "")) to++;
+  return { words: words.slice(from, to + 1), spoken: spoken - from };
+}

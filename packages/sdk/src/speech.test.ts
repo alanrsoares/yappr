@@ -31,6 +31,10 @@ const server = Bun.serve({
         voices: ["af_aoede", "am_adam"],
         default: "af_aoede",
       });
+    if (pathname.startsWith("/v1/text-to-speech/")) {
+      seen.synth = await req.json();
+      return new Response(new Uint8Array([1]));
+    }
     if (pathname === "/synthesize") {
       seen.synth = await req.json();
       return new Response(new Uint8Array([1, 2, 3]));
@@ -98,6 +102,13 @@ describe("createSpeechClient", () => {
   it("sends a chosen voice", async () => {
     unwrapOk(await client.synthesize("hi", { voice: "am_adam", speed: 1.2 }));
     expect(seen.synth).toEqual({ text: "hi", voice: "am_adam", speed: 1.2 });
+  });
+
+  it("sends the speed for a saved voice only when one is set", async () => {
+    unwrapOk(await client.synthesizeVoice("af_sky", "hi", { speed: 1.5 }));
+    expect(seen.synth).toEqual({ text: "hi", voice_settings: { speed: 1.5 } });
+    unwrapOk(await client.synthesizeVoice("af_sky", "hi"));
+    expect(seen.synth).toEqual({ text: "hi" });
   });
 
   it("uploads with a format-hint filename", async () => {

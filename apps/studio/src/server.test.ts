@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { tmpdir } from "node:os";
 import { startStudioServer, studioLaunchUrl } from "./server.js";
 
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
@@ -67,7 +68,7 @@ describe("startStudioServer", () => {
     const htmlRes = await fetch(studio.url);
     expect(htmlRes.status).toBe(200);
     const html = await htmlRes.text();
-    expect(html).toContain("YAPPR STUDIO");
+    expect(html).toContain("<title>Yappr Studio</title>");
 
     const metaRes = await fetch(`${studio.url}api/_studio`, {
       headers: cookie,
@@ -84,6 +85,32 @@ describe("startStudioServer", () => {
     expect(seen.path).toBe("/health?probe=1");
     expect(seen.key).toBe("secret-test-key");
     expect((await healthRes.json()).tts_backend).toBe("qwen3-tts");
+  });
+
+  it("serves a styled page when started from any folder", async () => {
+    // Bun reads bunfig.toml from the start folder, so this needs its own process.
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `import { buildPage } from ${JSON.stringify(`${import.meta.dir}/page.ts`)};
+         for (const [path, file] of await buildPage())
+           if (path.endsWith(".css")) console.log(await file.text());`,
+      ],
+      { cwd: tmpdir(), stdout: "pipe" },
+    );
+    const css = await new Response(child.stdout).text();
+    expect(css).toContain(".bg-voice");
+    expect(css).not.toMatch(/@(theme|tailwind|apply)\b/);
+  });
+
+  it("answers 404 for a path that is not part of the page", async () => {
+    const studio = startStudioServer({
+      port: 0,
+      serverUrl: "http://127.0.0.1:1",
+    });
+    servers.push(studio);
+    expect((await fetch(`${studio.url}package.json`)).status).toBe(404);
   });
 
   it("streams live SSE health and proxy job lifecycle events on /api/_events", async () => {

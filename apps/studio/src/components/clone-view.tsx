@@ -1,13 +1,9 @@
 import { isErr } from "@onrails/result";
 import {
-  CheckCircleIcon,
-  FloppyDiskIcon,
   MicrophoneIcon,
   PlayIcon,
   StopIcon,
-  TextAaIcon,
   UploadSimpleIcon,
-  WarningIcon,
 } from "@phosphor-icons/react";
 import { useField, useFormContainer } from "@re-reduced/form/react";
 import { useContainer, useStoreValues } from "@re-reduced/react";
@@ -24,126 +20,64 @@ import {
   sliceAudioBufferToMono,
   startMicRecorder,
 } from "../lib/audio.js";
+import { CLIP_BUCKETS } from "../lib/clip.js";
+import { lengthAdvice } from "../lib/trim.js";
 import {
   type CloneFormValues,
   cloneSessionContainer,
   defineCloneForm,
   voiceNameFromLabel,
 } from "../state/clone.js";
-import type { PlaybackTrack } from "./playback-bar.js";
-import { SevenSegmentDisplay } from "./seven-segment.js";
+import type { Track } from "../state/studio.js";
+import { Bars } from "./bars.js";
 import {
-  BoxedSubLabel,
-  type ChassisTheme,
-  DeckPanel,
-  GuardrailBanner,
-  HardwareButton,
-  LedLens,
-  OledScreen,
-  SilkscreenLabel,
-  StudioInput,
-  StudioTextarea,
-} from "./tui-frame.js";
+  Button,
+  Hint,
+  Input,
+  Kbd,
+  Label,
+  Mono,
+  Notice,
+  Textarea,
+} from "./ui.js";
 import { Waveform } from "./waveform.js";
 
-interface CloneViewProps {
-  chassisTheme: ChassisTheme;
-  autoTranscribe: boolean;
-  canClone: boolean;
-  sttReady: boolean;
-  offline: boolean;
-  engineName: string;
-  onVoiceSaved: (voiceId: string, name: string) => void;
-  onPlayTrack: (track: PlaybackTrack) => void;
-  registerShortcuts: (handlers: {
-    toggleRecord: () => void;
-    cancelRecord: () => void;
-    primaryAction: () => void;
-  }) => void;
-}
-
-const WAVEFORM_BUCKETS = 120;
-
-const VuBar = tw.span("h-3 rounded-[1px] transition-colors duration-75", {
-  variants: {
-    $zone: { safe: "", warn: "", peak: "" },
-    $lit: { true: "", false: "" },
-  },
-  compoundVariants: [
-    { $zone: "safe", $lit: false, class: "bg-emerald-950/35" },
-    {
-      $zone: "safe",
-      $lit: true,
-      class: "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]",
-    },
-    { $zone: "warn", $lit: false, class: "bg-amber-950/45" },
-    {
-      $zone: "warn",
-      $lit: true,
-      class: "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]",
-    },
-    { $zone: "peak", $lit: false, class: "bg-rose-950/45" },
-    {
-      $zone: "peak",
-      $lit: true,
-      class: "bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.85)]",
-    },
-  ],
-});
-
-const DropZone = tw.label(
-  [
-    "group relative flex cursor-pointer flex-col items-center",
-    "justify-center gap-2.5",
-    "rounded-[4px] border border-dashed p-4 text-center font-mono",
-    "transition-all",
-    "has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
-    "has-focus-visible:outline-emerald-400",
-  ],
+const DropZone = tw.section(
+  "mx-auto flex w-full max-w-5xl flex-col gap-6 rounded-lg",
   {
     variants: {
-      $dragOver: {
-        true: [
-          "border-emerald-400 bg-emerald-950/25 text-emerald-200",
-          "shadow-[inset_0_0_24px_rgba(52,211,153,0.12)]",
-          "group-data-[chassis=kpv]/chassis:border-sky-500",
-          "group-data-[chassis=kpv]/chassis:bg-sky-50",
-          "group-data-[chassis=kpv]/chassis:text-sky-900",
-        ],
-        false: [
-          "border-zinc-700/80 bg-[#0b0d10] text-zinc-400",
-          "shadow-[inset_0_2px_10px_rgba(0,0,0,0.85)]",
-          "hover:border-zinc-500 hover:bg-[#0e1116] hover:text-zinc-200",
-          "group-data-[chassis=kpv]/chassis:border-zinc-300",
-          "group-data-[chassis=kpv]/chassis:bg-white/80",
-          "group-data-[chassis=kpv]/chassis:text-zinc-600",
-          "group-data-[chassis=kpv]/chassis:shadow-[inset_0_1px_4px_rgba(15,23,42,0.06)]",
-          "group-data-[chassis=kpv]/chassis:hover:border-sky-400",
-          "group-data-[chassis=kpv]/chassis:hover:bg-white",
-          "group-data-[chassis=kpv]/chassis:hover:text-zinc-900",
-        ],
-      },
+      $over: "outline-2 outline-offset-8 outline-ink outline-dashed",
     },
   },
 );
-const ACCEPTED_FORMATS = ["WAV", "MP3", "M4A", "OGG", "FLAC", "WEBM"] as const;
 
-function formatSevenSegSec(sec: number): string {
-  const clamped = Math.min(999.9, Math.max(0, sec));
-  if (clamped >= 100) return clamped.toFixed(0).padStart(4, "0");
-  return clamped.toFixed(1).padStart(5, "0");
+export interface CloneShortcuts {
+  toggleRecord: () => void;
+  cancelRecord: () => void;
+  save: () => void;
+}
+
+interface CloneViewProps {
+  canClone: boolean;
+  sttReady: boolean;
+  offline: boolean;
+  /** Name of the loaded engine, or null while it is unknown. */
+  engine: string | null;
+  onVoiceSaved: (voiceId: string) => void;
+  onPlay: (track: Track) => void;
+  onRecording: (recording: boolean) => void;
+  shortcutsRef: { current: CloneShortcuts | null };
 }
 
 export const CloneView: FC<CloneViewProps> = ({
-  chassisTheme,
-  autoTranscribe,
   canClone,
   sttReady,
   offline,
-  engineName,
+  engine,
   onVoiceSaved,
-  onPlayTrack,
-  registerShortcuts,
+  onPlay,
+  onRecording,
+  shortcutsRef,
 }) => {
   const transcriptId = useId();
   const voiceNameId = useId();
@@ -155,7 +89,6 @@ export const CloneView: FC<CloneViewProps> = ({
     sourceName,
     startSec,
     endSec,
-    playheadSec,
     recording,
     recElapsed,
     transcribing,
@@ -164,7 +97,9 @@ export const CloneView: FC<CloneViewProps> = ({
   } = useStoreValues(session);
   const sa = session.actions;
 
-  const [vuLevel, setVuLevel] = useState(0);
+  const [autoTranscribe, setAutoTranscribe] = useState(true);
+  const [levels, setLevels] = useState<number[]>([]);
+  const lastLevelRef = useRef(0);
   const [dragOver, setDragOver] = useState(false);
   const recorderRef = useRef<ActiveMicRecorder | null>(null);
   const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -175,6 +110,14 @@ export const CloneView: FC<CloneViewProps> = ({
   const loadReqRef = useRef(0);
   const micStartingRef = useRef(false);
   const mountedRef = useRef(true);
+
+  // The meter reports every frame; the scrolling waveform needs 20 bars a second.
+  const pushLevel = useCallback((level: number) => {
+    const now = performance.now();
+    if (now - lastLevelRef.current < 50) return;
+    lastLevelRef.current = now;
+    setLevels((prev) => [...prev, level].slice(-CLIP_BUCKETS));
+  }, []);
 
   const buildTrimmedWav = useCallback((): Blob | null => {
     const buf = session.get("audioBuffer");
@@ -202,8 +145,10 @@ export const CloneView: FC<CloneViewProps> = ({
       transcript: values.transcript.trim() || undefined,
     });
     if (isErr(res)) return res.error.message;
-    sa.saved(`Saved "${name}" (${res.value.voice_id})`);
-    onVoiceSaved(res.value.voice_id, name);
+    sa.saved(`Saved ${name}. It is selected in your voices.`);
+    // A second save needs a new name, so a repeated shortcut cannot duplicate the voice.
+    form.actions.setField({ name: "voiceName", value: "" });
+    onVoiceSaved(res.value.voice_id);
     return undefined;
   };
   const [formDef] = useState(() =>
@@ -259,7 +204,7 @@ export const CloneView: FC<CloneViewProps> = ({
       invalidateSlice();
       sa.sourceLoaded({
         buffer,
-        peaks: computeWaveformPeaks(samples, WAVEFORM_BUCKETS),
+        peaks: computeWaveformPeaks(samples, CLIP_BUCKETS),
         label,
       });
       if (!form.get("values").voiceName.trim()) {
@@ -308,8 +253,9 @@ export const CloneView: FC<CloneViewProps> = ({
     }
     if (micStartingRef.current || active) return;
     sa.feedbackCleared();
+    setLevels([]);
     micStartingRef.current = true;
-    const started = await startMicRecorder(setVuLevel);
+    const started = await startMicRecorder(pushLevel);
     micStartingRef.current = false;
     if (isErr(started)) {
       if (mountedRef.current) sa.failed(started.error.message);
@@ -350,7 +296,7 @@ export const CloneView: FC<CloneViewProps> = ({
     e.target.value = "";
   };
 
-  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
@@ -366,13 +312,18 @@ export const CloneView: FC<CloneViewProps> = ({
   const handlePreviewSlice = () => {
     const wav = buildTrimmedWav();
     if (!wav) return;
-    onPlayTrack({
-      id: `clone-preview-${Date.now()}`,
-      label: `${sourceName || "Clip"} (${formatTimecode(startSec)}–${formatTimecode(endSec)})`,
-      badge: "TRIM",
+    onPlay({
+      id: "clone-preview",
+      label: `${sourceName || "Clip"}, trimmed`,
+      voiceId: null,
+      text: form.get("values").transcript.trim() || undefined,
+      peaks: peaks.slice(
+        Math.floor((startSec / (audioBuffer?.duration || 1)) * peaks.length),
+        Math.ceil((endSec / (audioBuffer?.duration || 1)) * peaks.length),
+      ),
       url: URL.createObjectURL(wav),
       ephemeral: true,
-      filename: "trimmed-reference.wav",
+      filename: "reference.wav",
     });
   };
 
@@ -391,319 +342,165 @@ export const CloneView: FC<CloneViewProps> = ({
     form.actions.submit();
   }, [canClone, form, offline, sa, session]);
 
-  useEffect(() => {
-    registerShortcuts({
-      toggleRecord: () => void handleToggleRecord(),
-      cancelRecord: handleCancelRecord,
-      primaryAction: handleSaveVoice,
-    });
-  }, [
-    handleCancelRecord,
-    handleSaveVoice,
-    handleToggleRecord,
-    registerShortcuts,
-  ]);
+  shortcutsRef.current = {
+    toggleRecord: () => void handleToggleRecord(),
+    cancelRecord: handleCancelRecord,
+    save: handleSaveVoice,
+  };
+
+  useEffect(() => onRecording(recording), [onRecording, recording]);
 
   const shownError = error ?? formError ?? voiceName.error;
 
-  const vuBars = 16;
-  const litBars = Math.round(vuLevel * vuBars);
-  const isPeaking = recording && litBars >= 14;
+  const blocked = !canClone || offline || saving || !audioBuffer;
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {!offline && !canClone && (
-        <GuardrailBanner $tone="amber">
-          <WarningIcon className="mt-0.5 shrink-0" size={16} weight="bold" />
-          <div>
-            Active engine <strong>{engineName}</strong> does not support voice
-            cloning. You can still record, trim, and transcribe clips here, or
-            switch to a cloning engine (<strong>qwen3-tts</strong>,{" "}
-            <strong>pocket</strong>, <strong>ming</strong>,{" "}
-            <strong>breeze</strong>) to save voices.
-          </div>
-        </GuardrailBanner>
+    <DropZone
+      $over={dragOver}
+      aria-label="Clone a voice"
+      onDragLeave={() => setDragOver(false)}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDrop={handleDrop}
+    >
+      {!offline && engine && !canClone && (
+        <Notice
+          detail="Set `tts_backend` in config.toml to an engine that clones, then run `yappr setup`. You can still record, trim and transcribe here."
+          title={`${engine} cannot clone voices`}
+          tone="info"
+        />
       )}
 
-      {/* Step 01: Acquire */}
-      <DeckPanel>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BoxedSubLabel>01</BoxedSubLabel>
-            <SilkscreenLabel>ACQUIRE REFERENCE AUDIO</SilkscreenLabel>
-          </div>
-          {sourceName ? (
-            <span className="font-mono text-[10.5px] text-zinc-400">
-              SRC: <strong className="text-emerald-300">{sourceName}</strong>
-            </span>
-          ) : (
-            <span className="font-mono text-[10px] text-zinc-500">
-              5–10S CLEAN SPEECH RECOMMENDED
-            </span>
-          )}
+      <div className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Record or open a voice</h2>
+          <Hint>
+            5 to 10 seconds of one person speaking clearly, with no music.
+          </Hint>
         </div>
-
-        <div className="grid gap-3 md:grid-cols-2">
-          {/* Mic Recorder Pad */}
-          <OledScreen className="flex flex-col justify-between gap-3 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <LedLens color={recording ? "red" : "off"} />
-                <span className="text-[10px] font-semibold tracking-[0.11em] text-zinc-300 uppercase">
-                  {recording ? "REC LIVE" : "MIC INPUT"}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1">
-                  <span className="font-sans text-[8px] font-semibold tracking-[0.1em] text-zinc-500 uppercase">
-                    PEAK
-                  </span>
-                  <LedLens color={isPeaking ? "red" : "off"} />
-                </div>
-                <SevenSegmentDisplay
-                  ariaLabel={`Recording elapsed: ${recElapsed.toFixed(1)} seconds`}
-                  chassisTheme={chassisTheme}
-                  size="sm"
-                  tone={recording ? "red" : "lime"}
-                  value={formatSevenSegSec(recElapsed)}
-                />
-              </div>
-            </div>
-
-            {/* Segmented Hardware VU Meter */}
-            <div className="flex flex-col gap-1">
-              <div
-                aria-label="Microphone level meter"
-                className="grid grid-cols-16 gap-1 rounded-[2px] border border-zinc-900 bg-[#040507] p-1"
-              >
-                {Array.from({ length: vuBars }, (_, idx) => {
-                  return (
-                    <VuBar
-                      $lit={recording && idx < litBars}
-                      $zone={idx >= 13 ? "peak" : idx >= 10 ? "warn" : "safe"}
-                      key={idx}
-                    />
-                  );
-                })}
-              </div>
-              <div
-                aria-hidden="true"
-                className="flex justify-between px-0.5 font-mono text-[8px] text-zinc-600"
-              >
-                <span>-36</span>
-                <span>-24</span>
-                <span>-12</span>
-                <span>-6</span>
-                <span className="text-rose-500/70">0dB</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <HardwareButton
-                $glow={recording ? "red" : "off"}
-                $size="sm"
-                className="flex-1"
-                onClick={() => void handleToggleRecord()}
-                type="button"
-              >
-                {recording ? (
-                  <>
-                    <StopIcon size={13} weight="fill" /> STOP REC [R]
-                  </>
-                ) : (
-                  <>
-                    <MicrophoneIcon size={13} weight="fill" /> RECORD MIC [R]
-                  </>
-                )}
-              </HardwareButton>
-              {recording && (
-                <HardwareButton
-                  $glow="dark"
-                  $size="sm"
-                  onClick={handleCancelRecord}
-                  type="button"
-                >
-                  CANCEL
-                </HardwareButton>
-              )}
-            </div>
-          </OledScreen>
-
-          {/* Dropzone / Sample Loading Bay */}
-          <DropZone
-            $dragOver={dragOver}
-            onDragLeave={() => setDragOver(false)}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDrop={handleDrop}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            $look={recording ? "alert" : "plain"}
+            $size="md"
+            onClick={() => void handleToggleRecord()}
+            type="button"
           >
-            <div className="flex size-9 items-center justify-center rounded-[4px] border border-zinc-800 bg-[#14171c] text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors group-hover:border-zinc-600 group-hover:text-emerald-300 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-700 group-data-[chassis=kpv]/chassis:shadow-none group-data-[chassis=kpv]/chassis:group-hover:border-sky-400 group-data-[chassis=kpv]/chassis:group-hover:text-sky-600">
-              <UploadSimpleIcon size={18} weight="bold" />
-            </div>
-            <div className="text-xs font-semibold tracking-[0.04em] text-zinc-200 group-data-[chassis=kpv]/chassis:text-zinc-800">
-              DROP AUDIO FILE OR CLICK TO BROWSE
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-1">
-              {ACCEPTED_FORMATS.map((fmt) => (
-                <span
-                  className="rounded-[2px] border border-zinc-800 bg-zinc-950/80 px-1.5 py-0.5 text-[9px] text-zinc-500 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-zinc-100 group-data-[chassis=kpv]/chassis:text-zinc-600"
-                  key={fmt}
-                >
-                  {fmt}
-                </span>
-              ))}
-            </div>
+            {recording ? (
+              <StopIcon size={18} weight="fill" />
+            ) : (
+              <MicrophoneIcon size={18} />
+            )}
+            {recording ? "Stop recording" : "Record"}
+            <Kbd>R</Kbd>
+          </Button>
+          <label className="inline-flex h-10 items-center gap-2 rounded-md border border-line px-4 text-sm font-semibold transition-colors duration-150 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink">
+            <UploadSimpleIcon size={18} />
+            Open a file
             <input
               accept="audio/*"
-              aria-label="Upload audio reference file"
               className="sr-only"
               onChange={handleFileChange}
               type="file"
             />
-          </DropZone>
-        </div>
-      </DeckPanel>
-
-      {/* Step 02: Waveform Trim (Always visible — oscilloscope standby when empty) */}
-      <DeckPanel>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BoxedSubLabel>02</BoxedSubLabel>
-            <SilkscreenLabel>TRIM &amp; AUDITION SLICE</SilkscreenLabel>
-          </div>
-          <HardwareButton
-            $glow={audioBuffer ? "green" : "dark"}
-            $size="xs"
-            disabled={!audioBuffer}
-            onClick={handlePreviewSlice}
-            type="button"
-          >
-            <PlayIcon size={11} weight="fill" />
-            PREVIEW SLICE
-          </HardwareButton>
-        </div>
-
-        {audioBuffer ? (
-          <Waveform
-            duration={audioBuffer.duration}
-            endSec={endSec}
-            onChangeTrim={handleTrimChange}
-            onSeek={sa.playheadMoved}
-            peaks={peaks}
-            playheadSec={playheadSec}
-            startSec={startSec}
-          />
-        ) : (
-          <OledScreen className="oled-scanlines relative flex h-28 w-full flex-col items-center justify-center gap-1.5 px-4 text-center">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-20"
-              style={{
-                backgroundImage:
-                  "linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.2) 1px, transparent 1px)",
-                backgroundSize: "32px 28px",
-              }}
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-emerald-500/20"
-            />
-            <span className="relative z-10 rounded-[2px] border border-zinc-800 bg-[#06080a]/90 px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-zinc-500 uppercase">
-              OSCILLOSCOPE STANDBY · NO SIGNAL
-            </span>
-            <span className="relative z-10 text-[10.5px] text-zinc-600">
-              Record a mic clip or drop an audio file in deck 01 to inspect
-              &amp; trim the waveform
-            </span>
-          </OledScreen>
-        )}
-      </DeckPanel>
-
-      {/* Step 03: Transcript + Save */}
-      <DeckPanel>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="flex items-center gap-2" htmlFor={transcriptId}>
-            <BoxedSubLabel>03</BoxedSubLabel>
-            <SilkscreenLabel>TRANSCRIPT &amp; SAVE TO BANK</SilkscreenLabel>
           </label>
-          <HardwareButton
-            $glow="dark"
-            $size="xs"
+          {recording ? (
+            <Mono className="text-ink">{formatTimecode(recElapsed)}</Mono>
+          ) : (
+            <span className="text-muted">or drop one here</span>
+          )}
+        </div>
+      </div>
+
+      {recording ? (
+        <Bars
+          className="h-32 w-full"
+          peaks={[...Array(CLIP_BUCKETS - levels.length).fill(0), ...levels]}
+        />
+      ) : (
+        audioBuffer && (
+          <div className="flex flex-col gap-2">
+            <Waveform
+              duration={audioBuffer.duration}
+              endSec={endSec}
+              onChangeTrim={handleTrimChange}
+              peaks={peaks}
+              startSec={startSec}
+            />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button onClick={handlePreviewSlice} type="button">
+                <PlayIcon size={16} />
+                Play clip
+              </Button>
+              <Mono>
+                {formatTimecode(startSec)} to {formatTimecode(endSec)}
+              </Mono>
+              <span className="text-muted">
+                {lengthAdvice(endSec - startSec)}
+              </span>
+            </div>
+          </div>
+        )
+      )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Label htmlFor={transcriptId}>Words in the clip</Label>
+          <label className="ml-auto flex items-center gap-2 text-muted">
+            <input
+              checked={autoTranscribe}
+              onChange={(e) => setAutoTranscribe(e.target.checked)}
+              type="checkbox"
+            />
+            Transcribe new recordings
+          </label>
+          <Button
             disabled={!audioBuffer || !sttReady || offline || transcribing}
             onClick={handleManualTranscribe}
-            title={
-              !sttReady
-                ? "STT engine unavailable — type transcript manually"
-                : "Transcribe trimmed slice with Whisper/Parakeet"
-            }
+            title={sttReady ? undefined : "No speech-to-text engine is loaded"}
             type="button"
           >
-            <TextAaIcon size={12} weight="bold" />
-            {transcribing ? "TRANSCRIBING…" : "TRANSCRIBE SLICE"}
-          </HardwareButton>
+            {transcribing ? "Transcribing…" : "Transcribe"}
+          </Button>
         </div>
-
-        <StudioTextarea
+        <Textarea
           id={transcriptId}
-          onBlur={transcript.onBlur}
           onChange={(e) => transcript.onChange(e.target.value)}
-          placeholder={
-            sttReady
-              ? "Auto-transcribed from your trimmed clip — edit any misheard words before saving…"
-              : "STT is unavailable — enter the exact spoken transcript of your reference clip…"
-          }
+          placeholder="Correct the words here before you save: they guide the clone"
           rows={3}
           value={transcript.value}
         />
+      </div>
 
-        <div className="flex flex-wrap items-end gap-3 pt-1">
-          <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
-            <label htmlFor={voiceNameId}>
-              <SilkscreenLabel>VOICE NAME</SilkscreenLabel>
-            </label>
-            <StudioInput
-              id={voiceNameId}
-              aria-invalid={voiceName.error ? true : undefined}
-              onBlur={voiceName.onBlur}
-              onChange={(e) => voiceName.onChange(e.target.value)}
-              placeholder="e.g. Alan Studio Mic"
-              value={voiceName.value}
-            />
-          </div>
-
-          <HardwareButton
-            $glow="green"
-            $size="md"
-            disabled={
-              !audioBuffer ||
-              !voiceName.value.trim() ||
-              !canClone ||
-              offline ||
-              saving
-            }
-            onClick={handleSaveVoice}
-            type="button"
-          >
-            <FloppyDiskIcon size={15} weight="bold" />
-            {saving ? "SAVING…" : "SAVE VOICE [⌘⏎]"}
-          </HardwareButton>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSaveVoice();
+        }}
+      >
+        <Label htmlFor={voiceNameId}>Voice name</Label>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            className="min-w-0 flex-1"
+            id={voiceNameId}
+            onChange={(e) => voiceName.onChange(e.target.value)}
+            value={voiceName.value}
+          />
+          <Button $look="voice" $size="md" disabled={blocked} type="submit">
+            {saving ? "Saving…" : "Save voice"}
+            <Kbd>⌘⏎</Kbd>
+          </Button>
         </div>
-
-        {savedNotice && (
-          <div className="flex items-center gap-2 font-mono text-xs text-emerald-400">
-            <CheckCircleIcon size={15} weight="fill" />
-            <span>{savedNotice}</span>
-          </div>
-        )}
-        {shownError && (
-          <p className="font-mono text-xs text-rose-400" role="alert">
+        {shownError ? (
+          <p className="break-words text-alert" role="alert">
             {shownError}
           </p>
+        ) : (
+          savedNotice && <p role="status">{savedNotice}</p>
         )}
-      </DeckPanel>
-    </div>
+      </form>
+    </DropZone>
   );
 };

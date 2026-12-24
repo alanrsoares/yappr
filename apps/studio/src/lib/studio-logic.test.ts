@@ -1,0 +1,111 @@
+import { describe, expect, it } from "bun:test";
+import type { HealthResponse } from "@yappr/sdk/speech";
+import { captionWords, currentLine, spokenCount } from "./caption.js";
+import { wavName } from "./clip.js";
+import { engineProblem } from "./engine-status.js";
+import { shortcutFor } from "./shortcuts.js";
+import { hasTrait, toggleTrait } from "./traits.js";
+import { moveEdge } from "./trim.js";
+import { voiceColour } from "./voice-colour.js";
+
+describe("live caption", () => {
+  const text = "  Hello there.\nHow are you?  ";
+  const words = captionWords(text);
+
+  it("splits into words that join back to the text", () => {
+    expect(words.join("")).toBe(text);
+    expect(words).toHaveLength(5);
+  });
+
+  it("lights no word before the start and every word at the end", () => {
+    expect(spokenCount(words, 0)).toBe(0);
+    expect(spokenCount(words, 0.01)).toBe(1);
+    expect(spokenCount(words, 1)).toBe(5);
+    expect(spokenCount([], 0.5)).toBe(0);
+  });
+
+  it("shows only the sentence being spoken", () => {
+    const line = currentLine(words, 4);
+    expect(line.words.join("").trim()).toBe("How are you?");
+    expect(line.spoken).toBe(2);
+    expect(currentLine([], 0)).toEqual({ words: [], spoken: 0 });
+  });
+});
+
+it("gives a voice one stable colour, and no colour to a clip that is not a voice", () => {
+  expect(voiceColour("af_sky")).toBe(voiceColour("af_sky"));
+  const ids = Array.from({ length: 200 }, (_, i) => `voice_${i}`);
+  expect([...new Set(ids.map(voiceColour))].sort()).toEqual([..."01234567"]);
+  expect(voiceColour(null)).toBe("none");
+});
+
+describe("shortcuts", () => {
+  const press = (key: string, more = {}) =>
+    shortcutFor({
+      key,
+      command: false,
+      alt: false,
+      typing: false,
+      onControl: false,
+      ...more,
+    });
+
+  it("leaves plain keys to a text field, but not the main action", () => {
+    expect(press("r", { typing: true })).toBeNull();
+    expect(press("Enter", { typing: true, command: true })).toEqual({
+      do: "main",
+    });
+  });
+
+  it("leaves Space to a focused control and Command keys to the browser", () => {
+    expect(press(" ")).toEqual({ do: "play" });
+    expect(press(" ", { onControl: true })).toBeNull();
+    expect(press("r", { command: true })).toBeNull();
+  });
+});
+
+describe("engineProblem", () => {
+  const base = { locked: false, offline: false, serverUrl: "http://x" };
+  const health = { tts: "ready", stt: "ready" } as HealthResponse;
+
+  it("is null when ready and while loading", () => {
+    expect(engineProblem({ ...base, health })).toBeNull();
+    expect(engineProblem({ ...base, health: null })).toBeNull();
+  });
+
+  it("names the real cause", () => {
+    const failed = { ...health, tts: "unavailable", tts_error: "no weights" };
+    expect(engineProblem({ ...base, health: failed })?.detail).toContain(
+      "no weights",
+    );
+    expect(
+      engineProblem({ ...base, health: null, offline: true })?.title,
+    ).toContain("http://x");
+    // A lost launch secret also makes the server look offline.
+    expect(
+      engineProblem({ ...base, health: null, offline: true, locked: true })
+        ?.title,
+    ).toContain("signed in");
+  });
+});
+
+it("toggles a trait without touching the rest of the description", () => {
+  const added = toggleTrait("calm, clear", "slightly raspy");
+  expect(added).toBe("calm, clear, slightly raspy");
+  expect(hasTrait(added, "Slightly Raspy")).toBe(true);
+  expect(toggleTrait(added, "slightly raspy")).toBe("calm, clear");
+  expect(toggleTrait("", "slightly raspy")).toBe("slightly raspy");
+});
+
+it("keeps a trim inside the clip and at least half a second long", () => {
+  const trim = { start: 1, end: 4, duration: 5 };
+  expect(moveEdge("start", 9, trim)).toEqual({ start: 3.5, end: 4 });
+  expect(moveEdge("start", -1, trim)).toEqual({ start: 0, end: 4 });
+  expect(moveEdge("end", 0, trim)).toEqual({ start: 1, end: 1.5 });
+  expect(moveEdge("end", 9, trim)).toEqual({ start: 1, end: 5 });
+});
+
+it("makes a file name from any voice name", () => {
+  expect(wavName("Zoë / Night", "take", 2)).toBe("zoë-night-take-2.wav");
+  expect(wavName("!!")).toBe("clip.wav");
+});

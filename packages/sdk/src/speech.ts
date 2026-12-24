@@ -215,7 +215,7 @@ export function createSpeechClient(
       voiceId: string,
       text: string,
       // `strict` 404s an unknown id instead of falling back to the default voice.
-      options?: { outputFormat?: string; strict?: boolean },
+      options?: { outputFormat?: string; strict?: boolean; speed?: number },
     ): ResultAsync<ArrayBuffer, SpeechError> =>
       tryAsync(async () => {
         const fmt = options?.outputFormat ?? "wav_24000";
@@ -226,7 +226,12 @@ export function createSpeechClient(
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text }),
+              body: JSON.stringify({
+                text,
+                ...(options?.speed
+                  ? { voice_settings: { speed: options.speed } }
+                  : {}),
+              }),
             },
           ),
           "Synthesize voice",
