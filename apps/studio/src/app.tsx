@@ -1,71 +1,67 @@
-import { match } from "@onrails/pattern";
 import { isErr } from "@onrails/result";
-import { WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useContainer, useStoreValues } from "@re-reduced/react";
+import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityStrip } from "./components/activity-strip.js";
-import {
-  BottomFrontEdge,
-  BottomThumbwheels,
-  ChassisScrew,
-  TopRearJacks,
-} from "./components/chassis-ports.js";
-import { CloneView } from "./components/clone-view.js";
-import { ControlWing } from "./components/control-wing.js";
+import { flushSync } from "react-dom";
+import { type CloneShortcuts, CloneView } from "./components/clone-view.js";
 import { DesignView } from "./components/design-view.js";
-import { PlaybackBar, type PlaybackTrack } from "./components/playback-bar.js";
+import { Player } from "./components/player.js";
+import { ShortcutsDialog } from "./components/shortcuts-dialog.js";
+import { SpeakView } from "./components/speak-view.js";
+import { TakeList } from "./components/take-list.js";
 import {
-  BottomShortcutBar,
-  type StudioTab,
-  TopDeckBar,
-} from "./components/status-bar.js";
-import {
-  ChassisBody,
-  type ChassisTheme,
-  ChassisWrapper,
-  DeckPanel,
-  GuardrailBanner,
-  HardwareButton,
-  Kbd,
-  SilkscreenLabel,
-} from "./components/tui-frame.js";
-import { VoiceLibrary } from "./components/voice-library.js";
-import { fetchStudioMeta, studioClient } from "./lib/api.js";
+  type Theme,
+  TopBar,
+  WORKSPACES,
+  type Workspace,
+} from "./components/top-bar.js";
+import { Button, Notice } from "./components/ui.js";
+import { VoiceList } from "./components/voice-list.js";
+import { fetchStudioMeta, saveVoice, studioClient } from "./lib/api.js";
+import { measureClip, wavName } from "./lib/clip.js";
+import { engineProblem } from "./lib/engine-status.js";
 import { useStudioEvents } from "./lib/events.js";
-import { studioContainer } from "./state/studio.js";
+import { shortcutFor } from "./lib/shortcuts.js";
+import { studioContainer, type Take, type Track } from "./state/studio.js";
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return (
-    tag === "INPUT" ||
-    tag === "TEXTAREA" ||
-    tag === "SELECT" ||
-    target.isContentEditable
-  );
-}
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.matches("textarea, select") ||
+    (target instanceof HTMLInputElement &&
+      !["range", "checkbox"].includes(target.type)));
 
-// Space on these elements activates them; it must not toggle playback.
-const isInteractiveTarget = (target: EventTarget | null) =>
+const isControl = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest(
-    'button, a[href], summary, [role="button"], [role="slider"], [role="switch"], [role="tab"], [tabindex]:not([tabindex="-1"])',
-  ) !== null;
+  target.closest("button, a[href], input, label, [role='slider']") !== null;
 
-const THEME_STORAGE_KEY = "yappr-studio-chassis-theme";
+/** Beside the work on a wide window, a drawer over it on a narrow one. */
+const VoicePanel = tw.aside(
+  [
+    "w-72 shrink-0 border-r border-line bg-panel max-lg:absolute",
+    "max-lg:inset-y-0 max-lg:left-0 max-lg:z-20",
+  ],
+  { variants: { $open: { false: "max-lg:hidden" } } },
+);
 
-function loadInitialChassisTheme(): ChassisTheme {
-  if (typeof window === "undefined") return "pro";
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === "kpv" ? "kpv" : "pro";
-}
+const THEME_KEY = "yappr-studio-theme";
+const savedTheme = (): Theme => {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "dark" || saved === "light") return saved;
+  return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+};
+
+const takeTrack = (take: Take): Track => ({
+  id: take.id,
+  label: take.voiceName,
+  voiceId: take.voiceId,
+  text: take.text,
+  peaks: take.peaks,
+  url: take.url,
+  filename: wavName(take.voiceName, "take", take.index),
+});
 
 export const App: FC = () => {
-  const [activeTab, setActiveTab] = useState<StudioTab>("clone");
-  const [chassisTheme, setChassisTheme] = useState<ChassisTheme>(
-    loadInitialChassisTheme,
-  );
   const store = useContainer(studioContainer);
   const { actions } = store;
   const {
@@ -74,72 +70,60 @@ export const App: FC = () => {
     voices,
     selectedVoiceId,
     offline,
+    locked,
     loading,
     voicesError,
-    designTakes,
-    activeTakeId,
+    takes,
     track,
     isPlaying,
     currentTime,
     duration,
   } = useStoreValues(store);
+
+  const [workspace, setWorkspace] = useState<Workspace>("speak");
+  const [theme, setTheme] = useState<Theme>(savedTheme);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  // Bumped by every refresh and voice mutation; stale list results are dropped.
-  const voicesGenRef = useRef(0);
-  const shortcutsDialogRef = useRef<HTMLDialogElement>(null);
+  const [showVoices, setShowVoices] = useState(false);
+  const [recording, setRecording] = useState(false);
 
-  // Analog master controls
-  const [monitorVolume, setMonitorVolume] = useState(0.85);
-  const [playbackRate, setPlaybackRate] = useState(1);
-  const [synthSpeed, setSynthSpeed] = useState(1);
-  const [loopMonitor, setLoopMonitor] = useState(false);
-  const [autoTranscribe, setAutoTranscribe] = useState(true);
+  const [text, setText] = useState(
+    "Every voice in this room has a colour. Pick one, and hear these words again.",
+  );
+  const [speed, setSpeed] = useState(1);
+  const [description, setDescription] = useState(
+    "Warm, grounded narrator in their 30s, crisp diction, calm documentary pace",
+  );
+  const [rendering, setRendering] = useState(false);
+  const [renderError, setRenderError] = useState<{
+    in: Workspace;
+    message: string;
+  } | null>(null);
 
-  // Shared audio transport
+  const [volume, setVolume] = useState(0.85);
+  const [rate, setRate] = useState(1);
+  const [loop, setLoop] = useState(false);
+
   const audioRef = useRef<HTMLAudioElement>(null);
-
-  // Active workspace shortcut hooks
-  const cloneHandlersRef = useRef<{
-    toggleRecord: () => void;
-    cancelRecord: () => void;
-    primaryAction: () => void;
-  }>({
-    toggleRecord: () => {},
-    cancelRecord: () => {},
-    primaryAction: () => {},
-  });
-  const designHandlersRef = useRef<{ primaryAction: () => void }>({
-    primaryAction: () => {},
-  });
-
-  const registerCloneShortcuts = useCallback(
-    (handlers: {
-      toggleRecord: () => void;
-      cancelRecord: () => void;
-      primaryAction: () => void;
-    }) => {
-      cloneHandlersRef.current = handlers;
-    },
-    [],
-  );
-
-  const registerDesignShortcuts = useCallback(
-    (handlers: { primaryAction: () => void }) => {
-      designHandlersRef.current = handlers;
-    },
-    [],
-  );
+  const filterRef = useRef<HTMLInputElement>(null);
+  const cloneRef = useRef<CloneShortcuts | null>(null);
+  const designRef = useRef(() => {});
+  // Bumped by every refresh and voice change; stale list results are dropped.
+  const voicesGenRef = useRef(0);
 
   const refresh = useCallback(
     async (selectId?: string) => {
       if (selectId) actions.selectionRequested(selectId);
       actions.refreshStarted();
-      const [metaRes, healthRes] = await Promise.all([
+      const [meta, healthRes] = await Promise.all([
         fetchStudioMeta(),
         studioClient.health(),
       ]);
-      if (!isErr(metaRes)) {
-        actions.serverUrlResolved(metaRes.value.serverUrl);
+      if (!isErr(meta)) {
+        if (meta.value.serverUrl === null) {
+          actions.lockedOut();
+          return;
+        }
+        actions.serverUrlResolved(meta.value.serverUrl);
       }
       if (isErr(healthRes)) {
         actions.healthReceived({ online: false, health: null });
@@ -149,16 +133,13 @@ export const App: FC = () => {
       actions.healthReceived({ online: true, health: healthRes.value });
 
       const gen = ++voicesGenRef.current;
-      const voicesRes = await studioClient.listStudioVoices({
+      const list = await studioClient.listStudioVoices({
         all: true,
         metadata: true,
       });
       if (gen === voicesGenRef.current) {
-        if (isErr(voicesRes)) {
-          actions.voicesFailed(voicesRes.error.message);
-        } else {
-          actions.voicesLoaded(voicesRes.value.voices);
-        }
+        if (isErr(list)) actions.voicesFailed(list.error.message);
+        else actions.voicesLoaded(list.value.voices);
       }
       actions.refreshSettled();
     },
@@ -166,21 +147,20 @@ export const App: FC = () => {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.chassis = chassisTheme;
-    window.localStorage.setItem(THEME_STORAGE_KEY, chassisTheme);
-  }, [chassisTheme]);
-
-  useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const activeJobRef = useRef(false);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
-  const { sseStatus, activeJob, liveElapsedMs, lastJob } = useStudioEvents({
+  const jobRef = useRef(false);
+  const { activeJob, liveElapsedMs, lastJob } = useStudioEvents({
     onServerUrl: (url) => actions.serverUrlResolved(url),
-    onHealth: (online, nextHealth) => {
-      if (!online && activeJobRef.current) return;
-      actions.healthReceived({ online, health: nextHealth });
+    onHealth: (online, next) => {
+      // A busy engine can miss a health check; that is not an outage.
+      if (!online && jobRef.current) return;
+      actions.healthReceived({ online, health: next });
       actions.refreshSettled();
     },
     onVoices: (list) => {
@@ -192,59 +172,64 @@ export const App: FC = () => {
       actions.voicesFailed(message);
     },
   });
-
-  activeJobRef.current = activeJob !== null;
+  jobRef.current = activeJob !== null;
 
   useEffect(() => {
-    if (activeJob || lastJob?.phase === "done") {
-      actions.jobObserved();
-    }
-  }, [activeJob, lastJob]);
+    if (activeJob || lastJob?.phase === "done") actions.jobObserved();
+  }, [actions, activeJob, lastJob]);
+
+  const isOffline = offline && !activeJob;
+  const problem = engineProblem({
+    locked,
+    offline: isOffline,
+    serverUrl,
+    health,
+  });
+  const ready = !problem && health?.tts === "ready";
+  const voice = voices.find((v) => v.voice_id === selectedVoiceId) ?? null;
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.volume = monitorVolume;
-    audio.playbackRate = playbackRate;
-    audio.loop = loopMonitor;
-  }, [loopMonitor, monitorVolume, playbackRate]);
+    audio.volume = volume;
+    audio.playbackRate = rate;
+    // Loading a source resets the rate to the default one.
+    audio.defaultPlaybackRate = rate;
+    audio.loop = loop;
+  }, [loop, rate, volume]);
 
-  const handlePlayTrack = useCallback(
-    (next: PlaybackTrack) => {
+  const play = useCallback(
+    (next: Track) => {
       actions.trackLoaded(next);
       const audio = audioRef.current;
       if (!audio) return;
       audio.src = next.url;
-      audio.volume = monitorVolume;
-      audio.playbackRate = playbackRate;
-      audio.loop = loopMonitor;
-      void audio.play().catch(() => {
-        actions.playingChanged(false);
-      });
+      void audio.play().catch(() => actions.playingChanged(false));
     },
-    [loopMonitor, monitorVolume, playbackRate],
+    [actions],
   );
 
-  const handleTogglePlay = useCallback(() => {
+  const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio || !track) return;
-    if (audio.paused) {
-      void audio.play().catch(() => {
-        actions.playingChanged(false);
-      });
-    } else {
-      audio.pause();
-    }
-  }, [track]);
+    if (audio.paused)
+      void audio.play().catch(() => actions.playingChanged(false));
+    else audio.pause();
+  };
 
-  const handleSeek = useCallback((sec: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.currentTime = sec;
-    actions.timeUpdated(sec);
-  }, []);
+  // timeupdate fires about four times a second: too coarse to light single words.
+  useEffect(() => {
+    if (!isPlaying) return;
+    let frame = 0;
+    const tick = () => {
+      if (audioRef.current) actions.timeUpdated(audioRef.current.currentTime);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [actions, isPlaying]);
 
-  // The monitor owns ephemeral URLs: revoke one once its track is replaced.
+  // The player owns ephemeral URLs: revoke one once its track is replaced.
   useEffect(
     () => () => {
       if (track?.ephemeral) URL.revokeObjectURL(track.url);
@@ -252,313 +237,321 @@ export const App: FC = () => {
     [track],
   );
 
-  // Global keyboard shortcuts
+  const render = async (
+    from: Workspace,
+    request: () => ReturnType<typeof studioClient.synthesize>,
+    details: Pick<Take, "text" | "voiceId" | "voiceName" | "design" | "speed">,
+  ) => {
+    if (rendering) return;
+    setRendering(true);
+    setRenderError(null);
+    const res = await request();
+    if (isErr(res)) {
+      setRenderError({ in: from, message: res.error.message });
+    } else {
+      const blob = new Blob([res.value], { type: "audio/wav" });
+      const id = crypto.randomUUID();
+      actions.takeAdded({
+        ...details,
+        ...(await measureClip(blob)),
+        id,
+        engine: health?.tts_backend ?? "",
+        blob,
+        url: URL.createObjectURL(blob),
+      });
+      const take = store.get("takes").find((t) => t.id === id);
+      if (take) play(takeTrack(take));
+    }
+    setRendering(false);
+  };
+
+  const speak = () => {
+    const words = text.trim();
+    if (!ready || !voice || !words) return;
+    const used = health?.tts_features?.speed ? speed : 1;
+    void render(
+      "speak",
+      () =>
+        studioClient.synthesizeVoice(voice.voice_id, words, {
+          // Strict: a voice deleted elsewhere must 404, not speak as the engine default.
+          strict: true,
+          speed: used === 1 ? undefined : used,
+        }),
+      {
+        text: words,
+        voiceId: voice.voice_id,
+        voiceName: voice.name,
+        speed: used,
+      },
+    );
+  };
+
+  const renderDesign = (line: string) => {
+    const design = description.trim();
+    void render("design", () => studioClient.synthesize(line, { design }), {
+      text: line,
+      voiceId: null,
+      voiceName: "Unsaved design",
+      design,
+      speed: 1,
+    });
+  };
+
+  const saveTake = async (take: Take, name: string) => {
+    const res = await saveVoice({
+      name,
+      audio: take.blob,
+      transcript: take.text,
+      design: take.design,
+    });
+    if (isErr(res)) return res.error.message;
+    actions.takeSaved({
+      id: take.id,
+      voiceId: res.value.voice_id,
+      voiceName: name,
+    });
+    void refresh(res.value.voice_id);
+  };
+
+  const removeTake = (take: Take) => {
+    if (track?.id === take.id) {
+      audioRef.current?.removeAttribute("src");
+      // Unloads the clip, so no late media event brings its position back.
+      audioRef.current?.load();
+    }
+    actions.takeRemoved(take.id);
+    URL.revokeObjectURL(take.url);
+  };
+
+  const stepTake = (step: 1 | -1) => {
+    const at = takes.findIndex((t) => t.id === track?.id);
+    const next = takes[at < 0 ? 0 : at + step];
+    if (next) play(takeTrack(next));
+  };
+
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyRef.current = (e) => {
+    if (showShortcuts || e.defaultPrevented) return;
+    const shortcut = shortcutFor({
+      key: e.key,
+      command: e.metaKey || e.ctrlKey,
+      alt: e.altKey,
+      typing: isTyping(e.target),
+      onControl: isControl(e.target),
+    });
+    if (!shortcut) return;
+    if (shortcut.do === "record" && workspace !== "clone") return;
+    e.preventDefault();
+    switch (shortcut.do) {
+      case "workspace":
+        setWorkspace(shortcut.to);
+        break;
+      case "main":
+        if (workspace === "speak") speak();
+        else if (workspace === "clone") cloneRef.current?.save();
+        else designRef.current();
+        break;
+      case "play":
+        togglePlay();
+        break;
+      case "take":
+        stepTake(shortcut.step);
+        break;
+      case "record":
+        cloneRef.current?.toggleRecord();
+        break;
+      case "filter":
+        // A hidden input cannot take focus, so open the drawer first.
+        flushSync(() => setShowVoices(true));
+        filterRef.current?.focus();
+        break;
+      case "help":
+        setShowShortcuts(true);
+        break;
+      case "escape":
+        if (showVoices) setShowVoices(false);
+        else if (isTyping(e.target)) (e.target as HTMLElement).blur();
+        else if (workspace === "clone") cloneRef.current?.cancelRecord();
+        break;
+    }
+  };
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      // The modal dialog handles Escape itself; workspace shortcuts stay off.
-      if (showShortcuts) {
-        if (e.key === "?") {
-          e.preventDefault();
-          setShowShortcuts(false);
-        }
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        e.preventDefault();
-        if (activeTab === "clone") {
-          cloneHandlersRef.current.primaryAction();
-        } else {
-          designHandlersRef.current.primaryAction();
-        }
-        return;
-      }
-
-      if (e.key === "Escape") {
-        if (document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-        cloneHandlersRef.current.cancelRecord();
-        return;
-      }
-
-      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
-        return;
-      }
-
-      if (e.key === "1") {
-        e.preventDefault();
-        setActiveTab("clone");
-      } else if (e.key === "2") {
-        e.preventDefault();
-        setActiveTab("design");
-      } else if (e.key === " ") {
-        if (e.defaultPrevented || isInteractiveTarget(e.target)) return;
-        e.preventDefault();
-        handleTogglePlay();
-      } else if (e.key.toLowerCase() === "r" && activeTab === "clone") {
-        e.preventDefault();
-        cloneHandlersRef.current.toggleRecord();
-      } else if (e.key === "?") {
-        e.preventDefault();
-        setShowShortcuts((v) => !v);
-      }
-    };
+    const onKeyDown = (e: KeyboardEvent) => onKeyRef.current(e);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, handleTogglePlay, showShortcuts]);
+  }, []);
 
-  useEffect(() => {
-    const dialog = shortcutsDialogRef.current;
-    if (!showShortcuts || !dialog) return;
-    const opener = document.activeElement;
-    dialog.showModal();
-    return () => {
-      if (opener instanceof HTMLElement) opener.focus();
-    };
-  }, [showShortcuts]);
-
-  const effectiveOffline = offline && !activeJob;
+  const errorIn = (id: Workspace) =>
+    renderError?.in === id ? renderError.message : null;
+  const engine = health?.tts_backend ?? null;
   const canClone = Boolean(health?.tts_features?.cloning);
-  const canDesign = Boolean(health?.tts_features?.design);
-  const sttReady = health?.stt === "ready";
-  const engineName = health?.tts_backend ?? "unknown";
 
   return (
-    <div className="min-h-dvh p-2 sm:p-4">
-      <ChassisWrapper>
-        <TopRearJacks />
-        <ChassisBody data-chassis={chassisTheme}>
-          {/* Subtle faceplate corner screws */}
-          <ChassisScrew className="absolute top-1.5 left-1.5 z-20" />
-          <ChassisScrew className="absolute top-1.5 right-1.5 z-20" />
-          <ChassisScrew className="absolute bottom-1.5 left-1.5 z-20" />
-          <ChassisScrew className="absolute right-1.5 bottom-1.5 z-20" />
-
-          <TopDeckBar
-            activeJob={activeJob}
-            activeTab={activeTab}
-            chassisTheme={chassisTheme}
-            health={health}
-            liveElapsedMs={liveElapsedMs}
-            loading={loading}
-            offline={effectiveOffline}
-            onRefresh={() => void refresh()}
-            onSelectChassisTheme={setChassisTheme}
-            onSelectTab={setActiveTab}
-            onToggleShortcuts={() => setShowShortcuts((v) => !v)}
-            serverUrl={serverUrl}
-            sseStatus={sseStatus}
-            voiceCount={voices.length}
+    <div className="flex h-dvh flex-col">
+      <TopBar
+        active={workspace}
+        health={health}
+        job={activeJob}
+        jobMs={liveElapsedMs}
+        loading={loading}
+        onRefresh={() => void refresh()}
+        onSelect={setWorkspace}
+        onShowShortcuts={() => setShowShortcuts(true)}
+        onShowVoices={() => setShowVoices((v) => !v)}
+        onToggleTheme={() => {
+          const next = theme === "dark" ? "light" : "dark";
+          localStorage.setItem(THEME_KEY, next);
+          setTheme(next);
+        }}
+        ready={ready}
+        recording={recording}
+        theme={theme}
+      />
+      <div className="relative flex min-h-0 flex-1">
+        {showVoices && (
+          <button
+            aria-label="Hide voices"
+            className="absolute inset-0 z-10 bg-black/50 lg:hidden"
+            onClick={() => setShowVoices(false)}
+            type="button"
           />
-
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            <VoiceLibrary
-              canClone={canClone}
-              offline={effectiveOffline}
-              onDeleted={(deletedId) => {
-                voicesGenRef.current++;
-                actions.voiceDeleted(deletedId);
-              }}
-              onPlayTrack={handlePlayTrack}
-              onSelect={(id) => actions.voiceSelected(id)}
-              selectedId={selectedVoiceId}
-              voices={voices}
-            />
-
-            <main className="flex min-w-0 flex-1 flex-col justify-between gap-4 bg-linear-to-b from-[#202328] via-[#1a1d22] to-[#16181d] p-4 shadow-[inset_1px_0_0_rgba(0,0,0,0.65)] transition-colors duration-300 group-data-[chassis=kpv]/chassis:from-[#e4e7eb] group-data-[chassis=kpv]/chassis:via-[#dcdfe5] group-data-[chassis=kpv]/chassis:to-[#e8ebef] group-data-[chassis=kpv]/chassis:shadow-[inset_1px_0_0_rgba(15,23,42,0.08)]">
-              <div className="flex flex-col gap-3.5">
-                <ActivityStrip
-                  activeJob={activeJob}
-                  lastJob={lastJob}
-                  liveElapsedMs={liveElapsedMs}
-                  sseStatus={sseStatus}
-                />
-                {effectiveOffline && (
-                  <GuardrailBanner $tone="red">
-                    <WarningCircleIcon
-                      className="mt-0.5 shrink-0"
-                      size={16}
-                      weight="bold"
-                    />
-                    <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-                      <span>
-                        Yappr server is unreachable at{" "}
-                        <strong>{serverUrl}</strong>. Start it with{" "}
-                        <code className="text-rose-100">yappr serve</code> or{" "}
-                        <code className="text-rose-100">
-                          yappr service install
-                        </code>
-                        .
-                      </span>
-                      <HardwareButton
-                        $glow="red"
-                        $size="xs"
-                        onClick={() => void refresh()}
-                        type="button"
-                      >
-                        RETRY
-                      </HardwareButton>
-                    </div>
-                  </GuardrailBanner>
+        )}
+        <VoicePanel $open={showVoices} aria-label="Voices">
+          <VoiceList
+            available={ready && !voicesError}
+            filterRef={filterRef}
+            loading={loading}
+            onDeleted={(id) => {
+              voicesGenRef.current++;
+              actions.voiceDeleted(id);
+            }}
+            onPlay={play}
+            onSelect={(id) => actions.voiceSelected(id)}
+            selectedId={selectedVoiceId}
+            voices={voices}
+          />
+        </VoicePanel>
+        <div className="flex min-w-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
+          <main className="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 md:px-8 xl:overflow-y-auto">
+            <div className="mx-auto w-full max-w-5xl empty:hidden">
+              {problem ? (
+                <Notice detail={problem.detail} title={problem.title}>
+                  <Button onClick={() => void refresh()} type="button">
+                    Try again
+                  </Button>
+                </Notice>
+              ) : (
+                voicesError && (
+                  <Notice detail={voicesError} title="The voices did not load">
+                    <Button onClick={() => void refresh()} type="button">
+                      Try again
+                    </Button>
+                  </Notice>
+                )
+              )}
+            </div>
+            {/* All three stay mounted, so a switch never loses a recording or a draft. */}
+            {WORKSPACES.map((id) => (
+              <div
+                className="flex-1 pb-6 last:pb-0"
+                hidden={workspace !== id}
+                key={id}
+              >
+                {id === "speak" && (
+                  <SpeakView
+                    error={errorIn("speak")}
+                    health={health}
+                    onSpeak={speak}
+                    onSpeed={setSpeed}
+                    onText={setText}
+                    progress={duration > 0 ? currentTime / duration : 0}
+                    playing={isPlaying}
+                    ready={ready}
+                    speaking={rendering}
+                    speed={speed}
+                    text={text}
+                    track={track}
+                    voice={voice}
+                  />
                 )}
-                {!effectiveOffline && voicesError && (
-                  <GuardrailBanner $tone="amber">
-                    <WarningCircleIcon
-                      className="mt-0.5 shrink-0"
-                      size={16}
-                      weight="bold"
-                    />
-                    <div className="flex flex-1 flex-wrap items-center justify-between gap-2">
-                      <span>Could not load voices: {voicesError}</span>
-                      <HardwareButton
-                        $glow="dark"
-                        $size="xs"
-                        onClick={() => void refresh()}
-                        type="button"
-                      >
-                        RETRY
-                      </HardwareButton>
-                    </div>
-                  </GuardrailBanner>
+                {id === "clone" && (
+                  <CloneView
+                    canClone={canClone}
+                    engine={engine}
+                    offline={isOffline}
+                    onPlay={play}
+                    onRecording={setRecording}
+                    onVoiceSaved={(voiceId) => void refresh(voiceId)}
+                    shortcutsRef={cloneRef}
+                    sttReady={health?.stt === "ready"}
+                  />
                 )}
-
-                {match(activeTab)
-                  .with("clone", () => (
-                    <CloneView
-                      autoTranscribe={autoTranscribe}
-                      canClone={canClone}
-                      chassisTheme={chassisTheme}
-                      engineName={engineName}
-                      offline={effectiveOffline}
-                      onPlayTrack={handlePlayTrack}
-                      onVoiceSaved={(voiceId) => void refresh(voiceId)}
-                      registerShortcuts={registerCloneShortcuts}
-                      sttReady={sttReady}
-                    />
-                  ))
-                  .with("design", () => (
-                    <DesignView
-                      activeTakeId={activeTakeId}
-                      canClone={canClone}
-                      canDesign={canDesign}
-                      engineName={engineName}
-                      liveElapsedMs={liveElapsedMs}
-                      offline={effectiveOffline}
-                      onAddTake={(take) => {
-                        actions.takeAdded(take);
-                      }}
-                      onPlayTrack={handlePlayTrack}
-                      onSelectTake={(take) => {
-                        actions.takeSelected(take.id);
-                        handlePlayTrack({
-                          id: take.id,
-                          label: `Take #${String(take.index).padStart(2, "0")} — ${take.design.slice(0, 40)}`,
-                          badge: `TAKE #${String(take.index).padStart(2, "0")}`,
-                          url: take.blobUrl,
-                          filename: `design-take-${String(take.index).padStart(2, "0")}.wav`,
-                        });
-                      }}
-                      onVoiceFrozen={(voiceId) => void refresh(voiceId)}
-                      registerShortcuts={registerDesignShortcuts}
-                      synthSpeed={synthSpeed}
-                      takes={designTakes}
-                    />
-                  ))
-                  .exhaustive()}
+                {id === "design" && (
+                  <DesignView
+                    actionRef={designRef}
+                    canDesign={Boolean(health?.tts_features?.design)}
+                    description={description}
+                    engine={engine ?? "This engine"}
+                    error={errorIn("design")}
+                    onDescription={setDescription}
+                    onRender={renderDesign}
+                    ready={ready}
+                    rendering={rendering}
+                  />
+                )}
               </div>
-
-              <PlaybackBar
-                currentTime={currentTime}
-                duration={duration}
-                isPlaying={isPlaying}
-                onSeek={handleSeek}
-                onTogglePlay={handleTogglePlay}
-                track={track}
-              />
-            </main>
-
-            <ControlWing
-              autoTranscribe={autoTranscribe}
-              loopMonitor={loopMonitor}
-              monitorVolume={monitorVolume}
-              onChangeMonitorVolume={setMonitorVolume}
-              onChangePlaybackRate={setPlaybackRate}
-              onChangeSynthSpeed={setSynthSpeed}
-              onToggleAutoTranscribe={() => setAutoTranscribe((v) => !v)}
-              onToggleLoopMonitor={() => setLoopMonitor((v) => !v)}
-              playbackRate={playbackRate}
-              synthSpeed={synthSpeed}
+            ))}
+          </main>
+          <div className="flex shrink-0 flex-col border-line max-xl:border-t xl:w-80 xl:border-l">
+            <TakeList
+              canSave={canClone && ready}
+              onPlay={(take) => play(takeTrack(take))}
+              onRemove={removeTake}
+              onReuse={(take) => {
+                setText(take.text);
+                setWorkspace("speak");
+              }}
+              onSave={saveTake}
+              playingId={track?.id ?? null}
+              takes={takes}
             />
           </div>
-
-          <BottomShortcutBar />
-          <BottomFrontEdge />
-
-          {/* Hidden HTMLAudioElement for shared monitor playback */}
-          <audio
-            onEnded={() => actions.playingChanged(false)}
-            onLoadedMetadata={(e) =>
-              actions.durationLoaded(e.currentTarget.duration || 0)
-            }
-            onPause={() => actions.playingChanged(false)}
-            onPlay={() => actions.playingChanged(true)}
-            onTimeUpdate={(e) =>
-              actions.timeUpdated(e.currentTarget.currentTime)
-            }
-            ref={audioRef}
-          />
-
-          {/* Compact ? shortcuts overlay */}
-          {showShortcuts && (
-            <dialog
-              aria-label="Keyboard shortcuts"
-              className="fixed inset-0 z-50 m-0 flex size-full max-h-none max-w-none items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-              onCancel={(e) => {
-                e.preventDefault();
-                setShowShortcuts(false);
-              }}
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setShowShortcuts(false);
-              }}
-              ref={shortcutsDialogRef}
-            >
-              <DeckPanel className="w-full max-w-md border-zinc-700 bg-[#1e2126] p-4 group-data-[chassis=kpv]/chassis:border-zinc-300 group-data-[chassis=kpv]/chassis:bg-[#f4f6f8]">
-                <div className="flex items-center justify-between border-b border-zinc-800 pb-2 group-data-[chassis=kpv]/chassis:border-zinc-300">
-                  <SilkscreenLabel>KEYBOARD SHORTCUTS</SilkscreenLabel>
-                  <HardwareButton
-                    $glow="dark"
-                    $size="xs"
-                    aria-label="Close shortcuts"
-                    onClick={() => setShowShortcuts(false)}
-                    type="button"
-                  >
-                    <XIcon size={12} weight="bold" />
-                  </HardwareButton>
-                </div>
-                <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 pt-1 font-mono text-xs text-zinc-300 group-data-[chassis=kpv]/chassis:text-zinc-700">
-                  <div className="flex gap-1">
-                    <Kbd>1</Kbd>
-                    <Kbd>2</Kbd>
-                  </div>
-                  <span>Switch between Clone and Design decks</span>
-                  <Kbd>R</Kbd>
-                  <span>Start / stop microphone recording (Clone)</span>
-                  <Kbd>Space</Kbd>
-                  <span>Play / pause monitor playback</span>
-                  <Kbd>⌘⏎</Kbd>
-                  <span>Save voice (Clone) or Generate take (Design)</span>
-                  <Kbd>Esc</Kbd>
-                  <span>Blur input, close overlay, or cancel recording</span>
-                  <Kbd>?</Kbd>
-                  <span>Toggle this cheat sheet</span>
-                </div>
-              </DeckPanel>
-            </dialog>
-          )}
-        </ChassisBody>
-        <BottomThumbwheels />
-      </ChassisWrapper>
+        </div>
+      </div>
+      <Player
+        duration={duration}
+        loop={loop}
+        onLoop={() => setLoop((v) => !v)}
+        onRate={setRate}
+        onSeek={(sec) => {
+          if (audioRef.current) audioRef.current.currentTime = sec;
+          actions.timeUpdated(sec);
+        }}
+        onToggle={togglePlay}
+        onVolume={setVolume}
+        playing={isPlaying}
+        rate={rate}
+        time={currentTime}
+        track={track}
+        voiceName={
+          voices.find((v) => v.voice_id === track?.voiceId)?.name ?? null
+        }
+        volume={volume}
+      />
+      <audio
+        onEnded={() => actions.playingChanged(false)}
+        onLoadedMetadata={(e) =>
+          actions.durationLoaded(e.currentTarget.duration || 0)
+        }
+        onPause={() => actions.playingChanged(false)}
+        onPlay={() => actions.playingChanged(true)}
+        // Animation frames stop in a background tab; this event does not.
+        onTimeUpdate={(e) => actions.timeUpdated(e.currentTarget.currentTime)}
+        ref={audioRef}
+      />
+      {showShortcuts && (
+        <ShortcutsDialog onClose={() => setShowShortcuts(false)} />
+      )}
     </div>
   );
 };

@@ -11,7 +11,6 @@ type CloneSession = {
   sourceName: string;
   startSec: number;
   endSec: number;
-  playheadSec: number | null;
   recording: boolean;
   recElapsed: number;
   transcribing: boolean;
@@ -25,7 +24,6 @@ const initialSession: CloneSession = {
   sourceName: "",
   startSec: 0,
   endSec: 0,
-  playheadSec: null,
   recording: false,
   recElapsed: 0,
   transcribing: false,
@@ -45,14 +43,12 @@ export const cloneSessionContainer = defineContainer("clone-session", {
         sourceName: label,
         startSec: 0,
         endSec: Math.min(buffer.duration, DEFAULT_SLICE_SEC),
-        playheadSec: null,
         transcribing: false,
       }),
     ),
     trimChanged: on<{ startSec: number; endSec: number }>(
       (_, { startSec, endSec }) => ({ startSec, endSec, transcribing: false }),
     ),
-    playheadMoved: on<number | null>((_, playheadSec) => ({ playheadSec })),
     recordingStarted: on(() => ({ recording: true, recElapsed: 0 })),
     recordingTicked: on<number>((_, recElapsed) => ({ recElapsed })),
     recordingStopped: on(() => ({ recording: false })),

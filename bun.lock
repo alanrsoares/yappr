@@ -12,7 +12,6 @@
         "@onrails/result": "^0.5.4",
         "@styled-cva/biome-plugin": "^0.6.1",
         "@types/bun": "latest",
-        "bun-plugin-tailwind": "latest",
         "husky": "^9.1.7",
         "knip": "^6.56.2",
         "lint-staged": "^17.7.0",
@@ -24,7 +23,7 @@
     },
     "apps/cli": {
       "name": "@yappr/cli",
-      "version": "0.6.0",
+      "version": "0.8.0",
       "bin": {
         "yappr": "src/index.ts",
       },
@@ -71,7 +70,7 @@
     },
     "packages/sdk": {
       "name": "@yappr/sdk",
-      "version": "0.4.0",
+      "version": "0.6.0",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@onrails/result": "^0.5.4",

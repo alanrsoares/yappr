@@ -8,7 +8,86 @@ import { studioContainer } from "./studio.js";
 const voice = (voice_id: string) =>
   ({ voice_id, name: voice_id }) as ElevenLabsVoice;
 
+const take = (id: string) => ({
+  id,
+  text: "Hello",
+  voiceId: null,
+  voiceName: "Unsaved design",
+  speed: 1,
+  engine: "breeze",
+  blob: new Blob(),
+  url: `blob:${id}`,
+  duration: 1,
+  peaks: [],
+});
+
 describe("studio container", () => {
+  it("never gives a new take the number of a removed one", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("a"));
+    store.actions.takeAdded(take("b"));
+    store.actions.takeRemoved("b");
+    store.actions.takeAdded(take("c"));
+    expect(store.get("takes").map((t) => t.index)).toEqual([3, 1]);
+  });
+
+  it("clears the player only when its own take is removed", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("a"));
+    store.actions.takeAdded(take("b"));
+    store.actions.trackLoaded({
+      id: "a",
+      label: "a",
+      voiceId: null,
+      peaks: [],
+      url: "blob:a",
+      filename: "a.wav",
+    });
+    store.actions.durationLoaded(30);
+    store.actions.timeUpdated(12);
+    store.actions.playingChanged(true);
+    const transport = () => ({
+      track: store.get("track")?.id ?? null,
+      isPlaying: store.get("isPlaying"),
+      currentTime: store.get("currentTime"),
+      duration: store.get("duration"),
+    });
+
+    store.actions.takeRemoved("b");
+    expect(transport()).toEqual({
+      track: "a",
+      isPlaying: true,
+      currentTime: 12,
+      duration: 30,
+    });
+    store.actions.takeRemoved("a");
+    expect(transport()).toEqual({
+      track: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+    });
+  });
+
+  it("gives a saved design its voice in the takes and in the player", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("a"));
+    store.actions.trackLoaded({
+      id: "a",
+      label: "Unsaved design",
+      voiceId: null,
+      peaks: [],
+      url: "blob:a",
+      filename: "a.wav",
+    });
+    store.actions.takeSaved({ id: "a", voiceId: "v1", voiceName: "Nora" });
+    expect(store.get("takes")[0]).toMatchObject({
+      voiceId: "v1",
+      voiceName: "Nora",
+    });
+    expect(store.get("track")).toMatchObject({ voiceId: "v1", label: "Nora" });
+  });
+
   it("keeps the selection while it exists, else selects the first voice", () => {
     const store = createContainer(studioContainer);
     store.actions.voicesLoaded([voice("a"), voice("b")]);
@@ -50,7 +129,8 @@ describe("studio container", () => {
     store.actions.trackLoaded({
       id: "t",
       label: "t",
-      badge: "T",
+      voiceId: null,
+      peaks: [],
       url: "blob:t",
       filename: "t.wav",
     });

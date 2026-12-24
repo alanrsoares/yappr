@@ -23,6 +23,7 @@ It targets Apple Silicon. Audio and transcripts stay on your machine; chat leave
 
 Bun workspaces:
 
+- `apps/studio/` — Yappr Studio: local web page to speak, clone and design voices (`yappr studio`).
 - `apps/cli/` — headless CLI: `setup`, `doctor`, `service`, `logs`, `serve`, `speak`, `transcribe`, `chat`, `voice`, `voices`, `devices`, `scribe`, `book`.
 - `packages/sdk/` — `@yappr/sdk` — Speech client for the server, MCP tools, MCP path cascade.
 - `packages/lib/` — `@yappr/lib` — shared utilities (`TaggedError`, narration text).
@@ -129,6 +130,7 @@ To capture a call's audio as well as your mic on macOS, install [BlackHole](http
 `book` narrates a Markdown, text or EPUB file into an M4B with chapter markers (`.m4a` and `.mp3` work too). In Markdown, the shallowest heading level splits chapters; a single top heading above deeper ones is the book title. EPUB chapters follow the spine. Project Gutenberg license headers and footers are skipped. Each chunk of a few sentences is rendered once and kept in `~/.yappr/books/`, so a rerun resumes after a failure or Ctrl+C. It also re-renders only the chunks whose text changed, for example after you fix a typo in the book.
 
 ```bash
+yappr studio                                # Web page: speak, clone and design voices
 yappr book novel.epub                       # → novel.m4b, engine default voice
 yappr book story.md --voice narrator        # a Breeze design voice from [breeze_voices]
 yappr book alice.epub --design "A warm, unhurried older woman with a soft British accent."

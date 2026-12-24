@@ -60,7 +60,7 @@ export async function runStudio(
     .replace(/\/$/, "");
 
   console.log(
-    `\n${cyan("›")} ${bold("yappr studio")} ${dim("voice clone & design deck")}`,
+    `\n${cyan("›")} ${bold("yappr studio")} ${dim("speak, clone and design voices")}`,
   );
   console.log(`  Studio   ${bold(studioUrl)}`);
   console.log(`  Server   ${dim(serverUrl)}`);

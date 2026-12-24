@@ -11,7 +11,8 @@ export type StudioApiError = TaggedError<"StudioApiError">;
 const toApiError = tagError("StudioApiError");
 
 export interface StudioMeta {
-  serverUrl: string;
+  /** Null when the proxy refused the page: it lost its launch secret. */
+  serverUrl: string | null;
 }
 
 /** Speech client pointed at the local Studio `/api` reverse proxy. */
@@ -21,6 +22,7 @@ export const studioClient = createSpeechClient("/api");
 export const fetchStudioMeta = (): ResultAsync<StudioMeta, StudioApiError> =>
   tryAsync(async () => {
     const res = await fetch("/api/_studio");
+    if (res.status === 401) return { serverUrl: null };
     if (!res.ok) throw new Error(`Studio meta failed: ${res.status}`);
     const data = (await res.json()) as { serverUrl?: unknown };
     return {

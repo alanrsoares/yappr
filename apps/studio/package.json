@@ -1,7 +1,7 @@
 {
   "name": "@yappr/studio",
   "version": "0.1.0",
-  "description": "Yappr Studio: minimal Web TUI for voice cloning, voice design, and voice library management.",
+  "description": "Yappr Studio: local web page to speak, clone and design voices.",
   "type": "module",
   "private": true,
   "exports": {

@@ -2,13 +2,13 @@ import { timingSafeEqual } from "node:crypto";
 import { isErr } from "@onrails/result";
 import { loadConfig, resolveApiKey, resolveServerUrl } from "@yappr/sdk/config";
 import { ElevenLabsVoicesResponseSchema } from "@yappr/sdk/schemas";
-import indexHtml from "./index.html";
 import type {
   StudioHealthEvent,
   StudioJobEvent,
   StudioJobKind,
   StudioVoicesEvent,
 } from "./lib/event-types.js";
+import { buildPage } from "./page.js";
 
 export const DEFAULT_STUDIO_PORT = 4321;
 
@@ -23,6 +23,8 @@ export interface StudioServerOptions {
   hostname?: string;
   /** Health/voices poll interval while SSE clients are connected (ms). */
   pollIntervalMs?: number;
+  /** Longest a proxied request may take before Studio gives up on it (ms). */
+  requestDeadlineMs?: number;
   /**
    * Per-launch secret the browser must present (via `studioLaunchUrl`) before
    * the proxy lends it `apiKey`. Required when `apiKey` is set.
@@ -114,21 +116,21 @@ function classifyJob(
 ): { kind: StudioJobKind; label: string } | null {
   if (method === "POST" && upstreamPath === "/synthesize") {
     if (hint === "design") {
-      return { kind: "design", label: "Synthesizing voice design take" };
+      return { kind: "design", label: "Rendering a design" };
     }
-    return { kind: "synthesize", label: "Synthesizing speech" };
+    return { kind: "synthesize", label: "Speaking" };
   }
   if (method === "POST" && upstreamPath.startsWith("/v1/text-to-speech/")) {
-    return { kind: "synthesize", label: "Auditioning voice sample" };
+    return { kind: "synthesize", label: "Speaking" };
   }
   if (method === "POST" && upstreamPath === "/transcribe") {
-    return { kind: "transcribe", label: "Transcribing reference clip" };
+    return { kind: "transcribe", label: "Transcribing" };
   }
   if (method === "POST" && upstreamPath === "/v1/voices/add") {
-    return { kind: "save-voice", label: "Saving voice to bank" };
+    return { kind: "save-voice", label: "Saving voice" };
   }
   if (method === "DELETE" && upstreamPath.startsWith("/v1/voices/")) {
-    return { kind: "delete-voice", label: "Removing voice from bank" };
+    return { kind: "delete-voice", label: "Deleting voice" };
   }
   return null;
 }
@@ -382,6 +384,7 @@ type ServerConfig = {
   upstreamBase: string;
   apiKey?: string;
   pollIntervalMs: number;
+  requestDeadlineMs: number;
   sessionToken?: string;
 };
 
@@ -392,19 +395,18 @@ function createServer(
     upstreamBase,
     apiKey,
     pollIntervalMs,
+    requestDeadlineMs,
     sessionToken,
   }: ServerConfig,
 ) {
   const hub = createSseHub(upstreamBase, apiKey, pollIntervalMs);
   let jobCounter = 0;
+  const page = buildPage();
 
   return Bun.serve({
     hostname,
     port,
     idleTimeout: 120,
-    routes: {
-      "/": indexHtml,
-    },
     async fetch(req, server) {
       const url = new URL(req.url);
       const boundPort = server.port ?? port;
@@ -446,8 +448,13 @@ function createServer(
         return hub.subscribe(req);
       }
       if (!url.pathname.startsWith("/api/")) {
-        return new Response("Not Found", { status: 404 });
+        const file = (await page).get(url.pathname);
+        return file
+          ? new Response(file)
+          : new Response("Not Found", { status: 404 });
       }
+      // A render sends nothing until it ends, which can take minutes.
+      server.timeout(req, 0);
 
       const upstreamPath = url.pathname.slice("/api".length);
       if (!isAllowedUpstream(upstreamPath)) {
@@ -530,6 +537,11 @@ function createServer(
           method: req.method,
           headers: copyProxyHeaders(req.headers, apiKey),
           body: forwardBody,
+          // Bun's fetch gives up after five silent minutes; long renders need more.
+          timeout: false,
+          // A lost server would otherwise hold the job, and health polls, forever.
+          // Not tied to req.signal: a reload must not end a render that goes on upstream.
+          signal: AbortSignal.timeout(requestDeadlineMs),
         });
         const responseHeaders = copyProxyHeaders(res.headers);
 
@@ -700,7 +712,6 @@ function createServer(
         return Response.json({ detail }, { status: 502 });
       }
     },
-    development: process.env.NODE_ENV !== "production",
   });
 }
 
@@ -716,6 +727,7 @@ export function startStudioServer(options: StudioServerOptions) {
     upstreamBase,
     apiKey: options.apiKey,
     pollIntervalMs: options.pollIntervalMs ?? 5_000,
+    requestDeadlineMs: options.requestDeadlineMs ?? 60 * 60_000,
     sessionToken: options.sessionToken,
   };
   if (options.port !== undefined) return createServer(options.port, config);
