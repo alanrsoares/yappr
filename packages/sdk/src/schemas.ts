@@ -18,7 +18,7 @@ const VoiceReferenceSchema = z.object({
 export const SynthesizeRequestSchema = z.object({
   text: z.string().min(1).describe("Plain text to speak."),
   voice: VoiceIdSchema.optional().describe(
-    "Omit to use the engine's default voice. Unknown ids fall back to it.",
+    "Omit to use the engine's default voice. Unknown ids fall back to it. A saved voice id works on an engine that clones.",
   ),
   speed: z
     .number()

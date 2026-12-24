@@ -8,6 +8,7 @@ sees both, so a new backend is one adapter file plus one loader there.
 from __future__ import annotations
 
 import ast
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -44,3 +45,8 @@ def test_adapters_do_not_read_settings(path: Path) -> None:
 @pytest.mark.parametrize("module", _CORE)
 def test_core_and_routes_do_not_import_adapters(module: str) -> None:
     assert "adapters" not in _imports(_ROOT / f"{module}.py")
+
+
+def test_the_package_ships_every_core_module() -> None:
+    config = tomllib.loads((_ROOT / "pyproject.toml").read_text())
+    assert {*_CORE, "composition"} <= set(config["tool"]["setuptools"]["py-modules"])

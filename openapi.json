@@ -46,7 +46,7 @@
     "/synthesize": {
       "post": {
         "summary": "Synthesize",
-        "description": "Synthesize speech from text using the active TTS engine.\n\n**Response:** ``audio/wav`` bytes (HTTP 200). Returns 503 when TTS isn't loaded.\n\nDeclared ``async`` even though :meth:`TtsEngine.synthesize` is sync so the\ncall runs on the asyncio loop thread (where lifespan loaded the weights)\nrather than a worker thread. CPU backends (Kokoro) don't care, but\nGPU/accelerator backends that pin their compute stream to the loading\nthread would otherwise fault \u2014 keeping this ``async`` is the safe default.",
+        "description": "Synthesize speech from text using the active TTS engine.\n\n**Response:** ``audio/wav`` bytes (HTTP 200). Returns 503 when TTS isn't loaded.\n\n``voice`` may also name a saved voice (``POST /v1/voices/add``).",
         "operationId": "synthesize_synthesize_post",
         "requestBody": {
           "content": {
@@ -83,7 +83,7 @@
     "/v1/text-to-speech/{voice_id}": {
       "post": {
         "summary": "Elevenlabs Text To Speech",
-        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:\nforeign ElevenLabs ids fall back to the engine's default voice, unless\n``?strict=1``. ``xi-api-key`` is accepted and ignored. **Response:** audio\nbytes in ``output_format`` (HTTP 200); 404 for an unknown voice with\n``strict``; 422 for an unsupported format, 503 when TTS isn't loaded, 500\nwhen synthesis fails. ``async`` for the same reason as ``/synthesize``.",
+        "description": "ElevenLabs-compatible text-to-speech: point an ElevenLabs client at this\nserver by swapping its base URL.\n\n``voice_id`` is resolved exactly like ``POST /synthesize``'s ``voice``:\nforeign ElevenLabs ids fall back to the engine's default voice, unless\n``?strict=1``. ``xi-api-key`` is accepted and ignored. **Response:** audio\nbytes in ``output_format`` (HTTP 200); with ``strict``, 404 for an unknown\nvoice, or for a saved voice when the engine can't clone; 422 for an\nunsupported format, 503 when TTS isn't loaded, 500 when synthesis fails.",
         "operationId": "elevenlabs_text_to_speech_v1_text_to_speech__voice_id__post",
         "parameters": [
           {
@@ -277,7 +277,7 @@
     "/v1/text-to-dialogue": {
       "post": {
         "summary": "Elevenlabs Text To Dialogue",
-        "description": "ElevenLabs-compatible dialogue: render each turn in its own voice and\nreturn one clip, turns separated by a short pause.\n\nTurns get the same narration policy as ``/v1/text-to-speech`` (respelling,\ntrim, pace); loudness is set once over the whole clip. **Response:** audio\nbytes in ``output_format`` (HTTP 200); 422 for an unsupported format or no\nturns, 503 when TTS isn't loaded, 500 when a turn fails. ``async`` for the\nsame reason as ``/synthesize``.",
+        "description": "ElevenLabs-compatible dialogue: render each turn in its own voice and\nreturn one clip, turns separated by a short pause.\n\nTurns get the same narration policy as ``/v1/text-to-speech`` (respelling,\ntrim, pace); loudness is set once over the whole clip. **Response:** audio\nbytes in ``output_format`` (HTTP 200); 422 for an unsupported format or no\nturns, 503 when TTS isn't loaded, 500 when a turn fails.",
         "operationId": "elevenlabs_text_to_dialogue_v1_text_to_dialogue_post",
         "parameters": [
           {
@@ -1069,7 +1069,7 @@
               }
             ],
             "title": "Voice",
-            "description": "Engine-specific voice id, matched case-insensitively. Omitted or unknown ids use the engine's default voice (``GET /voices``)."
+            "description": "Engine voice id, matched case-insensitively, or a saved voice's id. Omitted or unknown ids use the engine's default voice (``GET /voices``)."
           },
           "speed": {
             "type": "number",

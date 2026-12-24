@@ -2,7 +2,7 @@
 
 Adapter-level tests construct ``KokoroEngine`` with a fake pipeline (no
 weights). Route tests use the ``client`` fixture which mounts the fake on
-``app.state.tts`` so HTTP responses exercise the real port → adapter path.
+``app.state.speech`` so HTTP responses exercise the real port → adapter path.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from tests.conftest import (
     EmptyChunkPipeline,
     FakeKokoroPipeline,
     RaisingPipeline,
+    mount,
 )
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ def test_engine_synthesize_pipeline_exception_is_err() -> None:
 
 
 def test_post_synthesize_route_smoke(client: TestClient) -> None:
-    """Full HTTP path — fixture mounts a fake KokoroEngine on app.state.tts."""
+    """Full HTTP path — fixture mounts a fake KokoroEngine on app.state.speech."""
     response = client.post(
         "/synthesize",
         json={"text": "smoke", "voice": "af_aoede", "speed": 1.0},
@@ -83,7 +84,7 @@ def test_health_surfaces_backend_and_features(client: TestClient) -> None:
 
 
 def test_health_features_null_when_tts_unloaded(client: TestClient) -> None:
-    app.state.tts = None
+    app.state.speech = None
     body = client.get("/health").json()
     assert body["tts"] == "unavailable"
     assert body["tts_backend"] is None
@@ -93,7 +94,7 @@ def test_health_features_null_when_tts_unloaded(client: TestClient) -> None:
 def test_post_synthesize_route_503_when_engine_unloaded(
     client: TestClient,
 ) -> None:
-    app.state.tts = None
+    app.state.speech = None
     response = client.post("/synthesize", json={"text": "x"})
     assert response.status_code == 503
 
@@ -102,7 +103,7 @@ def test_post_synthesize_route_500_hides_pipeline_exception_message(
     client: TestClient,
 ) -> None:
     """HTTP clients must not see raw exception strings (may contain local paths)."""
-    app.state.tts = KokoroEngine(RaisingPipeline())
+    mount(KokoroEngine(RaisingPipeline()))
     response = client.post(
         "/synthesize",
         json={"text": "x", "voice": "af_aoede", "speed": 1.0},

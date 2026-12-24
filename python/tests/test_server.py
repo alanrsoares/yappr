@@ -90,27 +90,27 @@ def test_no_key_configured_means_open(client: TestClient) -> None:
 def test_health_reports_engine_load_error(client: TestClient) -> None:
     from server import app
 
-    prev_tts = app.state.tts
+    prev_speech = app.state.speech
     prev_error = getattr(app.state, "tts_error", None)
-    app.state.tts = None
+    app.state.speech = None
     app.state.tts_error = "ModuleNotFoundError: No module named 'mlx'"
     try:
         data = client.get("/health").json()
         assert data["tts"] == "unavailable"
         assert data["tts_error"] == "ModuleNotFoundError: No module named 'mlx'"
     finally:
-        app.state.tts = prev_tts
+        app.state.speech = prev_speech
         app.state.tts_error = prev_error
 
 
 def test_health_hides_engine_errors_without_api_key(keyed: TestClient) -> None:
     from server import app
 
-    prev_tts = app.state.tts
+    prev_speech = app.state.speech
     prev_stt = app.state.stt
     prev_tts_err = getattr(app.state, "tts_error", None)
     prev_stt_err = getattr(app.state, "stt_error", None)
-    app.state.tts = None
+    app.state.speech = None
     app.state.stt = None
     app.state.tts_error = "RuntimeError: secret tts path"
     app.state.stt_error = "RuntimeError: Unable to open '/private/models/whisper/model.bin'"
@@ -127,7 +127,7 @@ def test_health_hides_engine_errors_without_api_key(keyed: TestClient) -> None:
             auth["stt_error"] == "RuntimeError: Unable to open '/private/models/whisper/model.bin'"
         )
     finally:
-        app.state.tts = prev_tts
+        app.state.speech = prev_speech
         app.state.stt = prev_stt
         app.state.tts_error = prev_tts_err
         app.state.stt_error = prev_stt_err
