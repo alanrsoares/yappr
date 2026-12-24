@@ -115,7 +115,8 @@ def align(text: str, heard: Sequence[Word], seconds: float) -> Alignment:
     edges = [round(float(t), 3) for t in np.interp(range(len(text) + 1), at, times)]
 
     def timed(word: re.Match[str]) -> AlignedWord:
-        spoken = [m for m in written if word.start() <= m.start() < word.end()]
+        # An atom holds no whitespace, so the ones in a word are those of `written`.
+        spoken = list(_ATOM.finditer(text, word.start(), word.end()))
         unheard = sum(m.start() not in measured for m in spoken)
         return AlignedWord(
             text=word.group(),

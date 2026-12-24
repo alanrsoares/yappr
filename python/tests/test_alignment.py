@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from alignment import Alignment, align
 from ports import Word
 
@@ -60,6 +62,13 @@ def test_nothing_heard_spreads_the_text_evenly() -> None:
     assert result.starts == [0.0, 0.25, 0.5, 0.75]
     assert result.ends == [0.25, 0.5, 0.75, 1.0]
     assert result.loss == 1.0
+
+
+def test_a_long_text_takes_linear_time() -> None:
+    start = time.perf_counter()
+    assert len(align("word " * 20_000, (), 60.0).words) == 20_000
+    # It runs on the event loop. A scan of the whole text for each word takes over 10 s.
+    assert time.perf_counter() - start < 2
 
 
 def test_text_without_words() -> None:
