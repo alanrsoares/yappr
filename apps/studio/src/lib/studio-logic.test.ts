@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { HealthResponse } from "@yappr/sdk/speech";
+import type { Take } from "../state/studio.js";
 import { captionWords, currentLine, spokenCount } from "./caption.js";
 import { wavName } from "./clip.js";
 import { engineProblem } from "./engine-status.js";
 import { gaze } from "./gaze.js";
 import { shortcutFor } from "./shortcuts.js";
+import { takeChanges } from "./take-store.js";
 import { hasTrait, toggleTrait } from "./traits.js";
 import { moveEdge } from "./trim.js";
 import { voiceColour, voiceEyes } from "./voice-colour.js";
@@ -25,10 +27,23 @@ describe("live caption", () => {
   });
 
   it("lights no word before the start and every word at the end", () => {
-    expect(spokenCount(words, 0)).toBe(0);
-    expect(spokenCount(words, 0.01)).toBe(1);
-    expect(spokenCount(words, 1)).toBe(5);
-    expect(spokenCount([], 0.5)).toBe(0);
+    const at = (time: number, of = words) =>
+      spokenCount(of, { time, duration: 1 });
+    expect(at(0)).toBe(0);
+    expect(at(0.01)).toBe(1);
+    expect(at(1)).toBe(5);
+    expect(at(0.5, [])).toBe(0);
+  });
+
+  it("follows the moments when the words were heard", () => {
+    const starts = [0, 0.4, 2, 2.2, 2.4];
+    const at = (time: number, heard = starts) =>
+      spokenCount(words, { starts: heard, time, duration: 3 });
+    expect([0, 0.1, 1.9, 2, 3].map((time) => at(time))).toEqual([
+      0, 1, 2, 3, 5,
+    ]);
+    // Timings of another text do not fit; the estimate stays.
+    expect(at(1.9, [0])).toBeGreaterThan(2);
   });
 
   it("shows only the sentence being spoken", () => {
@@ -109,6 +124,17 @@ describe("engineProblem", () => {
         ?.title,
     ).toContain("signed in");
   });
+});
+
+it("writes only the takes that changed", () => {
+  const take = (id: string) => ({ id }) as Take;
+  const [a, b, c] = [take("a"), take("b"), take("c")];
+  const timed = { ...b, starts: [0] };
+  expect(takeChanges([a, b], [c, timed])).toEqual({
+    put: [c, timed],
+    remove: ["a"],
+  });
+  expect(takeChanges([a, b], [a, b])).toEqual({ put: [], remove: [] });
 });
 
 it("toggles a trait without touching the rest of the description", () => {

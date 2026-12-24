@@ -27,7 +27,8 @@ Speech, cloning and voice design run on the user's own machine. What Studio offe
 - Engines report capabilities: `cloning`, `speed`, `named_voices`, `design`. Controls depend on these flags, never on engine names.
 - Voices are saved clones or built into the engine. A saved voice has a name, reference audio and an optional transcript.
 - Speech to text is available when an STT engine is loaded.
-- Takes live in the browser. Whether they must survive a reload is undecided.
+- Takes and the script live in the browser and survive a reload (IndexedDB and local storage). They belong to one browser and one port.
+- A script renders one paragraph at a time. A paragraph that a take of the same voice already speaks is reused.
 - Dialogue, batch jobs and audiobooks are not in Studio. `yappr book` makes audiobooks.
 - Stack: Bun, React 19, Tailwind 4, `@styled-cva/react`, `@re-reduced/*`, Phosphor icons.
 

@@ -53,7 +53,10 @@ export const Player: FC<PlayerProps> = ({
   // Where the pointer is on the waveform, 0 to 1.
   const [hover, setHover] = useState<number | null>(null);
   const words = useMemo(() => captionWords(track.text ?? ""), [track.text]);
-  const line = currentLine(words, spokenCount(words, progress));
+  const line = currentLine(
+    words,
+    spokenCount(words, { ...track, time, duration }),
+  );
 
   return (
     <footer

@@ -106,13 +106,12 @@ export function sliceAudioBufferToMono(
   return { samples: mono, sampleRate: rate };
 }
 
-/** Encode mono float32 PCM samples into a 16-bit PCM WAV Blob. */
-export function encodeMonoWav(samples: Float32Array, sampleRate: number): Blob {
-  const numSamples = samples.length;
-  const byteRate = sampleRate * 2;
-  const dataSize = numSamples * 2;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
+export const WAV_HEADER_BYTES = 44;
+
+/** The header of a WAV with `dataSize` bytes of 16-bit mono PCM. */
+export function wavHeader(dataSize: number, sampleRate: number): ArrayBuffer {
+  const header = new ArrayBuffer(WAV_HEADER_BYTES);
+  const view = new DataView(header);
 
   const writeStr = (offset: number, text: string) => {
     for (let i = 0; i < text.length; i++) {
@@ -128,23 +127,28 @@ export function encodeMonoWav(samples: Float32Array, sampleRate: number): Blob {
   view.setUint16(20, 1, true); // PCM format
   view.setUint16(22, 1, true); // mono
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, byteRate, true);
+  view.setUint32(28, sampleRate * 2, true); // bytes a second
   view.setUint16(32, 2, true); // block align
   view.setUint16(34, 16, true); // bits per sample
   writeStr(36, "data");
   view.setUint32(40, dataSize, true);
+  return header;
+}
 
-  let offset = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i] ?? 0));
-    view.setInt16(
-      offset,
+/** Encode mono float32 PCM samples into a 16-bit PCM WAV Blob. */
+export function encodeMonoWav(samples: Float32Array, sampleRate: number): Blob {
+  const pcm = new DataView(new ArrayBuffer(samples.length * 2));
+  samples.forEach((sample, i) => {
+    const clamped = Math.max(-1, Math.min(1, sample));
+    pcm.setInt16(
+      i * 2,
       clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767),
       true,
     );
-    offset += 2;
-  }
-  return new Blob([buffer], { type: "audio/wav" });
+  });
+  return new Blob([wavHeader(pcm.byteLength, sampleRate), pcm], {
+    type: "audio/wav",
+  });
 }
 
 /** Decode any browser-supported audio Blob into an `AudioBuffer`. */

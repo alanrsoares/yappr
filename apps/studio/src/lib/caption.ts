@@ -9,13 +9,25 @@ const pauseAfter = (word: string) =>
 export const captionWords = (text: string) =>
   text.match(/^\s*\S+\s*|\S+\s*/g) ?? [];
 
-/**
- * How many words have started at `progress` (0 to 1).
- * shortcut: estimated from word length, because the server reports no word timings;
- * replace it when a TTS engine does.
- */
-export function spokenCount(words: readonly string[], progress: number) {
-  if (progress <= 0) return 0;
+/** How many words have started at `time`, from the moments when they were heard. */
+export function spokenCount(
+  words: readonly string[],
+  {
+    starts,
+    time,
+    duration,
+  }: { starts?: readonly number[]; time: number; duration: number },
+) {
+  if (time <= 0 || duration <= 0) return 0;
+  // Also until the timings arrive, and always without a speech to text engine.
+  if (starts?.length !== words.length)
+    return estimatedCount(words, time / duration);
+  const next = starts.findIndex((start) => start > time);
+  return next < 0 ? words.length : next;
+}
+
+/** How many words have started at `progress` (0 to 1), judged by their length. */
+function estimatedCount(words: readonly string[], progress: number) {
   const weights = words.map(
     (w) => w.trim().length + 1 + pauseAfter(w.trimEnd()),
   );

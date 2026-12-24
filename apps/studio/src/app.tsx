@@ -1,7 +1,8 @@
-import { isErr } from "@onrails/result";
+import { isErr, type ResultAsync } from "@onrails/result";
 import { useContainer, useStoreValues } from "@re-reduced/react";
+import { type SpeechError, STREAM_SAMPLE_RATE } from "@yappr/sdk/speech";
 import type { FC } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CloneShortcuts, CloneView } from "./components/clone-view.js";
 import { DesignView } from "./components/design-view.js";
 import {
@@ -23,7 +24,15 @@ import { mouthAt } from "./lib/audio.js";
 import { measureClip, wavName } from "./lib/clip.js";
 import { type EngineLink, openEngineLink } from "./lib/engine-link.js";
 import { engineProblem } from "./lib/engine-status.js";
+import {
+  type Part,
+  paragraphsOf,
+  type Spoken,
+  speakScript,
+  spokenIn,
+} from "./lib/script.js";
 import { shortcutFor } from "./lib/shortcuts.js";
+import { loadTakes, saveTakes, takeChanges } from "./lib/take-store.js";
 import { studioContainer, type Take, type Track } from "./state/studio.js";
 
 const isTyping = (target: EventTarget | null) =>
@@ -43,11 +52,14 @@ const savedTheme = (): Theme => {
   return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 };
 
+const SCRIPT_KEY = "yappr-studio-script";
+
 const takeTrack = (take: Take): Track => ({
   id: take.id,
   label: take.voiceName,
   voiceId: take.voiceId,
   text: take.text,
+  starts: take.starts,
   peaks: take.peaks,
   url: take.url,
   filename: wavName(take.voiceName, "take", take.index),
@@ -80,12 +92,21 @@ export const App: FC = () => {
   const [panel, setPanel] = useState<"settings" | "takes">("settings");
   const [recording, setRecording] = useState(false);
 
-  const [text, setText] = useState("");
+  const [text, setText] = useState(
+    () => localStorage.getItem(SCRIPT_KEY) ?? "",
+  );
   const [speed, setSpeed] = useState(1);
   const [description, setDescription] = useState(
     "Warm, grounded narrator in their 30s, crisp diction, calm documentary pace",
   );
   const [rendering, setRendering] = useState(false);
+  const [step, setStep] = useState<string | null>(null);
+  /** Paragraphs from a script that failed halfway, for the voice in `by`. */
+  const [unfinished, setUnfinished] = useState<{
+    by: string;
+    spoken: Spoken;
+  } | null>(null);
+  const [storeError, setStoreError] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<{
     in: Workspace;
     message: string;
@@ -111,6 +132,28 @@ export const App: FC = () => {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => localStorage.setItem(SCRIPT_KEY, text), [text]);
+
+  // The takes that the browser holds; null until they are loaded.
+  const keptRef = useRef<readonly Take[] | null>(null);
+  useEffect(() => {
+    void loadTakes().then((saved) => {
+      if (isErr(saved)) return setStoreError(saved.error.message);
+      keptRef.current ??= saved.value;
+      actions.takesRestored(saved.value);
+    });
+  }, [actions]);
+  useEffect(() => {
+    if (!keptRef.current) return;
+    const changes = takeChanges(keptRef.current, takes);
+    if (changes.put.length + changes.remove.length === 0) return;
+    void saveTakes(changes).then((saved) => {
+      // After a failure the next change tries these again.
+      if (!isErr(saved)) keptRef.current = takes;
+      setStoreError(isErr(saved) ? saved.error.message : null);
+    });
+  }, [takes]);
 
   const job = jobs[0] ?? null;
   // A busy engine can miss a health check; that is not an outage.
@@ -175,62 +218,120 @@ export const App: FC = () => {
 
   const render = async (
     from: Workspace,
-    request: () => ReturnType<typeof studioClient.synthesize>,
+    request: () => ResultAsync<{ blob: Blob; parts?: Part[] }, SpeechError>,
     details: Pick<Take, "text" | "voiceId" | "voiceName" | "design" | "speed">,
   ) => {
     if (rendering) return;
     setRendering(true);
     setRenderError(null);
+    setStep(null);
     const res = await request();
     if (isErr(res)) {
       setRenderError({ in: from, message: res.error.message });
     } else {
-      const blob = new Blob([res.value], { type: "audio/wav" });
+      const { blob } = res.value;
       const id = crypto.randomUUID();
       actions.takeAdded({
         ...details,
+        ...res.value,
         ...(await measureClip(blob)),
         id,
         engine: health?.tts_backend ?? "",
-        blob,
         url: URL.createObjectURL(blob),
       });
       const take = store.get("takes").find((t) => t.id === id);
-      if (take) play(takeTrack(take));
+      if (take) {
+        play(takeTrack(take));
+        if (health?.stt === "ready") void timeWords(take);
+      }
     }
     setRendering(false);
   };
 
-  const speak = () => {
+  /** Ask when each word is spoken. On an error the caption keeps its estimate. */
+  const timeWords = async ({ id, blob, text }: Take) => {
+    const heard = await studioClient.alignText(blob, text);
+    if (isErr(heard)) return;
+    actions.takeTimed({ id, starts: heard.value.words.map((w) => w.start) });
+  };
+
+  const usedSpeed = health?.tts_features?.speed ? speed : 1;
+  const spokenBy = JSON.stringify([
+    health?.tts_backend,
+    voice?.voice_id,
+    usedSpeed,
+  ]);
+  const script = useMemo(() => {
     const words = text.trim();
-    if (!ready || !voice || !words) return;
-    const used = health?.tts_features?.speed ? speed : 1;
+    const paragraphs = paragraphsOf(words);
+    // shortcut: a voice saved again under its old id, or a changed engine setting, still
+    // counts as the same voice; compare a fingerprint of them if the server reports one.
+    const spoken = new Map([
+      ...spokenIn(
+        words,
+        takes.filter(
+          (t) =>
+            t.parts &&
+            JSON.stringify([t.engine, t.voiceId, t.speed]) === spokenBy,
+        ),
+      ),
+      ...(unfinished?.by === spokenBy ? unfinished.spoken : []),
+    ]);
+    const reused = paragraphs.filter((p) => spoken.has(p)).length;
+    return { words, paragraphs, spoken, reused };
+  }, [spokenBy, takes, text, unfinished]);
+
+  const speak = () => {
+    const { words, paragraphs, spoken } = script;
+    if (rendering || !ready || !voice || !words) return;
     void render(
       "speak",
       () =>
-        studioClient.synthesizeVoice(voice.voice_id, words, {
-          // Strict: a voice deleted elsewhere must 404, not speak as the engine default.
-          strict: true,
-          speed: used === 1 ? undefined : used,
+        speakScript(
+          paragraphs,
+          spoken,
+          (paragraph) => {
+            if (paragraphs.length > 1) {
+              const at = paragraphs.indexOf(paragraph) + 1;
+              setStep(`Paragraph ${at} of ${paragraphs.length}…`);
+            }
+            return studioClient.synthesizeVoice(voice.voice_id, paragraph, {
+              // Strict: a voice deleted elsewhere must 404, not speak as the engine default.
+              strict: true,
+              speed: usedSpeed === 1 ? undefined : usedSpeed,
+              outputFormat: `pcm_${STREAM_SAMPLE_RATE}`,
+            });
+          },
+          (all) => setUnfinished({ by: spokenBy, spoken: all }),
+        ).map((take) => {
+          setUnfinished(null);
+          return take;
         }),
       {
         text: words,
         voiceId: voice.voice_id,
         voiceName: voice.name,
-        speed: used,
+        speed: usedSpeed,
       },
     );
   };
 
   const renderDesign = (line: string) => {
     const design = description.trim();
-    void render("design", () => studioClient.synthesize(line, { design }), {
-      text: line,
-      voiceId: null,
-      voiceName: "Unsaved design",
-      design,
-      speed: 1,
-    });
+    void render(
+      "design",
+      () =>
+        studioClient.synthesize(line, { design }).map((wav) => ({
+          blob: new Blob([wav], { type: "audio/wav" }),
+        })),
+      {
+        text: line,
+        voiceId: null,
+        voiceName: "Unsaved design",
+        design,
+        speed: 1,
+      },
+    );
   };
 
   const saveTake = async (take: Take, name: string) => {
@@ -380,11 +481,15 @@ export const App: FC = () => {
                     onPickVoice={() => setPickingVoice(true)}
                     onSpeak={speak}
                     onText={setText}
+                    duration={duration}
                     mouth={mouth}
-                    progress={progress}
+                    paragraphs={script.paragraphs.length}
                     ready={ready}
+                    reused={script.reused}
                     speaking={rendering}
+                    step={step}
                     text={text}
+                    time={currentTime}
                     track={track}
                     voice={voice}
                   />
@@ -460,6 +565,7 @@ export const App: FC = () => {
                 onSave={saveTake}
                 playingId={track?.id ?? null}
                 progress={progress}
+                storeError={storeError}
                 takes={takes}
               />
             )}

@@ -16,6 +16,8 @@ import { YapprFace } from "./yappr-face.js";
 
 interface TakeListProps {
   takes: readonly Take[];
+  /** Why this browser does not keep the takes. */
+  storeError: string | null;
   playingId: string | null;
   /** Position in the playing take, 0 to 1. */
   progress: number;
@@ -29,6 +31,7 @@ interface TakeListProps {
 
 export const TakeList: FC<TakeListProps> = ({
   takes,
+  storeError,
   playingId,
   progress,
   canSave,
@@ -55,11 +58,17 @@ export const TakeList: FC<TakeListProps> = ({
 
   return (
     <section aria-label="Takes" className="flex min-h-0 flex-col">
+      {storeError && (
+        <p className="break-words px-4 pt-4 text-sm text-alert" role="alert">
+          Your takes are not saved ({storeError}). Download the ones you need
+          before you close this page.
+        </p>
+      )}
       {takes.length === 0 ? (
         <Hint className="p-4">
           Nobody has said a word yet. Every render lands here, so you can
-          compare voices on the same words. Takes stay until you close this
-          page.
+          compare voices on the same words. Takes stay in this browser until you
+          remove them.
         </Hint>
       ) : (
         <ol className="min-h-0 flex-1 overflow-y-auto p-2">

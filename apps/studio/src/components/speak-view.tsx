@@ -33,11 +33,16 @@ interface SpeakViewProps {
   onPickVoice: () => void;
   ready: boolean;
   speaking: boolean;
+  /** The paragraph that renders now, when the script has more than one. */
+  step: string | null;
+  /** Paragraphs in the script, and how many of them a take already speaks. */
+  paragraphs: number;
+  reused: number;
   error: string | null;
   onSpeak: () => void;
   track: Track | null;
-  /** Position in the track, 0 to 1. */
-  progress: number;
+  time: number;
+  duration: number;
   /** How open the mouth of the voice is; `null` when the track does not play. */
   mouth: readonly number[] | null;
 }
@@ -49,10 +54,14 @@ export const SpeakView: FC<SpeakViewProps> = ({
   onPickVoice,
   ready,
   speaking,
+  step,
+  paragraphs,
+  reused,
   error,
   onSpeak,
   track,
-  progress,
+  time,
+  duration,
   mouth,
 }) => {
   const scriptId = useId();
@@ -94,7 +103,11 @@ export const SpeakView: FC<SpeakViewProps> = ({
       <div className="script flex-1">
         <div aria-hidden="true">
           <Caption
-            spoken={live ? spokenCount(words, progress) : words.length}
+            spoken={
+              live
+                ? spokenCount(words, { starts: track.starts, time, duration })
+                : words.length
+            }
             words={words}
           />
           {/* Keeps the box one line tall when empty and after a final line break. */}
@@ -129,6 +142,8 @@ export const SpeakView: FC<SpeakViewProps> = ({
         <span className="text-sm text-muted tabular-nums">
           {length.toLocaleString("en")}{" "}
           {length === 1 ? "character" : "characters"}
+          {paragraphs > 1 &&
+            `, ${paragraphs} paragraphs${reused > 0 ? ` (${reused} already spoken)` : ""}`}
         </span>
         <Button
           $look="primary"
@@ -137,7 +152,7 @@ export const SpeakView: FC<SpeakViewProps> = ({
           onClick={onSpeak}
           type="button"
         >
-          {speaking ? "Clearing throat…" : "Yap it"}
+          {speaking ? (step ?? "Clearing throat…") : "Yap it"}
           <Kbd>⌘⏎</Kbd>
         </Button>
       </div>

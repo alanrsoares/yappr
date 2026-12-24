@@ -67,6 +67,7 @@ const ALLOWED_UPSTREAM = [
   /^\/voices$/,
   /^\/v1\/voices(\/[^/]+)*$/,
   /^\/v1\/text-to-speech\/[^/]+$/,
+  /^\/v1\/forced-alignment$/,
 ];
 
 export const isAllowedUpstream = (path: string) =>
