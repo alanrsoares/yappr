@@ -7,12 +7,11 @@ export function moveEdge(
   toSec: number,
   { start, end, duration }: { start: number; end: number; duration: number },
 ): { start: number; end: number } {
+  // Round before the limits: a rounded limit can fall outside the clip.
+  const to = round(toSec);
   return edge === "start"
-    ? { start: round(Math.max(0, Math.min(toSec, end - MIN_CLIP_SEC))), end }
-    : {
-        start,
-        end: round(Math.min(duration, Math.max(toSec, start + MIN_CLIP_SEC))),
-      };
+    ? { start: Math.max(0, Math.min(to, end - MIN_CLIP_SEC)), end }
+    : { start, end: Math.min(duration, Math.max(to, start + MIN_CLIP_SEC)) };
 }
 
 /** Advice about the length of a reference, from what cloning engines handle well. */

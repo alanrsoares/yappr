@@ -124,7 +124,12 @@ export const studioContainer = defineContainer("studio", {
     })),
     takeRemoved: on<string>((s, id) => ({
       takes: s.takes.filter((t) => t.id !== id),
-      track: s.track?.id === id ? null : s.track,
+      ...(s.track?.id === id && {
+        track: null,
+        isPlaying: false,
+        currentTime: 0,
+        duration: 0,
+      }),
     })),
     takeSaved: on<{ id: string; voiceId: string; voiceName: string }>(
       (s, { id, voiceId, voiceName }) => ({

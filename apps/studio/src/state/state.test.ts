@@ -31,6 +31,44 @@ describe("studio container", () => {
     expect(store.get("takes").map((t) => t.index)).toEqual([3, 1]);
   });
 
+  it("clears the player only when its own take is removed", () => {
+    const store = createContainer(studioContainer);
+    store.actions.takeAdded(take("a"));
+    store.actions.takeAdded(take("b"));
+    store.actions.trackLoaded({
+      id: "a",
+      label: "a",
+      voiceId: null,
+      peaks: [],
+      url: "blob:a",
+      filename: "a.wav",
+    });
+    store.actions.durationLoaded(30);
+    store.actions.timeUpdated(12);
+    store.actions.playingChanged(true);
+    const transport = () => ({
+      track: store.get("track")?.id ?? null,
+      isPlaying: store.get("isPlaying"),
+      currentTime: store.get("currentTime"),
+      duration: store.get("duration"),
+    });
+
+    store.actions.takeRemoved("b");
+    expect(transport()).toEqual({
+      track: "a",
+      isPlaying: true,
+      currentTime: 12,
+      duration: 30,
+    });
+    store.actions.takeRemoved("a");
+    expect(transport()).toEqual({
+      track: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+    });
+  });
+
   it("gives a saved design its voice in the takes and in the player", () => {
     const store = createContainer(studioContainer);
     store.actions.takeAdded(take("a"));

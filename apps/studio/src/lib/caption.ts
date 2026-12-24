@@ -2,8 +2,12 @@
 const pauseAfter = (word: string) =>
   /[.!?…]["')\]]*$/.test(word) ? 6 : /[,;:—–]$/.test(word) ? 3 : 0;
 
-/** Words with the whitespace that follows them, so that joining restores the text. */
-export const captionWords = (text: string) => text.match(/\s*\S+\s*/g) ?? [];
+/**
+ * Words with the whitespace that follows them, so that joining restores the text.
+ * Only the first word looks for leading whitespace: a blank text stays linear.
+ */
+export const captionWords = (text: string) =>
+  text.match(/^\s*\S+\s*|\S+\s*/g) ?? [];
 
 /**
  * How many words have started at `progress` (0 to 1).

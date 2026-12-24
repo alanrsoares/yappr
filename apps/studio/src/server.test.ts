@@ -246,6 +246,42 @@ describe("startStudioServer", () => {
     abort.abort();
   });
 
+  it("ends a job whose upstream never answers, and polls health again", async () => {
+    let healthHits = 0;
+    const upstream = Bun.serve({
+      port: 0,
+      fetch(req) {
+        if (new URL(req.url).pathname === "/synthesize")
+          return new Promise<Response>(() => {});
+        healthHits++;
+        return Response.json({ voices: [] });
+      },
+    });
+    servers.push(upstream);
+    const studio = startStudioServer({
+      port: 0,
+      serverUrl: upstream.url.toString(),
+      pollIntervalMs: 60_000,
+      requestDeadlineMs: 100,
+    });
+    servers.push(studio);
+
+    const res = await fetch(`${studio.url}api/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hi" }),
+      signal: AbortSignal.timeout(2_000),
+    });
+    expect(res.status).toBe(502);
+
+    // A new client polls at once, but only while no job is active.
+    const abort = new AbortController();
+    await fetch(`${studio.url}api/_events`, { signal: abort.signal });
+    await Bun.sleep(50);
+    abort.abort();
+    expect(healthHits).toBeGreaterThan(0);
+  });
+
   it("refuses cross-origin callers and non-Studio upstream routes", async () => {
     let upstreamHits = 0;
     const upstream = Bun.serve({

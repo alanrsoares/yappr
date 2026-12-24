@@ -23,6 +23,8 @@ export interface StudioServerOptions {
   hostname?: string;
   /** Health/voices poll interval while SSE clients are connected (ms). */
   pollIntervalMs?: number;
+  /** Longest a proxied request may take before Studio gives up on it (ms). */
+  requestDeadlineMs?: number;
   /**
    * Per-launch secret the browser must present (via `studioLaunchUrl`) before
    * the proxy lends it `apiKey`. Required when `apiKey` is set.
@@ -382,6 +384,7 @@ type ServerConfig = {
   upstreamBase: string;
   apiKey?: string;
   pollIntervalMs: number;
+  requestDeadlineMs: number;
   sessionToken?: string;
 };
 
@@ -392,6 +395,7 @@ function createServer(
     upstreamBase,
     apiKey,
     pollIntervalMs,
+    requestDeadlineMs,
     sessionToken,
   }: ServerConfig,
 ) {
@@ -535,6 +539,9 @@ function createServer(
           body: forwardBody,
           // Bun's fetch gives up after five silent minutes; long renders need more.
           timeout: false,
+          // A lost server would otherwise hold the job, and health polls, forever.
+          // Not tied to req.signal: a reload must not end a render that goes on upstream.
+          signal: AbortSignal.timeout(requestDeadlineMs),
         });
         const responseHeaders = copyProxyHeaders(res.headers);
 
@@ -720,6 +727,7 @@ export function startStudioServer(options: StudioServerOptions) {
     upstreamBase,
     apiKey: options.apiKey,
     pollIntervalMs: options.pollIntervalMs ?? 5_000,
+    requestDeadlineMs: options.requestDeadlineMs ?? 60 * 60_000,
     sessionToken: options.sessionToken,
   };
   if (options.port !== undefined) return createServer(options.port, config);

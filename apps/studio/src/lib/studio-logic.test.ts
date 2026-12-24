@@ -17,6 +17,12 @@ describe("live caption", () => {
     expect(words).toHaveLength(5);
   });
 
+  it("splits a long blank text in linear time", () => {
+    const start = performance.now();
+    expect(captionWords(" ".repeat(40_000))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
   it("lights no word before the start and every word at the end", () => {
     expect(spokenCount(words, 0)).toBe(0);
     expect(spokenCount(words, 0.01)).toBe(1);
@@ -103,6 +109,16 @@ it("keeps a trim inside the clip and at least half a second long", () => {
   expect(moveEdge("start", -1, trim)).toEqual({ start: 0, end: 4 });
   expect(moveEdge("end", 0, trim)).toEqual({ start: 1, end: 1.5 });
   expect(moveEdge("end", 9, trim)).toEqual({ start: 1, end: 5 });
+});
+
+it("does not round a trim past its limits", () => {
+  const trim = { start: 0, end: 1.006, duration: 1.006 };
+  const { start } = moveEdge("start", 9, trim);
+  expect(trim.end - start).toBeCloseTo(0.5, 6);
+  expect(moveEdge("end", 9, trim).end).toBe(1.006);
+  const short = { start: 0, end: 0.304, duration: 0.304 };
+  expect(moveEdge("start", 9, short)).toEqual({ start: 0, end: 0.304 });
+  expect(moveEdge("end", 0, short)).toEqual({ start: 0, end: 0.304 });
 });
 
 it("makes a file name from any voice name", () => {

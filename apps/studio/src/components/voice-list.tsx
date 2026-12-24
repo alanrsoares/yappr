@@ -33,7 +33,7 @@ export const VoiceList: FC<VoiceListProps> = ({
 }) => {
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   // Bound to the voice it was opened for, so a selection change cannot retarget it.
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export const VoiceList: FC<VoiceListProps> = ({
   const select = (id: string) => {
     setConfirmId(null);
     setError(null);
-    setCopied(false);
+    setCopiedId(null);
     onSelect(id);
   };
 
@@ -94,7 +94,7 @@ export const VoiceList: FC<VoiceListProps> = ({
 
   const copyId = async (id: string) => {
     await navigator.clipboard.writeText(id);
-    setCopied(true);
+    setCopiedId(id);
   };
 
   const remove = async (id: string) => {
@@ -201,7 +201,9 @@ export const VoiceList: FC<VoiceListProps> = ({
                               type="button"
                             >
                               <CopyIcon size={16} />
-                              {copied ? "Copied" : "Copy id"}
+                              {copiedId === voice.voice_id
+                                ? "Copied"
+                                : "Copy id"}
                             </Button>
                             {voice.source === "cloned" && (
                               <Button

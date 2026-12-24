@@ -33,12 +33,9 @@ export const Waveform: FC<WaveformProps> = ({
   const boxRef = useRef<HTMLDivElement>(null);
   const pct = (sec: number) => `${(sec / Math.max(duration, 0.01)) * 100}%`;
 
+  const trim = { start: startSec, end: endSec, duration };
   const move = (edge: "start" | "end", toSec: number) => {
-    const next = moveEdge(edge, toSec, {
-      start: startSec,
-      end: endSec,
-      duration,
-    });
+    const next = moveEdge(edge, toSec, trim);
     onChangeTrim(next.start, next.end);
   };
 
@@ -78,8 +75,8 @@ export const Waveform: FC<WaveformProps> = ({
         return (
           <div
             aria-label={edge === "start" ? "Start of clip" : "End of clip"}
-            aria-valuemax={duration}
-            aria-valuemin={0}
+            aria-valuemax={moveEdge(edge, duration, trim)[edge]}
+            aria-valuemin={moveEdge(edge, 0, trim)[edge]}
             aria-valuenow={at}
             aria-valuetext={formatTimecode(at)}
             className="absolute inset-y-0 -ml-3 flex w-6 cursor-ew-resize justify-center rounded"

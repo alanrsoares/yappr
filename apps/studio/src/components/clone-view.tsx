@@ -147,7 +147,9 @@ export const CloneView: FC<CloneViewProps> = ({
     if (isErr(res)) return res.error.message;
     sa.saved(`Saved ${name}. It is selected in your voices.`);
     // A second save needs a new name, so a repeated shortcut cannot duplicate the voice.
-    form.actions.setField({ name: "voiceName", value: "" });
+    // A name typed during the save is the next draft: keep it.
+    if (form.get("values").voiceName === values.voiceName)
+      form.actions.setField({ name: "voiceName", value: "" });
     onVoiceSaved(res.value.voice_id);
     return undefined;
   };

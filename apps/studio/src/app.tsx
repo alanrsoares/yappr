@@ -3,6 +3,7 @@ import { useContainer, useStoreValues } from "@re-reduced/react";
 import tw from "@styled-cva/react";
 import type { FC } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { type CloneShortcuts, CloneView } from "./components/clone-view.js";
 import { DesignView } from "./components/design-view.js";
 import { Player } from "./components/player.js";
@@ -192,6 +193,8 @@ export const App: FC = () => {
     if (!audio) return;
     audio.volume = volume;
     audio.playbackRate = rate;
+    // Loading a source resets the rate to the default one.
+    audio.defaultPlaybackRate = rate;
     audio.loop = loop;
   }, [loop, rate, volume]);
 
@@ -201,11 +204,9 @@ export const App: FC = () => {
       const audio = audioRef.current;
       if (!audio) return;
       audio.src = next.url;
-      // Loading a source resets the rate.
-      audio.playbackRate = rate;
       void audio.play().catch(() => actions.playingChanged(false));
     },
-    [actions, rate],
+    [actions],
   );
 
   const togglePlay = () => {
@@ -314,8 +315,9 @@ export const App: FC = () => {
 
   const removeTake = (take: Take) => {
     if (track?.id === take.id) {
-      audioRef.current?.pause();
       audioRef.current?.removeAttribute("src");
+      // Unloads the clip, so no late media event brings its position back.
+      audioRef.current?.load();
     }
     actions.takeRemoved(take.id);
     URL.revokeObjectURL(take.url);
@@ -359,7 +361,8 @@ export const App: FC = () => {
         cloneRef.current?.toggleRecord();
         break;
       case "filter":
-        setShowVoices(true);
+        // A hidden input cannot take focus, so open the drawer first.
+        flushSync(() => setShowVoices(true));
         filterRef.current?.focus();
         break;
       case "help":
@@ -542,6 +545,8 @@ export const App: FC = () => {
         }
         onPause={() => actions.playingChanged(false)}
         onPlay={() => actions.playingChanged(true)}
+        // Animation frames stop in a background tab; this event does not.
+        onTimeUpdate={(e) => actions.timeUpdated(e.currentTarget.currentTime)}
         ref={audioRef}
       />
       {showShortcuts && (
