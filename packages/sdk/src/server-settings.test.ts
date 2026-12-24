@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
@@ -58,6 +58,16 @@ describe("serverSettings", () => {
     expect(isOk(r) && r.value.url).toBe("http://localhost:9100");
   });
 
+  it("rejects a bad port in config.toml, unless YAPPR_PORT replaces it", () => {
+    const file = { cli: {}, port: "broken" };
+    const bad = serverSettings(file, {}, {});
+    expect(isErr(bad) && bad.error.message).toBe(
+      'port in config.toml must be a port number, got "broken".',
+    );
+    const replaced = serverSettings(file, { YAPPR_PORT: "9000" }, {});
+    expect(isOk(replaced) && replaced.value.url).toBe("http://localhost:9000");
+  });
+
   it("takes the key from the shell, then .env, then config.toml", () => {
     const key = (shell?: string, dotenv?: string) => {
       const r = serverSettings(
@@ -103,6 +113,16 @@ describe("loadServerSettings", () => {
     await Bun.write(file, "[cli\n");
     const r = await loadServerSettings({ env: {}, repo: dir, file });
     expect(isErr(r) && r.error.kind).toBe("ConfigFileError");
+  });
+
+  it("is an error, not the default server, when .env cannot be read", async () => {
+    const repo = await mkdtemp(path.join(dir, "locked-"));
+    const dotenv = path.join(repo, ".env");
+    await Bun.write(dotenv, "YAPPR_PORT=9000\n");
+    await chmod(dotenv, 0o000);
+    const file = path.join(repo, "missing.toml");
+    const r = await loadServerSettings({ env: {}, repo, file });
+    expect(isErr(r) && r.error.message).toStartWith(`Cannot read ${dotenv}:`);
   });
 });
 

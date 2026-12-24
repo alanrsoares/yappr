@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isErr, isOk } from "@onrails/result";
@@ -58,7 +58,6 @@ describe("loadConfig", () => {
     ["bad provider", '[cli]\nprovider = "gpt"\n'],
     ["unknown key", '[cli]\nvoce = "Ryan"\n'],
     ["bad server URL", '[cli]\nserver = "mac-mini:8000"\n'],
-    ["bad port", "port = 99999\n"],
   ])("is an error for %s", async (_, toml) => {
     const file = await write(toml);
     const r = await loadConfig(file);
@@ -92,10 +91,17 @@ describe("parseDotEnv", () => {
     });
   });
 
-  it("readDotEnv returns {} for missing directory and reads existing .env", async () => {
-    expect(readDotEnv(path.join(dir, "missing-dir"))).toEqual({});
+  it("readDotEnv returns {} without a .env file and reads existing .env", async () => {
+    const read = (from: string) => {
+      const r = readDotEnv(from);
+      return isOk(r) && r.value;
+    };
+    expect(read(path.join(dir, "missing-dir"))).toEqual({});
+    const venv = await mkdtemp(path.join(dir, "venv-"));
+    await mkdir(path.join(venv, ".env"));
+    expect(read(venv)).toEqual({});
     const sub = await mkdtemp(path.join(dir, "dotenv-"));
     await Bun.write(path.join(sub, ".env"), "YAPPR_TTS_BACKEND=pocket\n");
-    expect(readDotEnv(sub)).toEqual({ YAPPR_TTS_BACKEND: "pocket" });
+    expect(read(sub)).toEqual({ YAPPR_TTS_BACKEND: "pocket" });
   });
 });

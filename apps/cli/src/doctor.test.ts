@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { err, ok } from "@onrails/result";
 import {
   changedSince,
   checks,
@@ -52,6 +53,7 @@ function makeEnv(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     isExecutable: (p) => p === `${repo}/python/.venv/bin/python`,
     readFile: (p) =>
       p === plist ? plistContent : p === systemd ? systemdContent : "",
+    readDotEnv: () => ok({}),
     configPath: "/Users/me/.config/yappr/config.toml",
     mcpPath: "/Users/me/.config/yappr/mcp.json",
     loadConfig: async () => ({ ok: true, value: { cli: {} } }),
@@ -176,12 +178,10 @@ describe("doctor", () => {
   });
 
   it("checks extras configured in the repository .env", async () => {
-    const repo = "/Users/me/dev/yappr";
     const outcomes = await runChecks(
       checks(
         makeEnv({
-          readFile: (p) =>
-            p === `${repo}/.env` ? "YAPPR_TTS_BACKEND=pocket\n" : "",
+          readDotEnv: () => ok({ YAPPR_TTS_BACKEND: "pocket" }),
           hasPythonModule: () => false,
         }),
       ),
@@ -207,6 +207,15 @@ describe("doctor", () => {
     expect(await find(badUrl, "server")).toMatchObject({
       status: "fail",
       fix: "fix YAPPR_SERVER_URL",
+    });
+    const locked = makeEnv({
+      checkHealth,
+      readDotEnv: () => err({ kind: "ConfigFileError", message: "EACCES" }),
+    });
+    expect(await find(locked, "server")).toMatchObject({
+      status: "fail",
+      detail: "EACCES",
+      fix: "fix /Users/me/dev/yappr/.env",
     });
     expect(asked).toEqual([]);
   });

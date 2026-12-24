@@ -44,10 +44,12 @@ setting changes.
 
 Every server setting is a `YAPPR_*` environment variable. In `config.toml`,
 write it lowercase without the prefix. Priority, highest first: `YAPPR_*` env
-vars, then `.env` in the start folder, then `config.toml`, then the defaults.
-The server ignores the `[cli]` table. The CLI and Studio read the server's
-address, key and engines from the same places in the same order. A file or
-variable that they cannot read stops the command: they never guess a server.
+vars, then `.env`, then `config.toml`, then the defaults. The `.env` is the one
+at the root of the checkout: `yappr serve` and the background service start the
+server there. The server ignores the `[cli]` table. The CLI and Studio read the
+server's address, key and engines from the same places in the same order, from
+any folder. A file or variable that they cannot read stops the command: they
+never guess a server.
 
 | Setting            | Default                                        | Meaning                                                        |
 | :----------------- | :--------------------------------------------- | :------------------------------------------------------------- |

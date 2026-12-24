@@ -1,6 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type ResultAsync, tryAsync } from "@onrails/result";
+import {
+  err,
+  ok,
+  type Result,
+  type ResultAsync,
+  tryAsync,
+} from "@onrails/result";
 import { type TaggedError, tagError } from "@yappr/lib/result";
 import { z } from "zod";
 
@@ -40,7 +46,7 @@ const ConfigFileSchema = z.object({
   // The server's key, shared so a CLI on the same machine can send it.
   api_key: z.string().optional(),
   host: z.string().optional(),
-  port: PortSchema.optional(),
+  port: z.unknown().optional(),
   tts_backend: z.string().optional(),
   stt_backend: z.string().optional(),
   stt_diarize: z.boolean().optional(),
@@ -52,14 +58,15 @@ export interface ConfigFile {
   cli: CliConfig;
   apiKey?: string;
   host?: string;
-  port?: number;
+  /** As written: `serverSettings` checks it, because `YAPPR_PORT` can replace it. */
+  port?: unknown;
   ttsBackend?: string;
   sttBackend?: string;
   sttDiarize?: boolean;
   breezeUrl?: string;
 }
 
-/** The config file exists but is not valid TOML or has bad `[cli]` values. */
+/** `config.toml` or `.env` exists but cannot be read, or `config.toml` has bad values. */
 export type ConfigFileError = TaggedError<"ConfigFileError">;
 
 export const configFilePath = (): string =>
@@ -84,7 +91,7 @@ export const loadConfig = (
         cli: parsed.data.cli,
         ...(apiKey ? { apiKey } : {}),
         ...(host ? { host } : {}),
-        ...(parsed.data.port ? { port: parsed.data.port } : {}),
+        ...(parsed.data.port === undefined ? {} : { port: parsed.data.port }),
         ...(ttsBackend ? { ttsBackend } : {}),
         ...(sttBackend ? { sttBackend } : {}),
         ...(parsed.data.stt_diarize ? { sttDiarize: true } : {}),
@@ -131,13 +138,19 @@ export function parseDotEnv(text: string): Record<string, string> {
   return out;
 }
 
-/** Read `<dir>/.env` if present; returns `{}` when missing or unreadable. */
-export function readDotEnv(dir: string): Record<string, string> {
+/** No `.env`, or a folder with that name: the server starts without one too. */
+const NO_DOTENV = new Set<unknown>(["ENOENT", "EISDIR"]);
+
+/** Read `<dir>/.env`. A missing file gives `{}`; one that cannot be read is an error. */
+export function readDotEnv(
+  dir: string,
+): Result<Record<string, string>, ConfigFileError> {
   const file = path.join(dir, ".env");
-  if (!existsSync(file)) return {};
   try {
-    return parseDotEnv(readFileSync(file, "utf8"));
-  } catch {
-    return {};
+    return ok(parseDotEnv(readFileSync(file, "utf8")));
+  } catch (cause) {
+    if (NO_DOTENV.has((cause as NodeJS.ErrnoException).code)) return ok({});
+    const e = tagError("ConfigFileError")(cause);
+    return err({ ...e, message: `Cannot read ${file}: ${e.message}` });
   }
 }

@@ -8,6 +8,7 @@ import {
 import { basename, join } from "node:path";
 import {
   err,
+  flatMap,
   fromSafePromise,
   isErr,
   mapErr,
@@ -18,7 +19,7 @@ import {
   type ConfigFile,
   configFilePath,
   loadConfig,
-  parseDotEnv,
+  readDotEnv,
 } from "@yappr/sdk/config";
 import { type McpServerConfig, readMcpServers } from "@yappr/sdk/mcp";
 import { resolveMcpConfigPath } from "@yappr/sdk/paths";
@@ -83,6 +84,7 @@ export interface DoctorEnv {
   readonly exists: (p: string) => boolean;
   readonly isExecutable: (p: string) => boolean;
   readonly readFile: (p: string) => string;
+  readonly readDotEnv: typeof readDotEnv;
   readonly configPath: string;
   readonly mcpPath: string;
   readonly loadConfig: () => Promise<
@@ -206,6 +208,7 @@ export function doctorEnv(paths: ServicePaths): DoctorEnv {
     exists: (p) => existsSync(p),
     isExecutable: isExecutableFile,
     readFile: readOr,
+    readDotEnv,
     configPath: configFilePath(),
     mcpPath: resolveMcpConfigPath(),
     loadConfig: async () => {
@@ -355,9 +358,14 @@ const settingsOf = (
 ): ResultAsync<ServerSettings, Verdict> =>
   fromSafePromise(loaded).flatMap((cfg): Result<ServerSettings, Verdict> => {
     if (!cfg.ok) return err(skip("the config does not load"));
-    const dotenv = parseDotEnv(env.readFile(join(env.paths.repo, ".env")));
-    return mapErr(serverSettings(cfg.value, env.env, dotenv), (e) =>
-      fail(e.message, `fix ${e.setting}`),
+    const { repo } = env.paths;
+    const dotenv = mapErr(env.readDotEnv(repo), (e) =>
+      fail(e.message, `fix ${join(repo, ".env")}`),
+    );
+    return flatMap(dotenv, (vars) =>
+      mapErr(serverSettings(cfg.value, env.env, vars), (e) =>
+        fail(e.message, `fix ${e.setting}`),
+      ),
     );
   });
 

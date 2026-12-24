@@ -1,5 +1,11 @@
 import path from "node:path";
-import { err, ok, type Result, type ResultAsync } from "@onrails/result";
+import {
+  err,
+  flatMap,
+  ok,
+  type Result,
+  type ResultAsync,
+} from "@onrails/result";
 import type { TaggedError } from "@yappr/lib/result";
 
 import {
@@ -32,7 +38,7 @@ export interface ServerSettings {
   readonly breezeUrl?: string;
 }
 
-/** A `YAPPR_*` variable that cannot be used; `setting` names it. */
+/** A `YAPPR_*` variable or `config.toml` port that cannot be used; `setting` names it. */
 export type ServerSettingsError = TaggedError<"ServerSettingsError"> & {
   readonly setting: string;
 };
@@ -69,9 +75,14 @@ export function serverSettings(
     return invalid("YAPPR_SERVER_URL", "an http(s) URL", url);
   }
   const portText = set("YAPPR_PORT");
-  const port = PortSchema.safeParse(portText ?? file.port);
-  if (portText && !port.success) {
-    return invalid("YAPPR_PORT", "a port number", portText);
+  const portValue = portText ?? file.port;
+  const port = PortSchema.optional().safeParse(portValue);
+  if (!port.success) {
+    return invalid(
+      portText ? "YAPPR_PORT" : "port in config.toml",
+      "a port number",
+      String(portValue),
+    );
   }
   const diarize = set("YAPPR_STT_DIARIZE");
   return ok({
@@ -79,7 +90,7 @@ export function serverSettings(
     url:
       url ??
       file.cli.server ??
-      (port.success ? `http://localhost:${port.data}` : DEFAULT_SERVER_URL),
+      (port.data ? `http://localhost:${port.data}` : DEFAULT_SERVER_URL),
     apiKey: set("YAPPR_API_KEY") ?? file.apiKey,
     host: set("YAPPR_HOST") ?? file.host ?? "127.0.0.1",
     ttsBackend: (set("YAPPR_TTS_BACKEND") ?? file.ttsBackend)?.toLowerCase(),
@@ -95,8 +106,8 @@ export function serverSettings(
 }
 
 /**
- * Read the settings. A `config.toml` that does not load, or a bad variable, is an error
- * and never a default: the default server is not the one the user chose.
+ * Read the settings. A `config.toml` or `.env` that does not load, or a bad variable, is an
+ * error and never a default: the default server is not the one the user chose.
  */
 export const loadServerSettings = ({
   env = Bun.env,
@@ -108,7 +119,7 @@ export const loadServerSettings = ({
   file?: string;
 } = {}): ResultAsync<ServerSettings, ConfigFileError | ServerSettingsError> =>
   loadConfig(file).flatMap((config) =>
-    serverSettings(config, env, readDotEnv(repo)),
+    flatMap(readDotEnv(repo), (dotenv) => serverSettings(config, env, dotenv)),
   );
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
