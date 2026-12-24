@@ -189,8 +189,9 @@ back without labels and `stt_features.diarization` in `/health` is `false`; the
 reason is in `yappr logs`.
 
 Limits: a word at the exact moment the speaker changes can land on the wrong
-side, words spoken at the same time get one speaker, and a voice first heard for
-only a second or two can get a second number later.
+side, a very short reply can stay in the other speaker's turn, words spoken at
+the same time get one speaker, and a voice first heard for only a second or two
+can get a second number later.
 
 ## Narration
 
