@@ -6,7 +6,7 @@ weight = 0
 [extra]
 icon = "running"
 example = "yappr setup"
-usage = "yappr setup\nyappr doctor [--json]\nyappr service install|uninstall\nyappr logs [-n <lines>] [--no-follow]"
+usage = "yappr setup\nyappr doctor [--json] [--deep]\nyappr service install|uninstall\nyappr logs [-n <lines>] [--no-follow]"
 +++
 
 These commands set up and look after the machine, not your voice.
@@ -48,7 +48,13 @@ Two server warnings do not change the exit code:
 ```sh
 yappr doctor
 yappr doctor --json    # { "ok": boolean, "checks": [...] }
+yappr doctor --deep    # also speak a sentence and transcribe it
 ```
+
+`/health` says that the engines loaded, not that they work. `--deep` speaks
+one sentence, transcribes it, and fails when most of the words are missing.
+It plays no sound and prints the time that each step took. The first run
+after a long idle time is slower.
 
 ## service
 

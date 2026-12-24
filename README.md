@@ -63,6 +63,7 @@ Run `yappr` with no command in a terminal for a menu of the commands below.
 
 ```bash
 yappr doctor              # check every requirement; --json for machines, exits 1 on failure
+yappr doctor --deep       # also speak a sentence and transcribe it, to prove the engines work
 yappr logs                # follow the service log (~/.yappr/yappr.log); -n 50 --no-follow to print and exit
 yappr service install     # (re)start the LaunchAgent
 yappr service uninstall   # stop it and remove the agent

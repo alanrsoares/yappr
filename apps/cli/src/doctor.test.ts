@@ -6,7 +6,9 @@ import {
   changedSince,
   checks,
   type DoctorEnv,
+  diagnose,
   exitCode,
+  heardPhrase,
   plistValue,
   report,
   runChecks,
@@ -438,6 +440,67 @@ describe("doctor", () => {
     expect(start).toBeGreaterThan(Date.now() - 60_000);
     expect(start).toBeLessThanOrEqual(Date.now());
     expect(other).toBeNull();
+  });
+
+  describe("--deep", () => {
+    const deep = async (transcribe: () => Response, up = true) => {
+      const calls: string[] = [];
+      const server = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const { pathname } = new URL(req.url);
+          calls.push(pathname);
+          return pathname === "/synthesize"
+            ? new Response(new Uint8Array(4))
+            : transcribe();
+        },
+      });
+      const env = makeEnv({
+        env: { YAPPR_SERVER_URL: server.url.origin },
+        ...(!up && {
+          checkHealth: async () => ({ ok: false, message: "down" }),
+        }),
+      });
+      const outcomes = await diagnose(env, { deep: true });
+      await server.stop(true);
+      return { calls, speech: outcomes.at(-1) };
+    };
+    const hears = (text: string) => () => Response.json({ text });
+
+    it("passes when the server hears what it said", async () => {
+      const { calls, speech } = await deep(
+        hears("the quick brown fox jumped over the lazy dog"),
+      );
+      expect(calls).toEqual(["/synthesize", "/transcribe"]);
+      expect(speech).toMatchObject({ id: "speech", status: "ok" });
+    });
+
+    it("fails on noise, although the engines are ready", async () => {
+      const { speech } = await deep(hears("Thank you."));
+      expect(speech?.status).toBe("fail");
+      expect(speech?.detail).toContain('heard "Thank you."');
+    });
+
+    it("fails when an engine errors", async () => {
+      const { speech } = await deep(() => new Response("no", { status: 503 }));
+      expect(speech?.status).toBe("fail");
+      expect(speech?.detail).toContain("could not transcribe");
+    });
+
+    it("does not queue a render on a server that does not answer", async () => {
+      const { calls, speech } = await deep(hears(""), false);
+      expect(calls).toEqual([]);
+      expect(speech?.status).toBe("skip");
+    });
+
+    it("runs only on request", async () => {
+      const ids = (await diagnose(makeEnv())).map((o) => o.id);
+      expect(ids).not.toContain("speech");
+    });
+
+    it("does not count an empty transcript as heard", () => {
+      expect(heardPhrase("")).toBe(false);
+    });
   });
 
   describe("mcp", () => {

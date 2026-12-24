@@ -25,12 +25,11 @@ import {
   withoutGutenbergText,
 } from "./book.js";
 import {
-  checks,
+  diagnose,
   doctorEnv,
   exitCode,
   type Outcome,
   report,
-  runChecks,
 } from "./doctor.js";
 import { epubBook } from "./epub.js";
 import { createLocalAudio } from "./local-audio.js";
@@ -151,6 +150,7 @@ export function shouldOpenMenu(
 
 interface DoctorFlags {
   readonly json?: boolean;
+  readonly deep?: boolean;
 }
 
 interface LogsFlags {
@@ -323,8 +323,6 @@ async function serve(paths: ServicePaths): Promise<number> {
   }
 }
 
-const runDoctor = (paths: ServicePaths) => runChecks(checks(doctorEnv(paths)));
-
 function printDoctor(
   outcomes: readonly Outcome[],
   paths: ServicePaths,
@@ -347,8 +345,11 @@ function printDoctor(
   console.log("");
 }
 
-async function doctor(paths: ServicePaths, json = false): Promise<number> {
-  const outcomes = await runDoctor(paths);
+async function doctor(
+  paths: ServicePaths,
+  { json = false, deep }: DoctorFlags = {},
+): Promise<number> {
+  const outcomes = await diagnose(doctorEnv(paths), { deep });
   printDoctor(outcomes, paths, json);
   return exitCode(outcomes);
 }
@@ -813,7 +814,7 @@ async function menu(paths: ServicePaths) {
   if (choice === "doctor") {
     const spin = p.spinner();
     spin.start("Running checks");
-    const outcomes = await runDoctor(paths);
+    const outcomes = await diagnose(doctorEnv(paths));
     spin.stop(exitCode(outcomes) === 0 ? "Checks done" : "Problems found");
     printDoctor(outcomes, paths, false);
     return setExit(exitCode(outcomes));
@@ -868,10 +869,9 @@ export async function run(argv: readonly string[], paths = servicePaths()) {
   cli
     .command("doctor", "Check every setup requirement; exits 1 on a failure")
     .option("--json", "Print the checks as JSON")
+    .option("--deep", "Also speak a sentence and transcribe it")
     .action(
-      track(async (flags: DoctorFlags) =>
-        setExit(await doctor(paths, flags.json ?? false)),
-      ),
+      track(async (flags: DoctorFlags) => setExit(await doctor(paths, flags))),
     );
 
   cli

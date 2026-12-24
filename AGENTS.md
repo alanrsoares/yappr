@@ -47,7 +47,7 @@ This repo is **Bun-first**: TypeScript runs on **Bun**, not Node, for installs, 
 ```bash
 bun install              # Dependencies
 yappr setup              # Python env (+ backend extras), macOS LaunchAgent, health wait, then doctor
-yappr doctor [--json]    # Check every setup requirement; exits 1 on failure
+yappr doctor [--json]    # Check every setup requirement; exits 1 on failure (--deep: speak and transcribe too)
 yappr service install    # (Re)start the macOS LaunchAgent (uninstall removes it)
 yappr logs               # Follow ~/.yappr/yappr.log (-n <lines>, --no-follow)
 bun run check            # Biome + typecheck + bun test (CI gate)
