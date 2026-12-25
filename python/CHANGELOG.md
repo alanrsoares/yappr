@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/alanrsoares/yappr/compare/server-v0.12.0...server-v0.12.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **python:** transcribe m4a and webm again ([#79](https://github.com/alanrsoares/yappr/issues/79)) ([521a774](https://github.com/alanrsoares/yappr/commit/521a774640d9d65ae14ebc9724e0835590663a15))
+
 ## [0.12.0](https://github.com/alanrsoares/yappr/compare/server-v0.11.0...server-v0.12.0) (2026-12-24)
 
 
