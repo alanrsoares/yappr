@@ -16,6 +16,8 @@ dependencies = [
   "soundfile>=0.13.0",
   "numpy>=1.26.0",
   "faster-whisper>=1.1.0",
+  # faster-whisper 1.2.1 opens files with metadata_errors, which av 19 removed.
+  "av>=11,<19",
   # mps (YAPPR_STT_DEVICE=mps) needs CTranslate2 >= 4.9.0.
   "ctranslate2>=4.9.0",
   "python-multipart>=0.0.20",

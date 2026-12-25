@@ -7,7 +7,9 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+import av
 import numpy as np
+import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
 from adapters.whisper_engine import WhisperEngine
@@ -93,3 +95,25 @@ async def test_word_timings_on_request() -> None:
     result = await WhisperEngine(FakeWhisperModel()).transcribe(_wav(16_000), words=True)
     assert isinstance(result, Ok)
     assert result.value.words == (Word(" hello", 0.1, 0.4), Word(" untimed words", 0.5, 0.9))
+
+
+@pytest.mark.parametrize(("container", "codec"), [("mp4", "aac"), ("webm", "libopus")])
+def test_faster_whisper_decodes_formats_soundfile_cannot(container: str, codec: str) -> None:
+    """The temp-file fallback needs an ``av`` release that faster-whisper can call."""
+    from faster_whisper.audio import decode_audio
+
+    buffer = io.BytesIO()
+    with av.open(buffer, "w", format=container) as out:
+        stream: Any = out.add_stream(codec, rate=48_000, layout="mono")
+        frame = av.AudioFrame.from_ndarray(
+            np.zeros((1, 48_000), dtype=np.float32), format="fltp", layout="mono"
+        )
+        frame.sample_rate = 48_000
+        resampler = av.AudioResampler(
+            format=stream.codec_context.format, layout="mono", rate=48_000
+        )
+        for piece in [*resampler.resample(frame), *resampler.resample(None)]:
+            out.mux(stream.encode(piece))
+        out.mux(stream.encode(None))
+    buffer.seek(0)
+    assert decode_audio(buffer).size == pytest.approx(16_000, rel=0.1)
